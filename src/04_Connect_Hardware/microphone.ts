@@ -22,7 +22,10 @@
  * `Microphone` takes the browser's objects as arguments.
  * MIC_OPEN_BY_DEFAULT is the one line that decides whether a first visit opens the microphone at boot: it ships true
  * (the owner's choice, 2026-11-07), so the browser asks its permission as the city starts; a saved switch (the visitor's
- * own choice: left on, or muted) wins over it either way, so a mute holds across visits.
+ * own choice: left on, or muted) wins over it either way, so a mute holds across visits. In an app (the shells in
+ * src-tauri) MIC_OPEN_IN_APPS decides instead, and ships true as well (the owner's word, 2026-12-19): a first launch
+ * opens it too. An app's words name the app and the system's own settings where a browser's name the browser
+ * (micWords).
  * What breaks if it is removed? No microphone pill, no voice to Sloane, no barge-in: the on-device recogniser still
  * answers `recruit listen` in the console, with its own small MIC chip.
  */
@@ -30,13 +33,41 @@ import { UTTERANCE, UtteranceTap, utteranceOptions } from './utterance.ts'
 import { VAD, VAD_PROCESSOR, VadCore, vadFrame, vadWorkletSource, type VadMessage } from './vad.ts'
 
 /**
- * Whether a visit with no kept switch opens the microphone as the city starts, without a tap. True (the owner's word,
- * 2026-11-07): the browser asks its permission as the city starts and the pill reads Listening once it is given (Mic
- * blocked when it is refused, and then again on the next visit, until the visitor presses the pill or mutes). A visitor
- * who muted it finds it muted on the next visit, and one who left it on finds it on, whatever this says (their choice,
- * kept under MIC_KEY). False would make a first visit wait for a press. Flip it here, nowhere else.
+ * Whether a visit in a browser with no kept switch opens the microphone as the city starts, without a tap. True (the
+ * owner's word, 2026-11-07): the browser asks its permission as the city starts and the pill reads Listening once it is
+ * given (Mic blocked when it is refused, and then again on the next visit, until the visitor presses the pill or
+ * mutes). A visitor who muted it finds it muted on the next visit, and one who left it on finds it on, whatever this
+ * says (their choice, kept under MIC_KEY). False would make a first visit wait for a press. An app follows
+ * MIC_OPEN_IN_APPS instead. Flip it here, nowhere else.
  */
 export const MIC_OPEN_BY_DEFAULT = true
+
+/**
+ * Whether an app (the shells in src-tauri) opens the microphone at its first launch, without a press. True (the
+ * owner's word, 2026-12-19: like the web copy). In the Windows and Linux apps no question comes first, since the shell
+ * answers its web view's question itself (src-tauri/src/mic.rs): the pill reading Listening is what tells the player,
+ * and a press of it mutes. After that the kept switch decides, as in a browser: left on, it opens at the next launch;
+ * muted, or refused by the system, it waits for a press. False would make a first launch wait for a press. Flip it
+ * here, nowhere else.
+ */
+export const MIC_OPEN_IN_APPS = true
+
+/**
+ * Where the page runs, as the microphone's words need it: a browser (the web copy, the NixOS launcher's page), or an
+ * app on one system ('app': a system none of these names).
+ */
+export type MicPlace = 'browser' | 'windows' | 'mac' | 'linux' | 'android' | 'ios' | 'app'
+
+/** Pure. The place of a page inside an app or not (`app`), on a system (bootFailure.ts platformOf's `os`). */
+export function micPlace(app: boolean, os: string): MicPlace {
+  if (!app) return 'browser'
+  return os === 'windows' || os === 'mac' || os === 'linux' || os === 'android' || os === 'ios' ? os : 'app'
+}
+
+/** The line for a first visit or launch with no kept switch: MIC_OPEN_BY_DEFAULT, or in an app MIC_OPEN_IN_APPS. */
+export function micDefault(place: MicPlace): boolean {
+  return place === 'browser' ? MIC_OPEN_BY_DEFAULT : MIC_OPEN_IN_APPS
+}
 
 /** Where the switch is kept between visits. */
 export const MIC_KEY = 'civic-simulation:voice:v1'
@@ -105,6 +136,106 @@ export const HUSHED_WORD = 'No sound yet'
 /** Why, for the pill's accessible name, its tooltip and the console. */
 export const HUSHED_DETAIL = 'nothing has arrived since the microphone opened: if you have spoken, the system may hold it muted or the browser may be using another input than yours'
 
+/** The name the system lists the app under in its settings (src-tauri/tauri.conf.json productName; a test holds it). */
+export const APP_LISTED_AS = 'Crimson Noir Agent City'
+
+/** What the microphone says, in one place's words (micWords): for the pill's name, its tooltip and the console. */
+export interface MicWords {
+  /** While the device is asked for. */
+  readonly opening: string
+  /** No microphone access at all (no navigator.mediaDevices). */
+  readonly none: string
+  /** A refusal (NotAllowedError): where to allow it, then a press. */
+  readonly blocked: string
+  /** No device (NotFoundError). */
+  readonly absent: string
+  /** The page may not use it (SecurityError). */
+  readonly insecure: string
+  /** Why Mic silent (SILENT_MS). */
+  readonly silent: string
+  /** Why No sound yet. */
+  readonly hushed: string
+}
+
+const BROWSER_WORDS: MicWords = Object.freeze({
+  opening: 'waiting for the microphone (the browser may ask for permission)',
+  none: 'this browser has no microphone access (a secure page, https or localhost, is needed)',
+  blocked: 'microphone permission was refused; allow it in the browser and press the pill again',
+  absent: 'no microphone found',
+  insecure: 'this page may not use the microphone (a secure page, https or localhost, is needed)',
+  silent: SILENT_DETAIL,
+  hushed: HUSHED_DETAIL,
+})
+
+/**
+ * Pure. The microphone's words in a place. In a browser they name the browser. In an app there is no browser to
+ * allow it in: a refusal or a missing microphone names the app as the system lists it (APP_LISTED_AS) and the
+ * system's own settings for it (desktop apps' access on Windows, which has no switch per desktop app; the app's
+ * permissions on Android; the desktop's sound settings on Linux, where the shell itself allows the microphone), and no
+ * microphone access at all is the app's system web view's (on Linux, a WebKitGTK older than 2.46, which offers none).
+ */
+export function micWords(place: MicPlace): MicWords {
+  if (place === 'browser') return BROWSER_WORDS
+  const app = APP_LISTED_AS
+  const settings: Record<Exclude<MicPlace, 'browser'>, string> = {
+    windows: 'Settings > Privacy & security > Microphone',
+    mac: 'System Settings > Privacy & Security > Microphone',
+    ios: 'Settings > Privacy & Security > Microphone',
+    android: `the system settings, under Apps > ${app} > Permissions`,
+    linux: 'the desktop\'s sound settings',
+    app: 'the system settings',
+  }
+  const allow: Record<Exclude<MicPlace, 'browser'>, string> = {
+    windows: `allow microphone access for desktop apps, ${app} among them, in ${settings.windows}`,
+    mac: `allow ${app} in ${settings.mac}`,
+    ios: `allow ${app} in ${settings.ios}`,
+    android: `allow it in ${settings.android}`,
+    linux: `check ${settings.linux} for ${app}`,
+    app: `allow ${app} in ${settings.app}`,
+  }
+  return Object.freeze({
+    opening: 'waiting for the microphone (the system may ask for permission)',
+    none: 'this app\'s system web view offers no microphone',
+    blocked: `microphone permission was refused; ${allow[place]}, then press the pill again`,
+    absent: `no microphone found for ${app}; connect one, or check ${settings[place]}`,
+    insecure: 'this app\'s system web view does not let the page use the microphone',
+    silent: 'no sound is arriving: the system may hold the microphone muted, or may be using another input than yours',
+    hushed: 'nothing has arrived since the microphone opened: if you have spoken, the system may hold it muted or may be using another input than yours',
+  })
+}
+
+/** The console's `words` line for the on-device recogniser the browser brings of its own (08_Swarm/recruitment.ts). */
+export interface RecognitionWords {
+  /** It has none. */
+  readonly none: string
+  /** It has one, not reading now. */
+  readonly available: string
+  /** It is reading now. */
+  readonly listening: string
+}
+
+/**
+ * Pure. That line in a place's words: in a browser it is the browser's; in an app it is the app's system web view's,
+ * and the page's own reads from the speech pack the app carries, not one served beside the page.
+ */
+export function recognitionWords(place: MicPlace): RecognitionWords {
+  const goal = 'a skill asked for, or "Sloane, ..." for a goal'
+  if (place === 'browser') {
+    const its = "the browser's on-device recognition"
+    return Object.freeze({
+      none: `${its}: none in this browser (the page's own reads where its speech pack is served)`,
+      available: `${its}: available (the page's own reads first; recruit listen asks for the browser's)`,
+      listening: `${its} listening (recruitment.ts): ${goal}`,
+    })
+  }
+  const its = "the system web view's on-device recognition"
+  return Object.freeze({
+    none: `${its}: none in this app (the page's own reads where the app carries its speech pack)`,
+    available: `${its}: available (the page's own reads first; recruit listen asks for the web view's)`,
+    listening: `${its} listening (recruitment.ts): ${goal}`,
+  })
+}
+
 /**
  * The pill's word: the page speaking (Sloane) over an open microphone reads Speaking; an open microphone that sends
  * nothing reads Mic silent, and one that has sent only exact silence since it opened No sound yet (never while it
@@ -147,6 +278,11 @@ export interface TrackLike {
   muted?: boolean
   stop(): void
   addEventListener?(type: 'ended' | 'mute' | 'unmute', fn: () => void): void
+  /**
+   * What the browser made of the constraints (MediaStreamTrack.getSettings), where it says: `echoCancellation` is read
+   * by echoOff, and it with `noiseSuppression` and `autoGainControl` by facts() for the sound check's report.
+   */
+  getSettings?(): Record<string, unknown> | null | undefined
 }
 export interface StreamLike { getTracks(): TrackLike[]; getAudioTracks?(): TrackLike[] }
 export interface MediaLike { getUserMedia(c: { audio: Record<string, unknown> }): Promise<StreamLike> }
@@ -210,6 +346,41 @@ export function micEnv(g: object = globalThis): MicEnv {
 /** The constraints asked of the device: the browser's own echo cancellation (the page's voice is not the visitor's), noise suppression and gain. */
 export const MIC_CONSTRAINTS = Object.freeze({ audio: Object.freeze({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }) })
 
+/**
+ * The same asked on Android, without the echo canceller. There the canceller is the phone's own, and Chrome puts the
+ * phone in call mode to use it (chromium media/audio/android/audio_manager_android.cc, MakeAudioInputStream: an input
+ * stream with a platform effect sets MODE_IN_COMMUNICATION; the canceller is the one platform effect Android has).
+ * Every sound the page starts after that is played as call audio: at the call volume, not the media volume, and muted
+ * outright while the call slider is at its lowest. The microphone opens as the city starts, before the first tap
+ * starts the city's sound, so the whole soundscape went out that way. Noise suppression and gain control are the
+ * browser's own code there and stay. The price: the microphone hears the phone's loudspeaker, so a sharp sound of the
+ * city can be taken for a voice until the detector is given the city's own mix to set against it.
+ */
+export const MIC_CONSTRAINTS_ANDROID = Object.freeze({ audio: Object.freeze({ echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 }) })
+
+/** What getUserMedia is asked for (MIC_CONSTRAINTS, or Android's). */
+export type MicConstraints = typeof MIC_CONSTRAINTS | typeof MIC_CONSTRAINTS_ANDROID
+
+/**
+ * Pure. The constraints for a system (bootFailure.ts platformOf's `os`): Android's own set in a browser, an in-app
+ * view and the Android app alike (all three are Chrome's engine), MIC_CONSTRAINTS everywhere else.
+ */
+export function micConstraints(os: string): MicConstraints {
+  return os === 'android' ? MIC_CONSTRAINTS_ANDROID : MIC_CONSTRAINTS
+}
+
+/**
+ * Pure. Whether a microphone track runs without an echo canceller, so it hears the page's own loudspeaker: the track's
+ * own word where it gives one (getSettings().echoCancellation, a boolean), else whether the set asked for was
+ * Android's, which leaves the canceller out (MIC_CONSTRAINTS_ANDROID). No getSettings, a getSettings that throws or
+ * answers nothing, and a field missing or not a boolean (a newer browser may say "all" or "remote-only") are no word.
+ */
+export function echoOffOf(track: TrackLike | null | undefined, asked: MicConstraints): boolean {
+  let said: unknown
+  try { said = track?.getSettings?.()?.echoCancellation } catch { said = undefined }
+  return typeof said === 'boolean' ? !said : asked === MIC_CONSTRAINTS_ANDROID
+}
+
 /** Levels the meter keeps: the newest LEVELS readings, a ring. */
 export const LEVELS = 48
 
@@ -248,6 +419,11 @@ export class Microphone extends EventTarget {
   readonly #env: MicEnv
   readonly #store: KeyStore | null | undefined
   readonly #now: () => number
+  /** A browser, or an app on a system: which line decides the first boot, and whose words the pill says. */
+  readonly #place: MicPlace
+  /** What the device is asked for (micConstraints: Android's set leaves the echo canceller out). */
+  readonly #constraints: MicConstraints
+  readonly #words: MicWords
   #settings: VoiceSettings
   #phase: MicPhase = 'off'
   #detail = ''
@@ -288,13 +464,19 @@ export class Microphone extends EventTarget {
   /** Which path analyses the audio: the worklet, the page (AnalyserNode), or none yet. */
   path: 'worklet' | 'page' | 'none' = 'none'
 
-  constructor(env: MicEnv = micEnv(), store?: KeyStore | null, now: () => number = () => (typeof performance === 'undefined' ? Date.now() : performance.now())) {
+  constructor(env: MicEnv = micEnv(), store?: KeyStore | null, now: () => number = () => (typeof performance === 'undefined' ? Date.now() : performance.now()), place: MicPlace = 'browser', constraints: MicConstraints = MIC_CONSTRAINTS) {
     super()
     this.#env = env
     this.#store = store
     this.#now = now
+    this.#place = place
+    this.#constraints = constraints
+    this.#words = micWords(place)
     this.#settings = loadVoiceSettings(store === undefined ? browserStore() : store)
   }
+
+  /** Where the page runs, as the microphone's words need it. */
+  get place(): MicPlace { return this.#place }
 
   get state(): MicState { return { phase: this.#phase, detail: this.#detail } }
   get phase(): MicPhase { return this.#phase }
@@ -328,12 +510,22 @@ export class Microphone extends EventTarget {
     return !this.#sounded && this.#now() - this.#openedAt >= SILENT_MS
   }
   /** Why it is silent, in words for the pill's name, its tooltip and the console. */
-  get silentDetail(): string { return this.#fault !== '' ? this.#fault : SILENT_DETAIL }
+  get silentDetail(): string { return this.#fault !== '' ? this.#fault : this.#words.silent }
+  /** Why No sound yet, in this place's words. */
+  get hushedDetail(): string { return this.#words.hushed }
   /** Whether the page asked for utterances. */
   get hearing(): boolean { return this.#hear }
+  /**
+   * Whether the open device runs without an echo canceller (echoOffOf over its audio track and what was asked): it
+   * hears the page's own loudspeaker, so a sharp sound of the city can read as a voice (App.tsx guards the barge-in
+   * then: cityCover.ts). False while it is not open. Read when asked, nothing kept.
+   */
+  get echoOff(): boolean {
+    return this.open && echoOffOf(this.#tracks[0], this.#constraints)
+  }
 
-  /** Whether this page would open the microphone at boot (the kept switch, or the one line). */
-  opensAtBoot(byDefault = MIC_OPEN_BY_DEFAULT): boolean {
+  /** Whether this page would open the microphone at boot (the kept switch, or the one line for its place). */
+  opensAtBoot(byDefault = micDefault(this.#place)): boolean {
     return opensAtBoot(this.#settings, byDefault)
   }
 
@@ -344,28 +536,29 @@ export class Microphone extends EventTarget {
   label(key = 'V'): string {
     const quiet = this.#phase === 'listening' && this.silent
     const hushed = this.#phase === 'listening' && this.hushed
-    const detail = quiet ? this.silentDetail : hushed ? HUSHED_DETAIL : this.#phase === 'listening' || this.#phase === 'speech' || this.#phase === 'off' || this.#phase === 'muted' ? '' : this.#detail
+    const detail = quiet ? this.silentDetail : hushed ? this.hushedDetail : this.#phase === 'listening' || this.#phase === 'speech' || this.#phase === 'off' || this.#phase === 'muted' ? '' : this.#detail
     return pillLabel(this.#phase, this.#speaking, detail, key, quiet, hushed)
   }
 
   /**
-   * Opens the device (the browser asks its permission the first time). Resolves with the state once the device is
-   * open or has refused. Call it from the visitor's gesture where the browser needs one (Safari); a boot's call
-   * without one works where the permission was kept (Chrome) and reads blocked where it was not.
+   * Opens the device (the browser, or in an app the system, asks its permission the first time). Resolves with the
+   * state once the device is open or has refused. Call it from the visitor's gesture where the browser needs one
+   * (Safari); a boot's call without one works where the permission was kept (Chrome) and reads blocked where it was
+   * not.
    */
   async listen(): Promise<MicState> {
     if (this.#disposed) return this.state
     if (this.#phase === 'opening' || this.open) return this.state
     const media = this.#env.media
-    if (!media) return this.#set('unavailable', 'this browser has no microphone access (a secure page, https or localhost, is needed)')
+    if (!media) return this.#set('unavailable', this.#words.none)
     const generation = ++this.#generation
-    this.#set('opening', 'waiting for the microphone (the browser may ask for permission)')
+    this.#set('opening', this.#words.opening)
     let stream: StreamLike
     try {
-      stream = await media.getUserMedia(MIC_CONSTRAINTS as unknown as { audio: Record<string, unknown> })
+      stream = await media.getUserMedia(this.#constraints as unknown as { audio: Record<string, unknown> })
     } catch (e) {
       if (generation !== this.#generation) return this.state
-      const [phase, detail] = refusal(e)
+      const [phase, detail] = refusal(e, this.#place)
       // The visitor said no at the browser's prompt (or the browser keeps their no): kept like a mute, so a page that
       // opens at boot does not ask again on every visit (Firefox asks each time unless told to remember). A press asks
       // again. A missing device or an insecure page is not their choice and keeps nothing.
@@ -442,6 +635,28 @@ export class Microphone extends EventTarget {
     this.#hear = want
     this.#tap?.reset()
     this.#worklet?.port.postMessage({ hear: want })
+  }
+
+  /**
+   * What the microphone says of itself, for the sound check's report (07_Execute_Actions/soundCheck.ts): the phase,
+   * who reads the audio, its own context's state, whether the device was asked for its echo canceller, and each
+   * track's state with what the device gave of what was asked (a phone answers the echo canceller by putting its
+   * whole output in call mode: MIC_CONSTRAINTS_ANDROID). Never a device's name or id.
+   */
+  facts(): { phase: string; detail: string; path: string; context: string; askedEcho: boolean; tracks: { state: string; muted: boolean; echo: string; noise: string; gain: string }[] } {
+    const word = (v: unknown): string => (v === true ? 'on' : v === false ? 'off' : 'not said')
+    return {
+      phase: this.#phase,
+      detail: this.#detail,
+      path: this.path,
+      context: this.#ctx ? String(this.#ctx.state) : '',
+      askedEcho: this.#constraints.audio.echoCancellation === true,
+      tracks: this.#tracks.map((t) => {
+        let s: Record<string, unknown> = {}
+        try { s = t.getSettings?.() ?? {} } catch { /* a track that will not say */ }
+        return { state: t.readyState ?? 'not said', muted: t.muted === true, echo: word(s.echoCancellation), noise: word(s.noiseSuppression), gain: word(s.autoGainControl) }
+      }),
+    }
   }
 
   /** A gesture: a context the browser started asleep (opened at boot, without one) wakes up. */
@@ -634,22 +849,26 @@ export class Microphone extends EventTarget {
 
 const noop = (): void => {}
 
-/** The phase and the words for a getUserMedia refusal (DOMException names, as the browsers raise them). */
-export function refusal(e: unknown): [MicPhase, string] {
+/**
+ * The phase and the words for a getUserMedia refusal (DOMException names, as the browsers raise them), in the place's
+ * words (micWords): a browser's name the browser, an app's the app and the system's settings.
+ */
+export function refusal(e: unknown, place: MicPlace = 'browser'): [MicPhase, string] {
   const name = typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : ''
   const message = e instanceof Error ? e.message : String(e)
+  const words = micWords(place)
   switch (name) {
     case 'NotAllowedError':
     case 'PermissionDeniedError':
-      return ['blocked', 'microphone permission was refused; allow it in the browser and press the pill again']
+      return ['blocked', words.blocked]
     case 'NotFoundError':
     case 'DevicesNotFoundError':
-      return ['unavailable', 'no microphone found']
+      return ['unavailable', words.absent]
     case 'NotReadableError':
     case 'TrackStartError':
       return ['error', 'the microphone is in use by another program']
     case 'SecurityError':
-      return ['unavailable', 'this page may not use the microphone (a secure page, https or localhost, is needed)']
+      return ['unavailable', words.insecure]
     case 'OverconstrainedError':
       return ['error', 'no microphone matched what was asked']
     default:
@@ -662,9 +881,9 @@ export function voiceStatus(m: Microphone, speaking: boolean, recognition: strin
   const s = m.state
   return [
     `mic       ${s.phase}${s.detail ? ` · ${s.detail}` : ''}`,
-    `pill      ${pillWord(s.phase, speaking, m.silent, m.hushed)}${s.phase !== 'listening' ? '' : m.silent ? ` · ${m.silentDetail}` : m.hushed ? ` · ${HUSHED_DETAIL}` : ''}  (V, R3, the pill or the Menu mute and unmute; mic on|off here)`,
+    `pill      ${pillWord(s.phase, speaking, m.silent, m.hushed)}${s.phase !== 'listening' ? '' : m.silent ? ` · ${m.silentDetail}` : m.hushed ? ` · ${m.hushedDetail}` : ''}  (V, R3, the pill or the Menu mute and unmute; mic on|off here)`,
     `detector  ${m.path === 'worklet' ? 'audio worklet' : m.path === 'page' ? 'on the page' : 'none'}${m.open ? m.speech ? ' · hearing you' : ' · the room' : ''}`,
-    `boot      ${m.opensAtBoot() ? 'opens at boot' : 'off until pressed'}  (kept switch ${m.settings().kept ? m.settings().on ? 'on' : 'muted' : 'none'}; the default ${MIC_OPEN_BY_DEFAULT ? 'open' : 'off'})`,
+    `boot      ${m.opensAtBoot() ? 'opens at boot' : 'off until pressed'}  (kept switch ${m.settings().kept ? m.settings().on ? 'on' : 'muted' : 'none'}; ${m.place === 'browser' ? 'the default' : 'the app\'s default'} ${micDefault(m.place) ? 'open' : 'off'})`,
     `words     ${recognition}`,
   ]
 }

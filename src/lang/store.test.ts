@@ -38,6 +38,7 @@ test('every English line of the Menu, word for word (the smoke and the first wal
   const want: [MsgKey, Record<string, string | number>, string][] = [
     ['menu.console', {}, 'Console'],
     ['menu.progress', {}, 'Progress'],
+    ['menu.garage', {}, 'Garage'],
     ['menu.modelFile', {}, 'Model file'],
     ['menu.clockBack', {}, 'Clock −1 h'],
     ['menu.clockForward', {}, 'Clock +1 h'],

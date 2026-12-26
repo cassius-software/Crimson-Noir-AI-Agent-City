@@ -275,6 +275,7 @@ export function commandSkill(name: string, args: readonly string[]): number {
     case 'xr': return head === 'vr' || head === 'ar' ? OPTICS : -1
     case 'record': return head === 'start' ? OPTICS : -1
     case 'look': return any && head !== 'show' ? COMMERCE : -1
+    case 'car': return any && head !== 'show' && head !== 'parts' && head !== 'style' ? COMMERCE : -1
     default: return -1
   }
 }

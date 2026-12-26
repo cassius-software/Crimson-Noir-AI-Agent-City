@@ -97,6 +97,8 @@ export interface TouchMenuHost {
   onModelFile?: () => void
   /** Opens the progress card (the standing, the skills, Train and Reroll); absent: the item is not shown. */
   onProgress?: () => void
+  /** Opens the Garage's card (07_Execute_Actions/GarageCard.tsx); absent on foot (it opens at the wheel). */
+  onGarage?: () => void
   /** Shows or hides the HUD (the H key). */
   onHud(): void
   hudVisible: boolean

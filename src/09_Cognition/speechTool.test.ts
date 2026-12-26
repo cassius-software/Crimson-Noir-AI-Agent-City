@@ -7,17 +7,20 @@
  * version, the tarball's size and SHA-256), the installed runtime is the pinned version, the licences it places exist,
  * the pin it prints for the workflow changes when the pack does, a tar archive gives up exactly the files asked for,
  * a tarball that is not the pinned one is refused before anything is unpacked, a folder that is not the web copy gets
- * no pack, a missing model file says how to get it, and a WAV clip is read as its first channel.
+ * no pack, a missing model file says how to get it, the configs a build takes as one JSON merge as Tauri merges
+ * each --config, and a WAV clip is read as its first channel.
  * The pack's own files (28 MB of model) are not in the repository, so placing them for real is the workflows' to
  * show (ci.yml speech, web.yml), not this file's.
  * What breaks if it is removed? The tool could drift from the notices it ships, or put a pack beside the single-file
  * page (which must stay one file), and only a publish would find out.
  */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { SPEECH_PACK, speechFile, speechManifestText } from './speechPack.ts'
 
@@ -37,6 +40,10 @@ const tool = (await import(TOOL)) as {
   sourcesOf(from: string, root?: string): Record<string, string>
   checkPack(o: { from: string; root?: string }): Record<string, Buffer>
   placePack(o: { from: string; out: string; root?: string }): string[]
+  appPack(o: { page: string; from: string; out: string; root?: string }): string[]
+  linksManifest(html: string): boolean
+  mergePatch(target: unknown, patch: unknown): unknown
+  mergedConfig(files: string[]): Record<string, unknown>
   readWav(path: string): { rate: number; samples: Float32Array }
   saysAll(text: string, expect: string): boolean
   writeTokens(tokenizer: string, to: string): { entries: number; bytes: number; sha256: string }
@@ -56,6 +63,7 @@ const check = (await import(CHECK)) as {
   firstVisitAsks(): Record<string, number>
 }
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
+const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 /** A scratch folder, removed when the test ends. */
 function scratch(t: { after(fn: () => void): void }): string {
@@ -100,6 +108,9 @@ test('where each file comes from is what the notices say, and the installed runt
   assert.ok(!(SOURCES.model.package in pkg.dependencies) && !(SOURCES.model.package in (pkg.devDependencies ?? {})))
   assert.ok(!existsSync(new URL(`../../node_modules/${SOURCES.model.package}`, import.meta.url)))
   assert.equal(readFileSync(SOURCES.tokens).length, speechFile('tokens').bytes)
+  // Every app build checks the vocabulary against the pin, on Windows runners too, so git converts no line end in it.
+  assert.match(read('../../.gitattributes'), /^third_party\/moonshine-tiny-en\/tokens\.json -text$/m)
+  assert.equal(readFileSync(SOURCES.tokens).includes(0x0d), false)
   // Every licence it places exists, and they are the six the notices promise beside the pack.
   assert.deepEqual(tool.LICENCE_FILES.map(([name]) => name), ['MODEL-LICENSE', 'MODEL-NOTICE', 'RUNTIME-LICENSE', 'RUNTIME-NOTICE', 'RUNTIME-ThirdPartyNotices.txt', 'RUNTIME-EMSCRIPTEN-NOTICES.txt'])
   for (const [name, src] of tool.LICENCE_FILES) assert.ok(readFileSync(src).length > 500, `${name} is there`)
@@ -169,6 +180,130 @@ test('a folder that is not the web copy gets no pack; a missing model file says 
   mkdirSync(join(root, 'node_modules', 'onnxruntime-web'), { recursive: true })
   writeFileSync(join(root, 'node_modules', 'onnxruntime-web', 'package.json'), '{"version":"1.32.0"}')
   assert.throws(() => tool.checkPack({ from, root }), /onnxruntime-web 1\.32\.0 is installed; the speech pack is pinned to 1\.31\.1/)
+})
+
+test('a page links a web app manifest only by a link element: the bare words are in every built page\'s script', () => {
+  const linked = ['<link rel="manifest" href="manifest.webmanifest" />',
+    '<head><LINK href=x.webmanifest rel=manifest></head>', "<link crossorigin rel='manifest' href='m.json'>"]
+  for (const html of linked) assert.equal(tool.linksManifest(html), true, html)
+  const plain = ['<!doctype html><title>Agent City</title>',
+    '<script>document.querySelector(`link[rel="manifest"]`)</script>', '<link rel="manifesto" href="x">',
+    '<link rel="icon" href="manifest.png">']
+  for (const html of plain) assert.equal(tool.linksManifest(html), false, html)
+  // The web copy's page as tools/web/pwa.mjs writes its link.
+  assert.match(read('../../tools/web/pwa.mjs'), /'<link rel="manifest" href="manifest\.webmanifest" \/>'/)
+})
+
+const APP_FOLDER_TEST = 'the apps\' page folder: the plain page alone, never the web copy\'s, never written over the '
+  + 'page; nothing is left when a check fails'
+test(APP_FOLDER_TEST, (t) => {
+  const dir = scratch(t)
+  const from = join(dir, 'pack')
+  mkdirSync(from)
+  const dist = join(dir, 'dist')
+  const out = join(dir, 'dist-app')
+  assert.throws(() => tool.appPack({ page: dist, from, out }),
+    /holds no built page \(npm run build writes dist\/index\.html\)/)
+  mkdirSync(dist)
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><link rel="manifest" href="manifest.webmanifest" />')
+  assert.throws(() => tool.appPack({ page: dist, from, out }), /links a web app manifest: that is the web copy's page/)
+  // The plain page asks for that link by name in its script: still the plain page.
+  writeFileSync(join(dist, 'index.html'),
+    '<!doctype html><script>document.querySelector(`link[rel="manifest"]`)</script>')
+  writeFileSync(join(dist, 'sw.js'), '')
+  assert.throws(() => tool.appPack({ page: dist, from, out }), /holds more than the page \(sw\.js\)/)
+  rmSync(join(dist, 'sw.js'))
+  assert.throws(() => tool.appPack({ page: dist, from, out: dist }), /is the page's own folder/)
+  assert.deepEqual(readdirSync(dist), ['index.html'], 'the page is never touched')
+  // The model's files were never fetched: said plainly, and neither an older folder nor a half one is left.
+  mkdirSync(join(out, 'speech'), { recursive: true })
+  writeFileSync(join(out, 'index.html'), 'an older page')
+  assert.throws(() => tool.appPack({ page: dist, from, out }), /encoder_model\.onnx is missing/)
+  assert.ok(!existsSync(out), 'nothing of the older build, and no half folder')
+  // One writer for the web copy and the apps, every byte checked first.
+  const src = read('../../tools/web/speechPack.mjs')
+  assert.equal(src.match(/(?:return|=) writePack\(\{ from, out, root \}\)/g)?.length, 2,
+    'placePack and appPack write through writePack')
+  assert.ok(src.includes('function writePack({ from, out, root }) {\n  const dir = join(out, SPEECH_DIR)\n'
+    + '  rmSync(dir, { recursive: true, force: true })\n  const bytes = checkPack({ from, root })\n'),
+    'cleared, then checked')
+  assert.ok(src.includes("} else if (command === 'app') {\n      const out = need('out')\n"
+    + "      console.log(`speechPack: ${appPack({ page: need('from'), from: need('speech'), out })"),
+    '`app --from <the page\'s folder> --speech <the pack\'s folder> --out <dist-app>`')
+})
+
+const OVERLAY_TEST = 'the speech overlay builds every app from dist-app and puts the pack\'s six licences beside it, '
+  + 'as a map that merges with the model\'s'
+test(OVERLAY_TEST, () => {
+  const conf = JSON.parse(read('../../src-tauri/tauri.speech.conf.json')) as {
+    build: Record<string, string>; bundle: { resources: Record<string, string> } & Record<string, unknown>
+  }
+  assert.deepEqual(conf.build, { beforeBuildCommand: '', frontendDist: '../dist-app' },
+    'the page built once, then the folder with the pack')
+  assert.deepEqual(Object.keys(conf.bundle), ['resources'])
+  // A map with keys of its own: Tauri merges each --config as a JSON merge patch, where an array would replace the
+  // model overlay's map (src-tauri/tauri.model.conf.json) and the notices of tauri.conf.json.
+  assert.ok(!Array.isArray(conf.bundle.resources))
+  type Resources = { bundle: { resources: Record<string, string> } }
+  const model = JSON.parse(read('../../src-tauri/tauri.model.conf.json')) as Resources
+  const base = JSON.parse(read('../../src-tauri/tauri.conf.json')) as Resources
+  for (const other of [model.bundle.resources, base.bundle.resources]) {
+    assert.ok(!Array.isArray(other))
+    for (const [k, v] of Object.entries(conf.bundle.resources)) {
+      assert.ok(!(k in other) && !Object.values(other).includes(v), k)
+    }
+  }
+  const from = (src: string): string => `../${relative(ROOT, src).replaceAll('\\', '/')}`
+  const want = Object.fromEntries(tool.LICENCE_FILES.map(([name, src]) => [from(src), `licenses/speech/${name}`]))
+  assert.deepEqual(conf.bundle.resources, want, 'the six the pack carries inside, under the names it serves them by')
+  for (const src of Object.keys(conf.bundle.resources)) assert.ok(existsSync(join(ROOT, 'src-tauri', src)), src)
+  // Ignored by git, skipped by the licence gate (a build's output, not source), left out of the self-heal sandbox, of
+  // its image's build context and of the NixOS page's source (each list mirrors .gitignore's build folders).
+  assert.ok(read('../../.gitignore').split('\n').includes('dist-app'))
+  assert.ok(read('../../tools/selfheal/Dockerfile.sandbox.dockerignore').split('\n').includes('dist-app'))
+  assert.match(read('../../tools/nix/page.nix'), /\n\s+"dist-web"\n\s+"dist-app"\n/)
+  assert.match(read('../../tools/license/gate.mjs'), /const SKIP_DIRS = new Set\(\[[^\]]*'dist-web', 'dist-app'/)
+  assert.match(read('../../tools/selfheal/sandbox.mjs'), /export const EXCLUDE = \[[^\]]*'dist-web', 'dist-app'/)
+  // Both records beside the licences say the pack is carried inside the apps too, how, and when it is not.
+  const notices = ['../../third_party/moonshine-tiny-en/NOTICE', '../../third_party/onnxruntime-web/1.31.1/NOTICE']
+  for (const notice of notices) {
+    const text = read(notice).replace(/\s+/g, ' ')
+    assert.ok(text.includes('carried inside the apps as part of their page: tools/web/speechPack.mjs app'), notice)
+    assert.ok(text.includes('src-tauri/tauri.speech.conf.json builds the app from that folder'), notice)
+    assert.ok(text.includes('an app built without the pack\'s folder carries none'), notice)
+  }
+})
+
+const MERGE_TEST = 'the configs a build takes as one JSON merge as Tauri merges each --config: the tiny model\'s and '
+  + 'the speech pack\'s together, on one line'
+test(MERGE_TEST, () => {
+  // A JSON merge patch (RFC 7396): objects merge key by key, null removes, anything else (an array too) replaces.
+  assert.deepEqual(tool.mergePatch({ a: 1, b: { c: 2, d: [1] } }, { b: { c: null, d: [2] }, e: [3] }),
+    { a: 1, b: { d: [2] }, e: [3] })
+  assert.deepEqual(tool.mergePatch([1], { a: 1 }), { a: 1 })
+  assert.equal(tool.mergePatch({ a: 1 }, 'x'), 'x')
+  const target = { a: { b: 1 } }
+  tool.mergePatch(target, { a: { b: 2 } })
+  assert.deepEqual(target, { a: { b: 1 } }, 'neither argument is changed')
+  // native-e2e.yml's: the tiny model with the speech pack's licences, built from the page folder with the pack inside.
+  const names = ['src-tauri/tauri.tiny.conf.json', 'src-tauri/tauri.speech.conf.json']
+  const merged = tool.mergedConfig(names.map((n) => join(ROOT, n))) as {
+    build: Record<string, string>; bundle: { resources: Record<string, string> }
+  }
+  type Resources = { bundle: { resources: Record<string, string> } }
+  const tiny = JSON.parse(read('../../src-tauri/tauri.tiny.conf.json')) as Resources
+  const speech = JSON.parse(read('../../src-tauri/tauri.speech.conf.json')) as Resources & { build: unknown }
+  assert.deepEqual(merged.bundle.resources, { ...tiny.bundle.resources, ...speech.bundle.resources })
+  assert.deepEqual(merged.build, speech.build)
+  const cli = join(ROOT, 'tools', 'web', 'speechPack.mjs')
+  const r = spawnSync(process.execPath, [cli, 'config', ...names], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, `${JSON.stringify(merged)}\n`, 'one line, as $GITHUB_ENV takes a value')
+  const none = spawnSync(process.execPath, [cli, 'config'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(none.status, 2)
+  assert.match(none.stderr, /config <tauri config file>/)
+  const flow = read('../../.github/workflows/native-e2e.yml')
+  assert.ok(flow.includes(`node tools/web/speechPack.mjs config ${names.join(' ')})`), 'the workflow\'s two, in order')
 })
 
 test('the manifest the tool writes is the page\'s own text for its own pin', () => {

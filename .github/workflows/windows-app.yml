@@ -3,7 +3,7 @@
 # Auxiliary tooling of Crimson Noir OS / Agent City, open source under the MIT License (LICENSES/MIT.txt).
 # Why does this file exist? It builds the one-click Windows app (src-tauri: a Tauri 2 window around dist/index.html)
 # where it can only be built, on a Windows runner, and puts the result where a person finds it: the NSIS installer, the
-# .msi (from the same build; WiX takes the version's numbers alone, 1.2.0 for 1.2.0-stable-beta, and the app inside
+# .msi (from the same build; WiX takes the version's numbers alone, 1.3.0 for 1.3.0-stable-beta, and the app inside
 # keeps its own) and the bare executable as workflow artifacts on every pull request and push to main, and, when a tag
 # starting with v is pushed, on that tag's GitHub Release beside the OS media that build-release.yml bakes. The two
 # workflows run on the same tag push; this one waits for the release build-release.yml creates and only makes one
@@ -21,7 +21,11 @@
 # Apache-2.0, with its LICENSE and NOTICE), so Sloane talks from the first launch: the file is fetched from Hugging Face
 # at the page's own pin (src/09_Cognition/siteModel.ts APP_MODEL) whenever the cache keyed by that pin does not hold
 # it, and checked byte for byte on every build before it goes in (tools/web/siteModel.mjs app). The bare .exe carries
-# none: it is the app alone.
+# none: it is the app alone. Every one of the three carries the speech pack inside the app's page (dist-app/:
+# tools/web/speechPack.mjs app writes it, every file checked against the page's pin; src-tauri/tauri.speech.conf.json
+# builds from it and puts the pack's licences beside the app in the installers), which the page reads with its own
+# fetch from http://tauri.localhost; the pack is cached under web.yml's key and fetched from the npm registry only on
+# a miss.
 # Before the uploads, tools/verify/site_budget.mjs checks that every file in the three folders is under 2 GiB: GitHub
 # refuses a release asset of 2 GiB or more, and the installers carry the model. The tool comes from this workflow's
 # own commit (a sparse checkout of github.sha), since the commit built may predate it.
@@ -108,16 +112,36 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSfL --retry 4 --retry-all-errors --retry-delay 5 "$URL" -o "$RUNNER_TEMP/app-model/$FILE"
       - name: Checked byte for byte, then into src-tauri/models/ with its LICENSE and NOTICE (on every build, a cached file too)
         run: node tools/web/siteModel.mjs app --from "$RUNNER_TEMP/app-model"
+      # The speech pack (src/09_Cognition/speechPack.ts SPEECH_PACK) inside the app, as every app carries it: cached
+      # under web.yml's key, the model's two files fetched from the npm registry's tarball of the pinned package only
+      # when the cache lacks them, every file checked against the pin as the app's page folder is written.
+      - id: speech
+        name: The speech pack, by the page's own pin
+        run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"
+      - id: speech-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech-pack
+          key: ${{ steps.speech.outputs.key }}
+      - name: The speech model from the npm registry, at the pinned version (only when the cache does not hold it)
+        if: steps.speech-cache.outputs.cache-hit != 'true'
+        run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"
       - name: The page, then the app (npm run build, cargo build --release, the NSIS installer with the model)
         # The cache above restores src-tauri/target with the installers of earlier versions still in bundle/nsis;
-        # they go first, so only this version's installer is collected below.
+        # they go first, so only this version's installer is collected below. The page is built once, then put with
+        # the speech pack in the app's page folder (dist-app/, every file checked against the pin), which the speech
+        # overlay builds the app from (it builds no page again).
         run: |
           rm -rf src-tauri/target/release/bundle
-          npm run app:build -- --config src-tauri/tauri.model.conf.json
+          npm run build
+          node tools/web/speechPack.mjs app --from dist --speech "$RUNNER_TEMP/speech-pack" --out dist-app
+          npm run app:build -- --config src-tauri/tauri.model.conf.json --config src-tauri/tauri.speech.conf.json
       - name: The .msi from the same binary (tauri bundle packages it without compiling; WiX gets the version's numbers)
         run: |
           numbers=$(node -p "require('./package.json').version.split(/[-+]/)[0]")
-          node node_modules/@tauri-apps/cli/tauri.js bundle --bundles msi --config src-tauri/tauri.model.conf.json --config "{\"bundle\":{\"windows\":{\"wix\":{\"version\":\"$numbers\"}}}}"
+          wix="{\"bundle\":{\"windows\":{\"wix\":{\"version\":\"$numbers\"}}}}"
+          node node_modules/@tauri-apps/cli/tauri.js bundle --bundles msi --config src-tauri/tauri.model.conf.json \
+            --config src-tauri/tauri.speech.conf.json --config "$wix"
       - name: Collect the installers and the bare executable
         id: version
         run: |

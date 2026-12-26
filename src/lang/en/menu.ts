@@ -12,6 +12,8 @@ export const menu = {
   console: 'Console',
   /** The item that opens the progress card: the player's level, credits and skills, and where a skill is trained. */
   progress: 'Progress',
+  /** The item that opens the Garage: the card where the car being driven is restyled (paint, wheels, body parts). Shown at the wheel only. */
+  garage: 'Garage',
   /** The item that opens the device's file picker to choose a local language model file (.gguf) for this page. */
   modelFile: 'Model file',
   /** Turns the city's clock back one hour. "h" is the symbol for hours; the minus sign is U+2212. */

@@ -9,7 +9,8 @@ Version numbers: the product version lives in `package.json`, `src/brand.ts` and
 release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
 `1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
 `v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
-choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
+choice, 2026-12-20) sorts above all four, and `1.3.0-stable-beta` follows it. The `1.1.0` to `1.4.0` in `MANUAL.md`'s
+History are the earlier numbers that directive replaced. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
@@ -153,6 +154,329 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   headset; the 250 m drive paid end to end in a browser (the rule is node's, the counting the scenario's); a
   conversation's check in a browser at all (its wiring is pinned in `progressWiring.test.ts`, and no scenario opens a
   conversation with a real partner near).
+- **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
+  voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
+  last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
+  (`output -30 dB (peak -18)`). On every change the browser job now turns the sound on in its `desktop` and `lite`
+  (Android phone) scenarios with a key press and fails unless the sound runs, the mean of twelve readings is 42 dB
+  under full level or more and none is over full level (`tools/browser/smoke.mjs` `soundHeard`); until now every
+  scenario ran with `audio=0` and no check anywhere read a level. `?speaker=small` and `?speaker=full` choose the
+  voicing for a small speaker or for headphones and full speakers; Android and iOS default to small, everything
+  else to full (`speakers.ts` `smallSpeaker`).
+- **A sound check that the device's owner runs (`?soundcheck`).** The louder mix below was measured on the page's
+  own meter and still gave one Android phone nothing to hear, with both volume sliders up, in two browsers, with
+  the microphone off: a level in the page says nothing of what leaves the speaker, and no check made from outside
+  can hear one. Adding `?soundcheck` to the address opens a card over the city that plays a two-note beep four
+  ways, one press each (a sound file as a video plays; a new sound output of the fast kind; one of the steady
+  kind; the city's own mixer), and asks after each whether it was heard; where none of the last three was heard
+  and the microphone was open, two more follow with the microphone released. The answers give a verdict in plain
+  words (the device plays the city; it plays one kind of output and the city is on the other; the open microphone
+  silences it; the city's own mixer is silent; only a sound file is heard; nothing the page plays is heard), and a
+  report to photograph or copy says what the device itself reports: the build, the browser, each route's state,
+  clock and delays, the kind of output the city asked for, the city's sound state, level and why it stopped if it
+  did (`Soundscape.probe`; a sound stack that threw used to switch itself off without keeping the reason), the
+  microphone and what its tracks say of the echo canceller (`Microphone.facts`), who reads speech, and the sound
+  devices by name. Where the check finds a cure the card offers it: the city moved to the kind of output the
+  device plays (kept for the device, the page loaded again), or the microphone kept off. Nothing leaves the page.
+  The browser job runs the card through on an Android phone with a microphone open (`controls`, `soundChecked`):
+  six real presses, the city's beep read on the meter, the microphone opened again after.
+- **A steady kind of sound output, and the city on it on Android (`?output=steady`, `?output=quick`).** A page asks
+  the browser for a sound output with a hint. Read from Chromium's source: on Android the hint the city used
+  (`balanced`) opens the phone's low-latency output, the hint `playback` opens the one every video uses, and where
+  the low-latency one cannot be opened the browser plays into a stand-in that goes nowhere and reports no fault, so
+  the page reads `running` with a level while the phone is silent and videos play. That fits what the phone above
+  gave; it is not shown on that phone, and the sound check is what will show it. The city now asks for the steady
+  kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
+  address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
+  and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+
+### Fixed
+
+- **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
+  canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
+  does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
+  `Soundscape.bandLevel()`), into a cover (`cityCover.ts`): for 500 ms after a reading that jumps over the street's
+  own level, plus the output latency the browser reports (800 ms at most), a barge-in does not stop her. Then she
+  keeps talking, and a line the visitor finishes while she still speaks is not heard, as nothing said over her is.
+  This works with the browser's own voice: with a provider voice (her lines or a hired person's through the city's own
+  sound) the meter cannot tell her from the city, so nothing is read while such a line plays, and a sharp city sound
+  can still cut her off then. The detector is the same, and so is what the page does with a line it hears. Measured
+  offline, on two recordings of the city's real output with a phone's loudspeaker and room modelled, main's detector
+  and synthetic voices, Sloane's kept out of the city's meter as the browser's own voice is; no phone was tried. With
+  Sloane 10 to 20 dB under the city, the city set off 62 false barge-ins over sound paths of 100, 300 and 400 ms, and
+  all 62 were held back; so were 4 to 5 % of the visitor's own barge-ins, nearly all with their words lost (86 of
+  2,152 with the latency this test browser reported, 80 of them not heard; 102 with the hold lengthened by the whole
+  path, 88 of them not heard). Not fixed yet: on Android a sharp city sound or a busy street's murmur can still be
+  heard as words, so a stray line may reach an open street conversation. A fuller fix follows.
+- **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
+  owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
+  in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read
+  from source and are not confirmed on a phone.
+  - *The mix was too quiet to hear, on any device.* Metered at the output in Chrome, the city on foot where it
+    starts reached about 54 dB under full level as a mean (its peaks 39 under), 42 with five or six cars near and 23
+    to 24 at the wheel with the engine idling. A street with no car near had no sound at all. Now the city has an
+    air (`AIR`: the roar of far traffic, two beds of one rendered loop east and west of the head, from the first
+    press, halved at night, muffled in a cabin), and a leveller stands between the master and the limiter (`LEVEL`: a
+    compressor from 50 dB under full level at 4 to 1, 50 ms in and 0.8 s out) that brings the quiet passages up and
+    leaves the loud ones about where they were. A small speaker has its lows under 110 Hz cut before the leveller
+    and its level lifted by 6 dB after it; six speakers, which the two-channel node cannot serve, have their master
+    trimmed up by 8 dB instead. Measured after, on the page's own meter (a desktop's voicing; a phone's in
+    brackets): a quiet street 32 dB under full level (26), five or six cars near 27 to 28 (21 to 22), idling at the
+    wheel 19 (13), driving flat out 14 with peaks 5 under (9, peaks 2 under), nothing over full level.
+  - *On Android the open microphone moved the city's sound to the call volume.* The microphone opens as the city
+    starts and asked for the echo canceller, which on Android is the phone's own: Chrome puts the phone in call mode
+    to use it (its `audio_manager_android.cc`), and every sound a page starts after that plays as a call, at the call
+    volume and muted with that slider at its lowest. On Android the microphone is now asked for without the echo
+    canceller (`MIC_CONSTRAINTS_ANDROID`; noise suppression and gain control stay, every other system is asked as
+    before). Until the detector is given the city's own mix to set against the microphone, a sharp sound of the city
+    played through an Android phone's loudspeaker may be taken for speech; with headphones it cannot.
+  - *A phone on a slow link could start from an older saved copy and stay on it for the whole visit.* The new
+    build was kept in the background and ran only at a later launch. Now, when the new build's worker takes over, no
+    window is left on the build before: a page says which build it is to a worker on its way in, and on the
+    takeover a page of another build loads itself again from the copy just kept, at once where nobody has touched
+    it and behind a bar with Reload and Later where someone has. A page from before pages could say so is loaded
+    again by the worker (`tools/web/pwa.mjs` `inPage`, `renew`).
+  What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
+  checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
+  owner's phone is the test.
+
+## [1.3.0-stable-beta] - 2026-12-24
+
+Everything merged into main since `v1.2.0-stable-beta` (2026-12-23): five pull requests, #202, #208, #218, #220 and
+#221, whose entries follow. It exists because `v1.2.0-stable-beta` is silent in a browser: the first entry under Fixed
+says why, and the owner asked for a fixed beta the same day. The release's tag is `v1.3.0-stable-beta`, made by
+`build-release.yml` on the owner's word; what CI showed on the tagged commit is in the release's notes. As before, what
+needs real hardware (a GPU, a Windows desktop, a Mac, an iPhone, a UEFI machine) is unverified from the cloud, and each
+entry says so where that is so.
+
+### Added
+
+- **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
+  join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
+  another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
+  to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
+  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture),
+  `sampling` (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips,
+  sRGB decoded before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of
+  change), `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept
+  and none after) and `limits` (the device's limits equal to the reference renderer's, and eight vertex buffers,
+  sixteen attributes, sixteen values between stages (or fifteen and the facing), eight colour attachments at 32 bytes,
+  256 invocations in a workgroup, variables of exactly `varBytes` in loops nested 32 deep, and blocks nested eight
+  deep, each met exactly). The corpus grows from 256 to 289 entries. `docs/nightglass.md` gains "The GPU back end":
+  how the host hands Nightglass a device, the ledger (the rules kept exactly, A1 to A26 with the tolerance the check
+  uses for each, and what is not pinned), where WebGPU is stricter or looser than the core, and the browser check;
+  `nightglassLedger.test.ts` holds the ledger to the scenes. The `depth` scene's two unclipped pictures need
+  `depth-unclipped`. The page opens the device with every such feature the adapter offers, and the check leaves a
+  picture out only where the adapter does not offer its feature. SwiftShader offers it, so all six of depth's pictures
+  are compared there. The deferral is unchanged: only words 18 and 19 of `texel-extent`, on SwiftShader. Locally, an
+  independent review confirmed 9 findings, all fixed: a page that stopped asking for unclipped depth let depth's
+  unclipped pictures drop out without a failure; `msaa` could not fail a GPU that shaded per sample or at the centroid
+  (planted in the lowering, they now fail it by 1689 and 329 pixels); `discard-deriv` held rates of interpolated
+  values tighter than A2 allows (now 2^-15, twice A2's bound for one value below 1); the ledger's account of clears,
+  and of A23 and A24, contradicted itself; three tests read fewer pictures, or a wider stretch of text, than their
+  titles promised; and this entry was missing. A second round on those fixes confirmed four more. Three are fixed: no
+  test showed that the page reports the features the adapter offers rather than those the device came back with;
+  self-heal pointed a feature the page did not open at the scenes instead of the page; and this entry's account of
+  `limits`. The fourth is kept as it is: the rates bound holds for any value below 1, and is about 4 % above the
+  tightest bound for this scene's values. Every other fault the first round planted in the back end and the lowering
+  was caught by a browser scene or a Node test. 1010 tests across the folder and the Nightglass test files, and the
+  full browser check ends "22 scenes, 0 failed, 1 deferred, ... corpus ok". Not verified on a real GPU or a phone, and
+  nothing in the page uses Nightglass yet.
+- **Every app asks for the microphone the way its system expects.** The shell now answers its web view's question
+  about the microphone itself (`src-tauri/src/mic.rs`, registered in `src-tauri/src/lib.rs` with
+  `on_permission_request`): yes for the app's one window (`main`), no for any other web view, and the web view's own
+  default for every other request, read from the window's name and never from the page's address. On Windows that
+  stands in for WebView2's own prompt; on Linux WebKitGTK's default turned the microphone down until now; on macOS and
+  iOS, where a web view with no answer said yes to every request, the shell's answer for the camera and the rest is
+  now WebKit's own prompt (read in the pinned web view's source; what a player sees there has not been tried). A new
+  `src-tauri/Info.plist` gives the macOS and iOS apps the sentence the system shows when it asks
+  (`NSMicrophoneUsageDescription`), which the built apps lacked. The Android build adds `RECORD_AUDIO` and
+  `MODIFY_AUDIO_SETTINGS` to the manifest after `tauri android init` (`tools/build/matrix.mjs` `withMicPermissions`,
+  anchored on the template's INTERNET line and failing if that line is gone); the `.apk` built before declared
+  neither. In an app the pill now names the app and the system's settings, never the browser (Windows, macOS, iOS,
+  Android and Linux each get their own place), says "this app's system web view offers no microphone" where there is
+  none, and an app's first launch opens the microphone as it starts, as the web copy does (`MIC_OPEN_IN_APPS`, true,
+  the owner's choice); on Windows and Linux no question comes first, since the app itself says yes, so the pill reading
+  Listening is what tells the player, and a press mutes it; later launches follow the kept switch. The console's
+  `help` line for `mic` now says so. Pinned by `mic.rs`'s Rust tests (run by `native-e2e.yml`'s `cargo test`),
+  `desktopShell.test.ts` (the wiring and the plist, read as text), `microphone.test.ts`, `voiceWiring.test.ts`,
+  `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix gains three checks: `macAudit.mjs microphone` on the
+  built macOS app, the same on the iOS `.ipa` (best effort), and `aapt2 dump permissions` on the signed `.apk`; in
+  this change's CI all three passed (the `.apk` lists both permissions), and `native-e2e.yml` built the shell with
+  the `lib.rs` wiring, linted it and ran `mic.rs`'s tests. CI starts no Windows, macOS, iOS or Android app and has
+  no microphone, so these are static checks. Not verified: the microphone in any app on real hardware, Windows'
+  privacy switch with WebView2, macOS's question for an unsigned app, Android's dialog, and sound through WebKitGTK.
+- **The Garage: every car you can take can be built into your own.** At the wheel of a car that stands still, B, the
+  HUD's Garage chip or the Menu's Garage item opens a card where the car is rebuilt while the city's camera circles
+  it. A build is 38 slots in six sections, every name the city's own and none a maker's: paint (47 colours, eight
+  finishes from gloss to candy, chrome and a colour shift, six two-tones, trim, eight kinds of glass, eight cabin
+  linings), wheels (16 rims drawn spoke by spoke in seven sizes and eight finishes, rim lips, tyre walls, coloured
+  calipers, spinner and floating caps), stance (ride height from slammed to lifted, camber, track), body (front and
+  rear bumpers, side skirts, bonnets, 11 spoilers and wings, roof pieces, arches up to a wide body, exhaust layouts,
+  the kit's finish), lights (head-lamp tints, tail lamps, running lights, underglow in 15 colours and four modes, a
+  cabin light) and two layers of vinyl in 19 designs. A body style takes what its family can carry (a saloon's wings
+  do not fit the box truck; the courier robot takes paint, wheels, lights and vinyl). Colours are free; the other 189
+  options are bought once with civic credits (150 cr to 12,000 cr, levels 1 to 11) through the purse every shop uses,
+  and then fit every car that can carry them; an option not owned can be tried on and waits in the card with its
+  price. Eight presets, a drawn build and a build code (`CN-…`, copy and paste) work on a whole build. One build a
+  body style is kept in this browser; the car you take wears it, and a car you leave keeps it where it stands. The
+  console's new `car` command reads and edits the same builds (`car rim mesh`, `car buy spoiler high wing`,
+  `car preset track`, `car code CN-…`). A build changes how a car looks and nothing about how it drives; performance
+  parts and a drive-in workshop are later work. While the card is open the HUD and Sloane's chip step aside, and on
+  a phone held upright the camera stands back until the whole car fits the room above the card. A built car's body has open wheel arches with a dark well
+  behind each wheel, and its kit is fitted to each body's own outline. 58 new tests in eight files hold the build's
+  packing and codes, the kit's shapes on every body (convex, clear of the arches, above the road at the lowest
+  stance, inside the dissolve's reach), the price list and its purchases, the saved garage, the console's command,
+  the side drawing, the built car's meshes and the wiring; `shadowShaders.test.ts` builds every built-car material
+  to WGSL in both passes and now fails when any material of the city first sets a view variable inside a branch (a
+  built car's lining drew black from the driver's seat that way while it was being made). What it is not: the card
+  and five built bodies (sedan, coupe, SUV, van, utility rig) were looked at in Chrome on a software WebGPU adapter
+  in a cloud container, at desktop sizes and at a phone's size held upright and on its side;
+  no real GPU, phone, pad or headset has drawn a built car, the other cars of the city stay as they came, and a
+  network room does not yet show another player's build.
+- **Every vehicle sounds like what it is.** The city played one four-cylinder note for every vehicle, the coach and
+  the courier robot alike. Each kind now has a powertrain of its own (`carSound.ts`): an in-line four, a six, a
+  cross-plane eight, a diesel four and six, and two electric motors. Nothing is recorded; a piston engine's wave is
+  worked out from where in its cycle each cylinder fires and which pipe its pulse leaves by, so the four hums at
+  twice its crank's rate, the six growls at one and a half times, and the eight lopes. A car voice is the engine's
+  note at its nose and the exhaust at its tips (two HRTF panners for a car close by; in the driver's seat the engine
+  is ahead and the exhaust behind), a turbocharger's or a motor's whine, a diesel's knock, and tyres that squeal
+  when the car slides or the handbrake locks them. Each powertrain has its own gearbox: a floored throttle holds a
+  gear towards the redline and kicks down, an upshift under load cuts the torque for a moment, and the revs rise
+  against the converter at a standstill. An electric vehicle plays a soft alert tone at low speed. The Garage's
+  seven exhausts are seven pipes, each louder and brighter; one chosen there is fitted at once and the engine revved
+  once to hear it. Tyre noise sits lower and nearer 1 kHz, so a drive's dynamics are the engine's: rendered offline
+  through the real sound graph, a sedan at 50 km/h is 4 dB louder floored than cruising (it was the same before).
+  27 new tests in two files hold the firing orders, spectra, gearboxes, pipes and the wiring. What it is not: the
+  balance was set by measuring offline renders of fifteen scenes in Chrome, not by ear; nobody has listened to it on
+  a speaker or a headset, and a build's exhaust is heard only on the car you take.
+- **A car is started and switched off, crackles when you lift, and a coach hisses to a stop.** Every car idled,
+  the parked ones with nobody in them too. A parked car is now silent and holds no voice. Taking its wheel shuts the
+  door (a click and a low thud), the starter turns the engine over with each compression in it, and the engine
+  catches, flares and settles; pulling away first is not made to wait for it. Leaving a car, its engine runs down
+  and the door shuts behind you. A throttle shut after a hard pull crackles at the tips of the pipe (a factory four
+  once in a long while, the eight through a side exit on most lifts, then smaller bangs trailing off), which the
+  Garage's rev after a change of exhaust often sets off too; the sedan's turbocharger lets its boost go with a short
+  sigh; a coach's or a box truck's air brakes exhaust as it comes to rest. Captions read `[car door]`,
+  `[car starting]`, `[exhaust crackling]`, `[air brakes]` and `[tyres squealing]`. 10 new tests hold it. What it is
+  not: tuned on eight more offline renders, still not by ear; at speed the crackle shares a band with the tyres and
+  the master limiter, so how well it stands out there is unjudged; the cars the city parks never start by
+  themselves.
+- **A car behind a building sounds like it.** Every car was heard as if nothing stood between it and you. Now the
+  buildings between throw a shadow on its sound: when the straight line from your head to the car is stopped, the
+  city looks for the nearest way round (the car, then your own head, moved 2, 6 and 14 m to either side) and the
+  shadow is as deep as that way is far, so a car turning behind a block dulls and fades by degrees instead of at a
+  stroke, and one behind a single-storey shop, whose roof sound also comes over, is never as hidden as one behind
+  a tower. Deep in shadow the car keeps its low rumble, loses its highs (a low-pass at 650 Hz) and about two thirds
+  of its level, and more of what is left is the street's echo. Rendered offline, a coupe driving behind a tower
+  block 40 m off falls 7 dB overall, 15 dB between 800 Hz and 2 kHz and some 30 dB above that, over a second and a
+  half. Your own car is never hidden from you. The buildings are indexed by block, so asking costs about three
+  millionths of a second a car. 5 new tests hold it. What it is not: heard by nobody yet, and a region's buildings
+  count only where the page knows them.
+- **A street answers a car.** Between the facades of a street a car is now heard again off each of them: its voice
+  through a delay line to the car's mirror image in that wall, so the echo comes from behind the wall, later by the
+  longer way and quieter by it. A bounce counts only where the sound would strike a wall (a cross street's mouth
+  throws nothing back) with nothing in the way. Everything under 160 Hz is kept out of it: thrown back a few metres
+  late, an engine's lowest notes cancelled and swelled with every step (a first render lost 1 dB of idle that way),
+  and it is the bark, the crackle and the door that a street is heard to answer. Rendered offline between two
+  facades 14 m apart, a coupe revved and driven on side pipes gains 2 to 3 dB above 800 Hz and moves a decibel or
+  two either way below it. The driver in the cabin hears none; from the camera behind your own car you do. 4 new tests hold it. What it is not:
+  heard by nobody yet; one bounce a wall and no more; a browser without a delay line gets the voice alone.
+- **Six speakers.** A sound output with six channels or more (a receiver, a surround sound card) is now driven as
+  six speakers instead of two headphone channels: every sound gets a share of itself in each of the five speakers
+  round the listener (`07_Execute_Actions/speakers.ts`: the two its direction lies between, by the vector law, at
+  constant power; all five for a sound overhead or inside the head), the room's tail comes from the front and, a
+  little later, from behind, the chime is the centre's, the subwoofer gets the bottom of everything, quietly, and
+  the limiter is one per pair of speakers. `?speakers=2` keeps two channels (headphones on a surround sound card);
+  `audio` in the console says which it is, and a toast says so once. An output with two channels gets the graph it always had, node for node
+  (a test compares them). Rendered offline in Chrome in six channels, twenty-five scenes: a coupe driven round the
+  listener goes round all five speakers with no step and no click, a turned head moves an idling car round within
+  4°, the tail in a street is 17.0 and 23.0 ms later in the surrounds and 2 dB lower, the subwoofer's channel is 30
+  dB or more down above 250 Hz, and the six channels together carry 0.1 to 3.5 dB less than the two headphone
+  channels of the same scene, none peaking higher. 14 new tests hold it. What it is not: heard by anyone or run on
+  a real six-speaker output (no machine it was built on has one); chosen again when the output device changes
+  (load the page again); a limiter over all six at once.
+
+- **Every app carries the speech pack inside it, and its page reads it there.** The page's own recogniser (Moonshine
+  Tiny and ONNX Runtime's WebAssembly module, the same four files and 41 MB the web copy serves) now goes inside the
+  apps as part of their page: `tools/web/speechPack.mjs app` writes the app's page folder, `dist-app/` (the plain page
+  and `speech/`, every file checked against the page's pin, refusing a page that links a web app manifest), and the
+  new `src-tauri/tauri.speech.conf.json` builds the app from that folder and puts the pack's six licence texts beside
+  it (`licenses/speech/`). `tools/build/matrix.mjs --speech <dir>` does both for every app target (none for the UEFI
+  ones); without `--speech` a build is as before and carries none. `build-matrix.yml`, `windows-app.yml` and
+  `native-e2e.yml` fetch the pack by its pin, cached under `web.yml`'s key, and build with it; `native-e2e.yml` merges
+  the tiny model's overlay and the speech one into the one JSON `TAURI_CONFIG` takes (`speechPack.mjs config`). Where
+  the page cannot fetch its own folder (`tauri://localhost`: macOS, Linux, iOS) a new read-only shell command lends it
+  the manifest and the pin's four files by offset and nothing else (`src-tauri/src/speech.rs` over the pure
+  `speech_pack.rs`, registered in `lib.rs`, named in the capabilities' description), and the page reads it with
+  `shellSpeechFetch` in `desktopShell.ts`, which shares the model's chunk reader; on Windows and Android
+  (`http://tauri.localhost`) the page fetches its own folder. `App.tsx` picks the way by the page's protocol
+  (`speechPack.ts` `speechFrom`), holds nothing back for mobile data in an app, and an app without the pack says "this
+  build of the app carries no speech pack" (`speechEngine.ts`); the console's `mic` names the system web view's
+  recognition in an app. The two `third_party` notices and `NOTICE.md` say the files are carried inside the apps: the
+  notice's shipped paragraph on the pack, which every page embeds and which had said the Windows app and the Linux
+  packages carry no speech model, names every app built with it, its two sentences on what carries no model now say no
+  language model, and operator note 15 says the weights are in every app the workflows build, so its open points hold
+  back the apps' release too. Pinned by `speech_pack.rs`'s Rust tests (run here with `rustc --test`, five passed; in
+  CI by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the Rust read as text, and the page's reader against
+  a stand-in shell), `speechPack.test.ts`, `speechEngine.test.ts`, `microphone.test.ts`, `speechTool.test.ts`,
+  `buildMatrix.test.ts`, `webApp.test.ts`, `licenceNotices.test.ts`, `nativeRunner.test.ts` and `compliance.test.ts`
+  (the notice's paragraph held to the apps `matrix.mjs` and `windows-app.yml` build with the pack, and note 15 to the
+  apps). `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and
+  `navigator.mediaDevices` (required from 2.46), and reads every file of the pack through the shell with the page's
+  own code, each held to the pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed
+  `.deb`. The build matrix's package audits (`tools/build/linuxAudit.mjs packages`, `macAudit.mjs package`) fail a
+  Linux package, or a macOS app, its `.dmg` or its zip, that lacks one of the six texts in `licenses/speech/` or holds
+  one at another size than its `third_party/` file, and the unpacked `.deb` or the `.app` whose copy is not that file
+  byte for byte (`linuxAudit.test.ts`, `macAudit.test.ts`, on packages and apps made in the test). In this change's CI
+  every app target was built with the pack and the Linux and macOS package audits passed; `native-e2e.yml` compiled
+  the shell with `speech.rs`, ran its Rust tests and clippy, and read the manifest and all four files through the
+  shell in the Linux app's WebKitGTK 2.52.6 web view, each whole with the pin's SHA-256 (43 MB in 2.4 s), as the build
+  matrix's installed `.deb` did too. Not verified: the Windows and Android apps' own fetch, the macOS and iOS reads,
+  the model running in any app's web view, whether the Windows, Android and iOS apps carry the six texts beside them
+  (no check reads them there), and how much each app grows (the macOS universal app may carry the pack twice).
+
+### Fixed
+
+- **The street's echo switched the whole city's sound off in a real browser.** The room's impulse response
+  was created at 24 kHz, the rate every looped sound here is made at. A source resamples its buffer; a
+  `ConvolverNode` takes a buffer at its context's own rate and no other, and throws for the rest. That throw ended
+  the sound pass, and a sound pass that throws switches the soundscape off for good, so on the first frame with a
+  room (every frame on the procedural city) the page reported its sound as unsupported and stayed silent: cars, the
+  crowd, walk signals, speech and the check chime alike. It went unseen because the browser checks run with sound
+  off and the unit tests' stand-in convolver took any buffer. Found by running the built page with its sound on in
+  Chrome while checking car sound. It has been on main since #121 (11 November 2026) and is in `v1.2.0-stable-beta`
+  as released: the tagged commit, built and opened in the cloud container's Chromium with sound on, runs its sound
+  for two passes and then reports it unsupported. The impulse is now rendered at the context's rate, a convolver
+  that refuses one costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser
+  does. What it is not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no
+  other browser, and no speaker, has played it.
+- **The Safari check took a second shape of the hosted Mac's GPU hang for the page's failure.** On GitHub's Macs the
+  virtual GPU hangs at every start of the city; `tools/browser/safari.mjs` reads the kernel's own lines for it and
+  reports the city as NOT JUDGED. It knew one shape: the restarts the kernel signalled (`GPURestartSignaled`) and the
+  app it then refused. On 20 December 2026 (`safari (macos-26)` on pull request 219, one `iphone` run of thirty) the
+  hang came another way: a command timed out, the kernel's progress timer began a restart of the GPU 37,968 times in
+  three and a half minutes (`progressTimerCheckInterrupt(): GPURestartBegin`), refused nobody, and Safari stopped
+  answering its driver. The check found no hang and failed three checks that were the Mac's: the city, the page's
+  script (which the driver could no longer read) and the next page's Safari session, which never started. Now
+  `hangOf` takes those lines as a hang too (`begun`, beside the restarts signalled; the restarts the first shape
+  begins from `hardware_error_interrupt` are not counted a second time), and the first reading of the log asks for
+  them. With a hang known, what the driver could not read of a page is not judged: its words and Restart, its
+  script's end, and its errors, where the error check used to pass on a page nobody had read. A Safari that will
+  not start for a page after the GPU was given work is not judged either. Nothing else is excused: the run's first
+  session, a page that was read, a Mac that is no virtual machine and a run without `--virtual-gpu` are judged as
+  before. `safariCheck.test.ts` holds the second shape in that run's own kernel messages. Not verified: the change
+  on a Mac in that hang, which cannot be called up; the next run that meets it is the proof.
+- **The sandbox's escape probe left a tmpfs on `/mnt` where it ran as root.** `tools/sandbox/probe.sh` tries to
+  mount a tmpfs as one of its escapes (`priv.mount`). On an unconfined host where it runs as root, which a cloud
+  container is and GitHub's runners are not, the mount succeeded and stayed: an empty file system covered `/mnt` and
+  whatever that host kept there until someone unmounted it. The probe now tries the mount on a directory of its own
+  under `/tmp`, takes the mount off again and removes the directory. The verdict is still the mount's alone: the
+  unmount cannot turn an escape into a denial. `tools/selfheal/sandbox.test.mjs` compares the host's mounts of that
+  kind before and after the probe, and that the directory is gone.
+- **`docs/ip-audit.md` still called the old `stable-beta` release published.** Julian deleted that release on
+  20 December 2026; its boot file carried a retired name. The audit's first finding now says so, with what GitHub
+  lists on 23 December, and the release is off the list of what is left for the owner. Its tag remains.
 
 ## [1.2.0-stable-beta] - 2026-12-23
 
@@ -5303,6 +5627,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.3.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.3.0-stable-beta
 [1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release

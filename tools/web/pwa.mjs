@@ -21,7 +21,9 @@
  * newly published build is what the next launch runs once the host serves its name, without waiting for the new copy
  * to be kept first (it is kept in the background, by the new build's own worker, which waits for the launch's own
  * download to be over so that the two do not share the link). A page from the host that stops or crawls is given up,
- * and the launch starts from the copy instead. The site's model in models/, which the web workflow adds beside these
+ * and the launch starts from the copy instead; once the new build's worker has kept its copy and taken over, a window
+ * still on the build before is loaded again from it (renew, in the worker; a page someone is using offers to instead:
+ * inPage). The site's model in models/, which the web workflow adds beside these
  * files with tools/web/siteModel.mjs, is left to the network: the page keeps that in its own storage. So is the
  * speech pack in speech/ (tools/web/speechPack.mjs): the page keeps that too, in a cache of its own name that this
  * worker never clears. It also adds
@@ -102,27 +104,106 @@ export function manifest() {
 }
 
 /**
- * The lines added to the page's head, right after its theme colour. The registration runs only over http(s) in a
- * secure context, and waits for the page's load event: on a first visit the worker it starts downloads the page a
- * second time to keep it, and beside a page still arriving it would take half the link from it. (On a later visit the
- * line starts nothing: the worker is registered already, and it is the browser that looks for a newer one, by itself,
- * during the launch. What keeps that one's download off the launch's link is in the worker: PAGE_LOCK.)
+ * The name of the meta that says which published build a page is (the twelve hex digits that also name its offline
+ * cache). The recovery card prints it (src/07_Execute_Actions/bootFailure.ts BUILD_META, kept equal by a test): a
+ * phone's offline copy can be a build behind the host, and a screenshot of a card should say which it was.
  */
+export const BUILD_META = 'agent-city-build'
+
+/** Where a page notes, for its tab alone, the build it last loaded itself again for (inPage): never twice for one. */
+export const RENEWED_KEY = 'agent-city-renewed'
+
+/**
+ * The page's own script, as it runs in the page's head: HEAD carries its text, and nothing here calls it. Only over
+ * http(s) in a secure context with service workers does it do anything.
+ *
+ * The registration waits for the page's load event: on a first visit the worker it starts downloads the page a second
+ * time to keep it, and beside a page still arriving it would take half the link from it. (On a later visit the line
+ * starts nothing: the worker is registered already, and it is the browser that looks for a newer one, by itself,
+ * during the launch. What keeps that one's download off the launch's link is in the worker: PAGE_LOCK.)
+ *
+ * The rest is for the visit that began from a saved copy while the host had a newer build (a slow link: see the
+ * worker's page()). The page tells a worker on its way in which build it is; when that worker takes over it answers
+ * with its own, and a page of another build loads itself again, from the copy the worker has just kept: at once
+ * where nobody has touched it yet, else when the visitor says so (a bar with Reload and Later: a city that started
+ * again under someone's hands would look like a crash). A page reloads by itself once for a build, never twice.
+ * Nothing in it can stop the page: whatever fails, the page plays on as it is.
+ */
+function inPage(metaName, renewedKey) {
+  if (!(window.isSecureContext && /^https?:$/.test(location.protocol) && 'serviceWorker' in navigator)) return
+  const workers = navigator.serviceWorker
+  let said = null
+  let seen = null
+  const tell = (worker) => { try { if (worker && said) worker.postMessage(said) } catch { /* a worker that is gone */ } }
+  const watch = (reg) => {
+    try {
+      if (!reg || !said || reg === seen) return
+      seen = reg
+      tell(reg.installing)
+      tell(reg.waiting)
+      reg.addEventListener('updatefound', () => tell(reg.installing))
+    } catch { /* a registration that cannot be watched */ }
+  }
+  addEventListener('load', () => workers.register('sw.js').then(watch, (e) => console.warn('[web] no offline copy: ' + e)))
+  try {
+    const meta = document.querySelector('meta[name="' + metaName + '"]')
+    const mine = (meta && meta.getAttribute('content')) || ''
+    if (!mine) return
+    said = { agentCity: 'page', build: mine }
+    Promise.resolve(workers.getRegistration()).then(watch, () => {})
+    let touched = false
+    for (const type of ['pointerdown', 'keydown', 'touchstart']) addEventListener(type, () => { touched = true }, { capture: true, passive: true })
+    const again = (build) => {
+      try { sessionStorage.setItem(renewedKey, build) } catch { /* no storage: the page still loads again */ }
+      location.reload()
+    }
+    let bar = null
+    const offer = (build) => {
+      if (bar) return
+      bar = document.createElement('div')
+      bar.setAttribute('role', 'status')
+      Object.assign(bar.style, {
+        position: 'fixed', left: '50%', top: 'max(8px, env(safe-area-inset-top))', transform: 'translateX(-50%)', zIndex: '2147483000',
+        display: 'flex', gap: '10px', alignItems: 'center', maxWidth: 'calc(100vw - 24px)', padding: '8px 12px', borderRadius: '10px',
+        background: 'rgba(12, 12, 16, 0.94)', color: '#f2f2f4', font: '14px/1.3 system-ui, sans-serif', boxShadow: '0 2px 14px rgba(0, 0, 0, 0.5)',
+      })
+      const text = document.createElement('span')
+      text.textContent = 'A newer build of the city is ready.'
+      const button = (label, strong, act) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.textContent = label
+        Object.assign(b.style, {
+          minHeight: '36px', padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.35)', font: 'inherit', cursor: 'pointer',
+          background: strong ? '#f2f2f4' : 'transparent', color: strong ? '#0c0c10' : 'inherit',
+        })
+        b.addEventListener('click', act)
+        return b
+      }
+      bar.append(text, button('Reload', true, () => again(build)), button('Later', false, () => { if (bar) bar.remove(); bar = null }))
+      ;(document.body || document.documentElement).appendChild(bar)
+    }
+    workers.addEventListener('message', (event) => {
+      const d = event.data
+      if (!d || d.agentCity !== 'build' || typeof d.build !== 'string' || d.build === mine) return
+      let before = ''
+      try { before = sessionStorage.getItem(renewedKey) || '' } catch { /* no storage */ }
+      if (!touched && before !== d.build) again(d.build)
+      else offer(d.build)
+    })
+    if (typeof workers.startMessages === 'function') workers.startMessages()
+  } catch { /* the page plays on as it is */ }
+}
+
+/** The lines added to the page's head, right after its theme colour: the manifest, the icon, and the page's own script (inPage). */
 export const HEAD = [
   '<link rel="manifest" href="manifest.webmanifest" />',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png" />',
   '<meta name="apple-mobile-web-app-capable" content="yes" />',
   '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />',
   `<meta name="apple-mobile-web-app-title" content="${SHORT_NAME}" />`,
-  "<script>if (window.isSecureContext && /^https?:$/.test(location.protocol) && 'serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[web] no offline copy: ' + e)))</script>",
+  `<script>(${inPage.toString()})(${JSON.stringify(BUILD_META)}, ${JSON.stringify(RENEWED_KEY)})</script>`,
 ].join('\n    ')
-
-/**
- * The name of the meta that says which published build a page is (the twelve hex digits that also name its offline
- * cache). The recovery card prints it (src/07_Execute_Actions/bootFailure.ts BUILD_META, kept equal by a test): a
- * phone's offline copy can be a build behind the host, and a screenshot of a card should say which it was.
- */
-export const BUILD_META = 'agent-city-build'
 
 const ANCHOR = /(<meta name="theme-color" content="[^"]*" \/>)/
 const POLICY = /(<meta http-equiv="Content-Security-Policy" content=")([^"]+)(")/
@@ -212,7 +293,9 @@ export const LINK_MS = 30_000
  * slowly to be worth the wait is given up, and the launch starts from the copy (at once where nothing of the host's
  * page was handed on yet, else by the page loading itself again, once); nothing that keeps its pace is ever cut.
  * Both come back as a new response with the isolation headers. The fetch handler never writes
- * a cache: each cache holds one build, its own worker's. Other requests for this origin's files come from the cache
+ * a cache: each cache holds one build, its own worker's. Taking over from another build (activate), the worker
+ * leaves no window on that build's page (renew): the visit that began from the old copy on a slow link gets the new
+ * build as soon as it is kept, not at some later launch. Other requests for this origin's files come from the cache
  * first (the network only for one the cache lacks).
  */
 export function worker(cache, build) {
@@ -327,10 +410,44 @@ self.addEventListener('install', (event) => {
   })())
 })
 
+// The build each open page said it is (the page's head script tells a worker on its way in), by the page's client id.
+// The worker's own memory: one the browser stopped between its install and its takeover has forgotten, and takes
+// every page for one that never said.
+const said = new Map()
+
+self.addEventListener('message', (event) => {
+  const d = event.data, from = event.source
+  if (d && d.agentCity === 'page' && typeof d.build === 'string' && from && typeof from.id === 'string') said.set(from.id, d.build)
+})
+
+/**
+ * After taking over from another build: no window is left on that build's page. A page that said it is this build
+ * is left alone. One that said another is told this build's word, and sees to itself (it loads again at once where
+ * nobody has touched it, else offers to). One that never said is a page from before pages could: it is loaded again
+ * from here, which is this build's copy. Nothing is waited for: a navigation's own request waits for this takeover
+ * to be over. Never throws.
+ */
+async function renew() {
+  try {
+    for (const w of await self.clients.matchAll({ type: 'window' })) {
+      try {
+        const build = said.get(w.id)
+        if (build === BUILD) continue
+        if (build !== undefined) w.postMessage({ agentCity: 'build', build: BUILD })
+        else Promise.resolve(w.navigate(w.url)).catch(() => {})
+      } catch { /* a window that is gone, or one this browser will not navigate: its next load is this build's */ }
+    }
+  } catch { /* no list of windows: each one's next load is this build's */ }
+}
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('agent-city-') && k !== CACHE).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()))
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter((k) => k.startsWith('agent-city-') && k !== CACHE)
+    await Promise.all(old.map((k) => caches.delete(k)))
+    await self.clients.claim()
+    // Another build's cache was here: this is a takeover, and a window may still show that build's page.
+    if (old.length > 0) await renew()
+  })())
 })
 
 /** The page as a new response with the isolation headers a static host does not send. The body arrives decoded, so the

@@ -319,15 +319,21 @@ test('the progress card opens from the chip, a phone\'s header and the Menu, and
 test('App: one card at a time, the city\'s keys and mouse held under the progress card, and its pad is player 1\'s', () => {
   const open = between(APP, 'const openProgress = useCallback(() => {', '}, [])')
   assert.match(open, /if \(termOpenRef\.current\) return\n\s*setLookOpen\(false\); setStoreOpen\(null\); setTrying\(null\); setHomeOpen\(null\); setProgressOpen\(true\)/, 'never under the console; the other cards are put away')
+  // The Garage's card is one of the other cards, both ways: this one opening takes it and its try-on away, and its
+  // opening takes this one away. Without that the two would stand open together (the pad's menu opens over either).
+  assert.match(open, /setProgressOpen\(true\)\n\s*setGarageOpen\(false\); setGarageTry\(null\)\n/, 'the Garage\'s card and its try-on are put away')
+  assert.match(between(APP, 'const openGarage = useCallback(() => {', '}, [])'), /setGarageOpen\(true\)\n(?:\s*\/\/[^\n]*\n)*\s*setProgressOpen\(false\)\n/, 'and the Garage opening puts this card away')
   assert.match(APP, /const closeProgress = useCallback\(\(\) => setProgressOpen\(false\), \[\]\)/)
   assert.match(APP, /useEffect\(\(\) => \{\n\s*if \(termOpen \|\| lookOpen \|\| storeOpen !== null \|\| homeOpen !== null \|\| locked !== null\) setProgressOpen\(false\)\n\s*\}, \[termOpen, lookOpen, storeOpen, homeOpen, locked\]\)/, 'the console, another card or a halt puts it away')
-  // The hold: its own effect, giving every reason the two sites before it give and its own, and after them in the
-  // source, so in a commit where both run it has the last word (a shop\'s card closing as this one opens).
-  const hold = /useEffect\(\(\) => \{\n\s*engine\?\.input\.suspend\(progressOpen \|\| lookOpen \|\| storeOpen !== null \|\| homeOpen !== null \|\| termOpen\)\n\s*\}, \[engine, progressOpen, lookOpen, storeOpen, homeOpen, termOpen\]\)/
+  // The hold: its own effect, giving every reason the three sites before it give and its own, and after them in the
+  // source, so in a commit where two run it has the last word (a shop\'s card or the Garage\'s closing as this one
+  // opens: the Garage\'s own effect, which does not know this card, would otherwise let the keys go under it).
+  const hold = /useEffect\(\(\) => \{\n\s*engine\?\.input\.suspend\(progressOpen \|\| garageOpen \|\| lookOpen \|\| storeOpen !== null \|\| homeOpen !== null \|\| termOpen\)\n\s*\}, \[engine, progressOpen, garageOpen, lookOpen, storeOpen, homeOpen, termOpen\]\)/
   assert.match(APP, hold)
   before(APP, 'engineRef.current?.input.suspend(lookOpen || storeOpen !== null || homeOpen !== null || termOpenRef.current)', 'engine?.input.suspend(progressOpen ||', 'after the cards\' own effect')
   before(APP, 'engineRef.current?.input.suspend(open || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null)', 'engine?.input.suspend(progressOpen ||', 'and after the console\'s')
-  assert.equal(count(APP_CODE, /input\.suspend\(/g), 4, 'the three sites the other cards pin, and this one')
+  before(APP, 'engine?.input.suspend(garageOpen ||', 'engine?.input.suspend(progressOpen ||', 'and after the Garage\'s')
+  assert.equal(count(APP_CODE, /input\.suspend\(/g), 5, 'the four sites the other cards pin, and this one')
   // Drawn only while open (each opening starts quiet), never over the veil, the console or a halted city, whatever
   // the H key says; the pad is the action card\'s while a proposal waits, and player 1\'s in split screen.
   assert.match(APP, /\{hud && progressOpen && <ProgressCard visible=\{veilDone && !termOpen && locked === null\} keeper=\{pageProgress\(\)\} pad=\{act === null \|\| !bridge\} padFrom=\{playerOnePad\} onClose=\{closeProgress\} \/>\}/)

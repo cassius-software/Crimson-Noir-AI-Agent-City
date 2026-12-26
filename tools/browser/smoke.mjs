@@ -17,7 +17,9 @@
  *   ResizeObserver loop is reported only so), and a car entered, driven and left; and the software adapter left as
  *   every device that is not a Peak candidate is: its range stops at Ultra, three writes no GPU timestamps, and there
  *   is no Peak rule; nor is it a multisampling candidate: one sample a pixel everywhere (FXAA alone); its ambient
- *   occlusion built and drawn once at boot (its two pipelines), then skipped below Ultra;
+ *   occlusion built and drawn once at boot (its two pipelines), then skipped below Ultra; and the sound, turned on
+ *   at the console, heard: it runs, and what reaches the output is loud enough (soundHeard: the page's own meter,
+ *   not the word "running");
  * - phone: an iPhone's user agent, screen and touch (no mouse, no keyboard): the virtual stick walking, a drag on the
  *   right half turning the head, both thumbs at once, the Run and Ping buttons, and the menu that reaches what a
  *   keyboard reaches (the console, the clock, ghost view, rain mode, hiding the HUD), also with a thumb on the stick;
@@ -82,7 +84,8 @@
  *   it: this proves the path from the profile to the boot, not a Mali's speed. A model file picked from the Menu's
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
  *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
- *   console the Menu opens has its prompt served by the on-screen keys, the phone's own keyboard kept down;
+ *   console the Menu opens has its prompt served by the on-screen keys, the phone's own keyboard kept down; the
+ *   sound heard as on the desktop, voiced for a small speaker;
  * - inpage: the model kept in this page (09_Cognition/inPage.ts over wllama), cross-origin isolated and asked for two
  *   threads, with the tiny model tools/browser/tinyGguf.mjs writes (it answers "aaaa…" until its token limit):
  *   `ask file` through the console's own Enter and the browser's file picker, `ask gpu off`, someone who knows Design
@@ -117,8 +120,10 @@
  *   file kept from the Menu on that second visit, a second build published: first over a link that goes quiet a
  *   megabyte into its page (the page loads again by itself, once, and the copy answers) and one that goes quiet in
  *   its first bytes (the copy takes that very answer over), then over a whole link, run by the very next load
- *   (isolated, then kept by its own worker, the older copy dropped), and the city started from the phone's copy of
- *   that build with the host gone, the kept model still answering;
+ *   (isolated, then kept by its own worker, which leaves the page that said it is that build as it was, the older
+ *   copy dropped); a third build taking over under that page made to say nothing of its build, as an older copy
+ *   says nothing: the worker loads it again; and the city started from the phone's copy of the newest build with
+ *   the host gone, the kept model still answering;
  * - sitemodel: the model the web copy serves beside the page, got by the page itself and by the one tap (09_Cognition/
  *   siteModel.ts, siteAuto.ts, siteJob.ts, App.tsx's siteHost and siteAuto, Concierge.tsx): the web copy built from
  *   dist/index.html with the page's pin (SITE_MODEL's file name, size and SHA-256) swapped for the tiny model's and the
@@ -2107,6 +2112,120 @@ function fitOff(t) {
   return t.parts.filter((x) => x.l < -1 || x.t < -1 || x.r > t.w + 1 || x.b > t.h + 1).map((x) => `${x.name} at ${Math.round(x.l)},${Math.round(x.t)} to ${Math.round(x.r)},${Math.round(x.b)} in ${t.w}x${t.h}`)
 }
 
+/**
+ * The level the city's sound must reach at the output on a street with little on it, in dB under full level: the mean
+ * of SOUND_READINGS readings of the page's own meter (engine.audio.level(): what leaves the limiter), a quarter of a
+ * second apart. Such a street measures about -30 on a desktop and -26 on a phone. The city nobody could hear
+ * (2026-12-23: its state read "running" for as long as anyone looked, at about 54 dB under full level) fails by twelve.
+ */
+const SOUND_FLOOR_DB = -42
+const SOUND_READINGS = 12
+
+/**
+ * The sound, heard. It is turned on at the console (these scenarios load with audio=0; the Enter that turns it on is
+ * the press a browser wants before it plays anything), must run, and must reach the output at SOUND_FLOOR_DB or more:
+ * "running" says the audio clock runs, not that there is anything to hear. `small` is whether this page should take
+ * its output for a small speaker (a phone's: audio.ts LEVEL.small). The sound is turned off again after.
+ */
+async function soundHeard(p, name, small, kind) {
+  const had = await p.eval(`document.activeElement?.getAttribute('aria-label') === 'Ring-0 command line'`)
+  const open = had || await p.openConsole()
+  const on = open ? await p.command('audio on', /audio: \w+/) : null
+  const running = await p.waitFor(`window.__SIM__.engine.audio.status().state === 'running'`, 30_000).then(() => true, () => false)
+  check(running, `${name}: turned on at the console, the sound runs`, open ? lastLine(on) : 'the console did not open')
+  const readings = []
+  if (running) {
+    // The air fades in and the leveller settles in the first two seconds.
+    await new Promise((r) => setTimeout(r, 2500))
+    for (let i = 0; i < SOUND_READINGS; i++) {
+      await new Promise((r) => setTimeout(r, 250))
+      readings.push(await p.eval(`(() => { const l = window.__SIM__.engine.audio.level(); return l && Number.isFinite(l.rms) && Number.isFinite(l.peak) ? [l.rms, l.peak] : null })()`))
+    }
+  }
+  const heard = readings.filter(Boolean)
+  const mean = heard.length ? 10 * Math.log10(heard.reduce((sum, [rms]) => sum + 10 ** (rms / 10), 0) / heard.length) : -Infinity
+  const peak = heard.length ? Math.max(...heard.map(([, pk]) => pk)) : -Infinity
+  const line = running ? lastLine(await p.command('audio', /audio: \w+/)) : ''
+  check(heard.length === SOUND_READINGS && mean >= SOUND_FLOOR_DB && peak <= 0,
+    `${name}: what reaches the output can be heard (a mean of ${SOUND_FLOOR_DB} dB under full level or more over ${SOUND_READINGS} readings of the page's meter, and no reading over full level)`,
+    heard.length ? `mean ${mean.toFixed(1)} dB, peak ${peak.toFixed(1)} dB, ${heard.length} of ${SOUND_READINGS} readings; ${line}` : running ? 'the page gave no reading: engine.audio.level() is null' : 'not running')
+  check(/ · output -?\d+ dB \(peak -?\d+\)/.test(line), `${name}: the console's audio line says what reaches the output`, line)
+  const voiced = await p.eval('window.__SIM__.engine.audio.small')
+  check(voiced === small, `${name}: the output is taken for ${small ? 'a small speaker (a phone\'s: its lows cut, its level lifted)' : 'a full one (no cut, no lift)'}`, `small ${voiced}`)
+  // The kind of output asked of the browser (speakers.ts outputKind): the steady one on Android, the fast one elsewhere.
+  const asked = await p.eval('window.__SIM__.engine.audio.probe().kind')
+  check(asked === kind, `${name}: the sound asks the browser for the ${kind === 'steady' ? 'steady kind of output (Android\'s: the one a video\'s sound takes)' : 'fast kind of output'}`, `kind ${asked}`)
+  if (open) await p.command('audio off', /audio: \w+/)
+  if (open && !had) await p.tap('Escape', 'Escape', 27)
+}
+
+/** The sound check's six steps in the order the card takes them (soundCheck.ts STEPS). */
+const SOUND_STEPS = ['element', 'quick', 'steady', 'city', 'freshQuiet', 'cityQuiet']
+/**
+ * What the check presses after each beep: "nothing" to the fast output, the steady output and the city, the one
+ * pattern after which the card takes the two steps with the microphone released (soundCheck.ts stepsFor); then heard.
+ */
+const SOUND_ANSWERS = { element: 'heard', quick: 'silent', steady: 'silent', city: 'silent', freshQuiet: 'heard', cityQuiet: 'heard' }
+/** The least the city's own beep reads on the page's meter while it sounds, dB under full level. */
+const SOUND_BEEP_DB = -30
+
+/**
+ * The sound check (SoundCheckCard.tsx, `?soundcheck`) run through as its owner would on an Android phone whose
+ * microphone is open: the card opens over the running city, every beep starts from a real press and plays (a media
+ * player, a fast output, a steady output, the city's mixer, then a fresh output and the city again with the
+ * microphone released), the city's beep reads on the page's own meter, the answers pressed give the verdict they
+ * should (the microphone's), the report says the city's output is the steady kind and the microphone's track has no
+ * echo canceller, and closing the card opens the microphone again.
+ * What it is not: heard. Every answer here is pressed by the check, not by an ear.
+ */
+async function soundChecked(p, name) {
+  // The microphone's state as the screen reader's line tells it (Hud.tsx micTold), in the page on every layout.
+  const phase = `((document.querySelector('[data-mic-told]')?.textContent ?? '').replace(/,.*$/, '') || 'not told')`
+  const micOpen = `(${phase} === 'Microphone listening')`
+  // The pass over every control before this one leaves the microphone as its last press left it: V opens it if not.
+  if (await p.eval(phase) !== 'Microphone listening') await p.tap('KeyV', 'v', 86)
+  const hadMic = await p.waitFor(micOpen, 20_000).then(() => true, () => false)
+  await p.eval(`(window.__SIM__.engine.setAudio('on'), window.__SIM__.soundCheck(), true)`)
+  const up = await p.waitFor(`document.querySelector('[data-sound-check]') !== null && document.querySelector('[data-sound-report]')?.textContent.includes('microphone:')`, 20_000).then(() => true, () => false)
+  check(up && hadMic, `${name}: the sound check's card opens over the city, with the microphone open`, `card ${up}, microphone ${await p.eval(phase)}`)
+  if (!up) return
+  const early = await p.eval(`document.querySelector('[data-sound-report]').textContent`)
+  check(/^microphone: (listening|speech)[^\n]* asked for the echo canceller no$/m.test(early) && /^microphone track: live · echo canceller off · /m.test(early),
+    `${name}: the report says the Android microphone was asked for without the echo canceller, and that its track has none`, (early.match(/^microphone[^\n]*$/gm) ?? []).join(' | '))
+  const went = []
+  for (let i = 0; i < SOUND_STEPS.length + 2; i++) {
+    const id = await p.eval(`document.querySelector('[data-sound-step]')?.getAttribute('data-sound-step') ?? null`)
+    if (id === null) break
+    if (!await clickOn(p, '[data-sound="play"]', 15_000)) { went.push(`${id}: no button to press`); break }
+    const asked = await p.waitFor(`document.querySelector('[data-sound="heard"], [data-sound="next"]') !== null`, 30_000).then(() => true, () => false)
+    if (!asked) { went.push(`${id}: never asked`); break }
+    const played = await p.eval(`document.querySelector('[data-sound="heard"]') !== null`)
+    went.push(`${id}: ${played ? 'played' : 'could not play'}`)
+    if (!await clickOn(p, played ? `[data-sound="${SOUND_ANSWERS[id] ?? 'heard'}"]` : '[data-sound="next"]', 15_000)) break
+    await p.waitFor(`document.querySelector('[data-sound-step]')?.getAttribute('data-sound-step') !== ${JSON.stringify(id)}`, 10_000).catch(() => {})
+  }
+  check(went.join(', ') === SOUND_STEPS.map((id) => `${id}: played`).join(', '), `${name}: all six beeps start from a press and play (a media player, a fast output, a steady output, the city's mixer, then a fresh output and the city with the microphone released)`, went.join(', '))
+  const done = await p.waitFor(`document.querySelector('[data-sound-verdict]') !== null && /^6 cityQuiet: heard/m.test(document.querySelector('[data-sound-report]').textContent)`, 10_000).then(() => true, () => false)
+  const verdict = await p.eval(`document.querySelector('[data-sound-verdict]')?.getAttribute('data-sound-verdict') ?? null`)
+  const report = await p.eval(`document.querySelector('[data-sound-report]')?.textContent ?? ''`)
+  check(done && verdict === 'microphone' && report.startsWith('Sound check: microphone\n'), `${name}: nothing heard until the microphone is released, then heard, gives the verdict that the open microphone silences the city`, `verdict ${verdict}`)
+  const beeps = [...report.matchAll(/^[46] city(?:Quiet)?: (?:silent|heard) · mixer running · level in the beep (-?\d+) dB \(peak (-?\d+)\) · clock moved (\d+\.\d) s$/gm)]
+  check(beeps.length === 2 && beeps.every((b) => Number(b[1]) >= SOUND_BEEP_DB && Number(b[2]) <= 0 && Number(b[3]) >= 0.5),
+    `${name}: the city's own beep reads on the page's meter while it sounds, both times (${SOUND_BEEP_DB} dB under full level or more, the output's clock moving)`, (report.match(/^[46] city[^\n]*$/gm) ?? ['no line']).join(' | '))
+  const fresh = [...report.matchAll(/^[235] (?:quick|steady|freshQuiet): (?:silent|heard) · output running at \d+ Hz · clock moved (\d+\.\d) s/gm)]
+  check(/^1 element: heard · media player moved \d+\.\d s$/m.test(report) && fresh.length === 3 && fresh.every((f) => Number(f[1]) >= 0.5),
+    `${name}: the report says what each other route saw (the media player moved; the fast, the steady and the fresh output each ran and its clock moved)`, (report.match(/^[1235] [a-zA-Z]+: [^\n]*$/gm) ?? []).join(' | '))
+  check(/^city output asked for: steady \(this system's default\)$/m.test(report) && /^city output: steady · \d+ Hz · /m.test(report),
+    `${name}: the report says the city asked for the steady kind of output, Android's default, and plays on it`, (report.match(/^city output[^\n]*$/gm) ?? []).join(' | '))
+  check(/^microphone: muted /m.test(report) && /^build \S+/m.test(report) && /^city sound: running · on yes · volume \d+$/m.test(report) && /^speech: /m.test(report),
+    `${name}: the card released the microphone for the last two beeps, and the report carries the build, the city's sound and who reads speech`, (report.match(/^(microphone|build|city sound|speech)[^\n]*$/gm) ?? []).join(' | '))
+  await p.shot('controls-soundcheck')
+  await clickOn(p, '[data-sound="close"]', 10_000)
+  const back = await p.waitFor(`document.querySelector('[data-sound-check]') === null && ${micOpen}`, 20_000).then(() => true, () => false)
+  check(back, `${name}: closing the card opens the microphone it released again`, await p.eval(phase))
+  await p.eval(`(window.__SIM__.engine.setAudio('off'), true)`)
+}
+
 const SCENARIOS = {
   async desktop(chrome, origin) {
     const p = await open(chrome)
@@ -2472,6 +2591,7 @@ const SCENARIOS = {
       }
       const talkErrors = await p.windowErrors(talkMark)
       check(talkErrors.length === 0, 'desktop: no error event reaches the page through the conversation\'s steps (T, the panel at 200 % and 150 % text, a long sentence in the pill, captions): no ResizeObserver loop', `${talkErrors.length} error events${talkErrors.length ? `: ${[...new Set(talkErrors)].slice(0, 4).join(' | ')}` : ''}`)
+      await soundHeard(p, 'desktop', false, 'quick')
       const e = await p.snap()
       check(e.errors.length === 0, 'desktop: the engine recorded no error', e.errors.join(' | ').slice(0, 300))
       await p.shot('desktop')
@@ -3108,6 +3228,8 @@ const SCENARIOS = {
       await p.booted()
       await pressEveryControl(p, 'Android touch', touchFamily(p, 'Android'))
       await p.shot('controls-android')
+      // The sound check, run through on this page because its microphone is open (the fake device): all six steps.
+      await soundChecked(p, 'controls (Android)')
       p.health('controls, an Android phone')
     } finally { await p.b.close() }
   },
@@ -3706,6 +3828,7 @@ const SCENARIOS = {
       const back = await p.command('access glass auto', /access: glass {5}auto: /)
       const solidAgain = await p.eval(GLASS_STATE)
       check(/the lite profile has no frame to spare/.test(back ?? '') && solidAgain.attr === 'solid' && solidAgain.blurred === 0, 'lite: access glass auto makes it solid again, and names the lite profile as why', `${lastLine(back)}; ${glassLine(solidAgain)}`)
+      await soundHeard(p, 'lite', true, 'steady')
       await p.shot('lite')
       p.health('lite')
     } finally { await p.b.close() }
@@ -3882,12 +4005,15 @@ const SCENARIOS = {
       // A second build is published (the same page with a comment after it: another build word). Over a whole link
       // the next load runs it, from the host, isolated, under the worker that still holds the build before; the new
       // build's own worker then keeps it and drops the older copy.
-      const next = mkdtempSync(join(tmpdir(), 'agent-city-next-'))
-      let second
-      try {
-        writeFileSync(join(next, 'index.html'), `${readFileSync(DIST, 'utf8')}\n<!-- smoke: a second build -->\n`)
-        second = buildWeb({ from: next, out: dir })
-      } finally { rmSync(next, { recursive: true, force: true }) }
+      /** Publishes the same page with `note` in a comment after it: another build word, in the folder the site serves. */
+      const publish = (note) => {
+        const next = mkdtempSync(join(tmpdir(), 'agent-city-next-'))
+        try {
+          writeFileSync(join(next, 'index.html'), `${readFileSync(DIST, 'utf8')}\n<!-- smoke: ${note} -->\n`)
+          return buildWeb({ from: next, out: dir })
+        } finally { rmSync(next, { recursive: true, force: true }) }
+      }
+      const second = publish('a second build')
       // First on a link that goes quiet a megabyte into the new page: past the opening the worker holds back, so part
       // of the host's page has been handed on. The worker gives it up and ends it where it stopped; the page's own
       // watchdog, finding at load that its script never ran under a worker, loads the page again, once; the copy
@@ -3935,18 +4061,36 @@ const SCENARIOS = {
       site.flow()
       await p.b.send('ServiceWorker.stopAllWorkers')
       await reload(p, url)
-      const ran2 = await p.eval(`({ build: ${BUILD_OF_PAGE}, isolated: globalThis.crossOriginIsolated === true })`)
+      const ran2 = await p.eval(`(() => { window.__smokeSameDocument = true; return { build: ${BUILD_OF_PAGE}, isolated: globalThis.crossOriginIsolated === true } })()`)
       check(second.build !== first.build && ran2.build === second.build && ran2.isolated, 'pwa: a newly published build is what the next load runs, isolated, with no second reload',
         `published ${second.build} after ${first.build}; the page says ${ran2.build}, isolated=${ran2.isolated}`)
       const kept = await p.waitFor(`caches.keys().then((k) => k.length === 1 && k[0] === ${JSON.stringify(second.cache)})`, 120_000).then(() => true, () => false)
       check(kept, 'pwa: the new build\'s worker keeps it and drops the copy before', kept ? '' : JSON.stringify(await p.eval('caches.keys()').catch(() => null)))
+      // That page came from the host under the worker before, and told the new build's worker which build it is as
+      // that worker came in (pwa.mjs inPage): taking over, the worker left it alone. The mark set here would be gone
+      // from a page loaded again.
+      const stayed = await p.eval(`window.__smokeSameDocument === true`)
+      check(kept && stayed, 'pwa: the page that came from the host said which build it is, and its build\'s worker, taking over, left it as it was', `same document: ${stayed}`)
+      // A visit that began from an older copy is not left on it. A third build is published while this page plays on,
+      // and the page is made to say nothing to a worker on its way in, as a copy from before pages said which build
+      // they are says nothing: the third build's worker, taking over, loads it again from the copy it has just kept.
+      // (Drawing is stopped first: on the software adapter the city takes the processor the install needs.)
+      const third = publish('a third build')
+      const asked3 = await p.eval(`(() => { ServiceWorker.prototype.postMessage = () => {}; window.__SIM__.engine.setRendering(false)
+        return navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => true, (e) => String(e)) })()`)
+      const t3 = Date.now()
+      const moved = await p.waitFor(`(${BUILD_OF_PAGE}) === ${JSON.stringify(third.build)} && window.__smokeSameDocument !== true`, 180_000).then(() => true, () => false)
+      const one = await p.waitFor(`caches.keys().then((k) => k.length === 1 && k[0] === ${JSON.stringify(third.cache)})`, 60_000).then(() => true, () => false)
+      check(third.build !== second.build && asked3 === true && moved && one,
+        'pwa: a page that never said which build it is (a copy from before pages did) is loaded again by the next build\'s worker when it takes over, from the copy just kept, the only one left',
+        `published ${third.build} after ${second.build}; update asked: ${asked3}; after ${((Date.now() - t3) / 1000).toFixed(0)} s the page says ${await p.eval(BUILD_OF_PAGE).catch(() => 'nothing')}, copies ${JSON.stringify(await p.eval('caches.keys()').catch(() => null))}`)
       site.close()
       await reload(p, url)
       const s = await p.snap()
       const f0 = s.crowdFrames
       const ran = await p.waitFor(`window.__SIM__.snapshot().process.crowdFrames > ${f0 + 2}`, 60_000).then(() => true, () => false)
       const off = await p.eval(`({ build: ${BUILD_OF_PAGE}, isolated: globalThis.crossOriginIsolated === true })`)
-      check(ran && s.touch && off.build === second.build && off.isolated, 'pwa: with the host gone the city starts from the offline copy of the new build, isolated, touch controls up', `touch=${s.touch}, build ${off.build}, isolated=${off.isolated}`)
+      check(ran && s.touch && off.build === third.build && off.isolated, 'pwa: with the host gone the city starts from the offline copy of the newest build, isolated, touch controls up', `touch=${s.touch}, build ${off.build}, isolated=${off.isolated}`)
       // With the host gone the model kept on the second visit still answers: the runtime is in the page, the file in its storage.
       check(await menuConsole(p), 'pwa: the Menu opens the console offline')
       await p.command('operator unlock', /unlocked/)

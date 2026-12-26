@@ -79,7 +79,7 @@ used most, so the operator grows into the work they do.
 | swarm command | CHA | `act ok`, `swarm run`, `recruit rally`, `ask`, `ping` | someone recruited arriving (from the reaction) |
 | acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood; a conversation opened with someone near |
 | optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes (the touch menu's items press the same keys), the touch menu's Headset |
-| architecture and commerce | INT | `look` (with a change) | the wardrobe card's first real change of a visit; every 120 m walked or run on your own keys or stick |
+| architecture and commerce | INT | `look` (with a change), `car` (with a change or a purchase) | the wardrobe card's first real change of a visit; every 120 m walked or run on your own keys or stick |
 
 Every skill starts trained. A level from 2 brings one skill increase: expert at any level, master from level 7,
 legendary from level 15 (Player Core's gates). A skill's modifier is its attribute plus, when trained or better,
@@ -182,7 +182,7 @@ agents share them and the console earns for its own commands. Recruiting earns o
 they were asked (the console, a voice, `agent hire`), and from the reaction, since the city chose the moment and the
 round's actions stay the operator's; so `recruit <skill>` and `recruit listen` at the console earn nothing themselves.
 The wardrobe card calls back on every swatch and slider step, so only its first change of a visit that alters the look
-earns; the console's `look` earns for itself. The keeper's rests and rounds still decide every one of these.
+earns; the console's `look` and `car` earn for themselves (the Garage card earns nothing: it spends). The keeper's rests and rounds still decide every one of these.
 
 **Deeds by distance** (`src/02_Define_The_Rules/cityDeeds.ts`). Until the third slice the only deeds a visitor could
 do without a keyboard were a car's door and a menu item, so on a phone or a controller playing the city earned next
@@ -254,8 +254,8 @@ p.subscribe(() => { /* the record changed */ })  // returns an unsubscribe
 p.record[16]                                     // credits, read-only by convention; level is p.record[14]
 ```
 
-- **Spaces.** `look` (indices 0 to 1023: the wardrobe, the dyes and the body art), `property` (0 to 63) and
-  `furniture` (0 to 511). An index outside its space is `PURCHASE.invalid`. Each selling thread owns its space and
+- **Spaces.** `look` (indices 0 to 1023: the wardrobe, the dyes and the body art), `property` (0 to 63),
+  `furniture` (0 to 511) and `car` (0 to 447: the workshop's parts). An index outside its space is `PURCHASE.invalid`. Each selling thread owns its space and
   numbers its own items in it; an index, once shipped, keeps its meaning, since the bit is what the record remembers.
   The claims so far:
 
@@ -265,6 +265,7 @@ p.record[16]                                     // credits, read-only by conven
   | `look` | 512-767 | the retail storefronts |
   | `property` | 0-63 (the seven homes are 0-6) | the properties |
   | `furniture` | 0-511 | the furnishing of the properties |
+  | `car` | 0-267 (268-447 kept for later parts) | the workshop (`src/07_Execute_Actions/carShop.ts`) |
 
   A storefront's worn line (`look` 512 + its catalogue id) is also what opens it in the wardrobe: until its bit is
   set, the wardrobe card and the console's `look` lock what the line sells on the player's own look
