@@ -1571,7 +1571,68 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   are not kept, and Sloane only steers back to the city. The model is given Sloane's framing and the last eight turns;
   its reply streams onto the card in whole words, each step through the 14A screen (a refused word stops the model and
   shows nothing of the reply), and everything from the first action line on, read exactly as the action parser reads
-  one (`actions.ts` actionCut), is cut and stops the model, because a conversation never acts. The field stays open for
+  one (`actions.ts` actionCut), is cut and stops the model, because a conversation never acts.
+
+  In the city the model is also shown what your screen shows at the moment you ask
+  (`onboarding/screenNow.ts`): the city's clock, where you stand (on foot, or at the wheel with your speed), the
+  people and vehicles in the streets, how many of those people wait at lights or are on crosswalks, the people at
+  work indoors, the picture quality and frame rate, and which model is answering, in one short paragraph set just
+  before your last message. It is read from the snapshot the HUD last drew from and from the brain readout, so it is
+  what the HUD itself shows. That file is the page's one list of the city's figures (`ScreenNow`, and `cityCounts`
+  for the counts in their order with their words): anything else that shows you a figure of the city outside the
+  HUD is to read it from the same list through the same reader (`App.tsx` `onScreen`), so what Sloane may say and
+  what a card shows cannot differ. The reply is then held to it. As it
+  streams, each step is read for figures, and a reply that states one the screen does not show is not said: the
+  model is stopped at that word and the card answers instead with the page's own line ("I would rather not guess at
+  numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at …, with 1,204 people and 96
+  vehicles in the streets (27 waiting at lights, 9 on crosswalks)"). The rules, all arithmetic over the text:
+  - a clock time ("21:45", "3 pm") must be the clock's: the same minute, or the hour alone (the next hour too once
+    the half is past), in 24-hour or 12-hour form with the right am or pm;
+  - in a sentence about the city (it names people, vehicles, traffic, frames, workplaces and the like, or your
+    question did), a number of ten or more must be one the screen shows, exactly or rounded to one or two figures
+    ("about 1,200"), and "dozens", "hundreds" or "thousands" must be borne out by a count at least twice that size;
+  - when you ask how many or how fast of something in the city, or the time, every number in the answer is held to
+    it, however small (asked the time, a number that is exactly one of the screen's counts is taken for that count,
+    not for an hour).
+
+  A figure you said yourself, one Sloane was let say earlier in the conversation, the numbers in your place's own
+  name and the sixteen workplaces are hers to repeat. Numbers under ten outside a direct question, numbers in a
+  sentence that names nothing of the city ("seven days in a week") and digits inside a name (14A, a model file's
+  name) are left alone. The check reads digits and plain number words; it cannot tell a true sentence from a false
+  one that uses the screen's own numbers for the wrong thing, and how much the block changes what a small model says
+  has not been measured. A model's name is put into the block only when it is a plain file or tag name, since a
+  person may have named the file. The console alone has no screen to read: there she is shown no block and her
+  reply is not checked.
+
+  Sloane also remembers you between visits (`onboarding/acquaintance.ts`). She keeps two kinds of note, on this
+  device only, in this page's local storage (key `civic-simulation:sloane-memory:v1`), and nothing a model wrote:
+  that you visited (at most one visit in half an hour, so a reload is not a visit; the last twelve are kept and
+  older ones only counted), and what you ask her to keep. Say "remember that I like the city at night" (or "keep in
+  mind that …", "don't forget that …", "note that …"; without the "that", a note that opens with I, my, we or our,
+  as in "remember my cat is called Miso") and the words after the request are kept as one line of at most 120
+  characters, the newest eight of them. "What do you remember about me?" reads
+  everything back. "Forget everything" (or "forget me", "delete my notes", "wipe your memory") erases it all, and so
+  does **Forget what you remember** in her Help list, which shows once she keeps something; the turns of this
+  visit's conversation before it are dropped with it, so nothing you told her earlier rides in a later prompt. These are fixed sentence
+  patterns (`06_Make_Decisions/keepsake.ts`), read the same way in two places: the planner calls them talk, so
+  nobody is sent and "remember that I like the rain" changes no weather, and the conversation answers them in the
+  page's own words without asking any model. They work with no model at all, and what is kept or erased never
+  depends on what a model made of your sentence. "Remember to make it night" is still an errand, "don't forget peak graphics"
+  is still a wish for the city, and "forget it" erases nothing. A note passes the 14A screen before it is kept and again each time it is read; erasing and
+  reading back are never refused. In a conversation the model is shown one line after Sloane's framing: your name
+  (from your profile), which visit this is and how long ago the one before was, and the newest four notes in
+  quotes, with the instruction to use it only where it helps; its figures are then hers to say under the check
+  above. Every note is hash-chained (SHA-256 over the note and the hash before it, `integrity.ts`): a ledger that
+  was edited, cut or planted in storage is read only as far as it verifies, the rest is left out, and her
+  read-back says that something did not check out. The chain holds no secret, so it catches damage and careless
+  edits, not someone who can write this page's storage and redo it; the 14A screen at every read is what keeps a
+  planted note's words out of a prompt. What to know before you tell her something: the line goes wherever her
+  conversation goes, which is the model in this page or a server on this machine, or the Claude gateway if you
+  have set one up; your name stays with your avatar (**Change my name** on her card) and "forget everything" does
+  not erase it; where the browser refuses storage she says the note lasts for this visit only; the console alone
+  keeps nothing and reads none of it; and how much the line changes what a small model says has not been measured.
+
+  The field stays open for
   the next turn: anything that maps to the city ("make it night") is a goal again, a wish to send someone ("send
   scouts") sends them, and what maps to nothing else is the conversation's next turn. While a reply is on its way the
   next message waits in the field (a heard one too) and **Stop** ends the ask; a reply that lands while the card is put
@@ -4099,6 +4160,24 @@ macOS app's model, below).
   ask. From the Menu or a drop, what happened is a toast titled "Model file"; from the console, a `file` row. Where
   this page cannot run the model (Which browsers, below), nothing is kept: the Menu has no Model file item, and `ask
   file` or a drop says why without opening the picker or copying anything.
+
+  A model file's header can state its licence (the keys `general.license` and, for a licence with a name of its own,
+  `general.license.name`, which a converter copies from the model's card). When you keep a file of your own, the line
+  that says it is kept ends with what its header states (`09_Cognition/gguf.ts` `licenceLine`), one of four:
+  - "its file states its licence as apache-2.0";
+  - "its file states no licence, so ask whoever published it for its terms";
+  - "its file states a licence of its own without naming it, so read its terms where you got the file";
+  - "its file states its licence as cc-by-nc-4.0, which by its name limits commercial use: read its terms before you
+    use it for anything you sell", where the name alone says so: a Creative Commons NonCommercial licence, or a name
+    with non-commercial, research or non-production in it.
+
+  `ask` shows the same in a `licence` row for the chosen file. It is the file's own statement, read and repeated: the
+  page does not check that it is true and does not read the licence's terms, and a licence whose limits its name does
+  not show is not marked, so the line is a prompt to read the terms, never a clearance. Only a short plain name is
+  printed (letters, digits, spaces and `. _ + -`, 48 characters at most); anything else under those keys counts as a
+  licence stated without a name. A file kept by a build before this one has no `licence` row until you forget it and
+  keep it again. The model the page gets for itself (below) has none either: its licence is this repository's own
+  record (`third_party/`), not a line read from its header.
 - **The site's model** (`09_Cognition/siteModel.ts`, `tools/web/siteModel.mjs`). The web copy serves one model beside
   its page, so a visitor with no model server and no model file can still talk to Sloane: Qwen2.5 0.5B Instruct at
   Q4_K_M (`Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`, 397,808,192 bytes, about 0.4 GB), a GGUF file quantized with an
@@ -4497,7 +4576,8 @@ macOS app's model, below).
   Unlocked, `ask` alone shows the provider, a server row reading `none: the model runs in this page`, the file
   chosen, `think`, a `runtime` row (whether this browser runs it and on how many threads, then where it runs or would,
   its context and how long the load took, and any warning) and a `storage` row (`kept in this page`, `copying 42%`, or
-  `this visit only:` and why), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
+  `this visit only:` and why), for a file of your own a `licence` row (what its header states as its licence:
+  Choosing the file, above), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
   the model's thinking on or off for each answer (off unless you turn it on; a model whose template has no switch for
   it ignores it). `ask connect inpage` takes no address and no key.
 - **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has

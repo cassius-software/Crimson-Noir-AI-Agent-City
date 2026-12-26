@@ -20,6 +20,7 @@
 import { formatClock } from '../01_Initialize_World/solar.ts'
 import { LITE_TIER, PEAK_TIER, TIERS, knobsOf } from '../05_Observe_Environment/governor.ts'
 import { scanWork, teamLabel, teamLines, teamNames, teamOf, type Span, type Team, type WorkScan } from './dispatch.ts'
+import { memoryAsk } from './keepsake.ts'
 
 export type Control = 'time' | 'quality' | 'audio' | 'crowd' | 'cars' | 'district' | 'walk' | 'drive' | 'console' | 'controls' | 'dispatch'
 
@@ -576,16 +577,19 @@ function analyze(input: string, scouts = false, chatting = false): Analysis {
   const said = normalize(input)
   const send = SEND.test(said)
   const only = !harm && worded && !send && !pointed && unmapped.length === 0 && talkOnly(said, unsure !== null)
-  if (only) { hyps.length = 0; tags.clear() }
+  // Words about Sloane's memory of the person ("remember that I like the rain", "forget everything": keepsake.ts) are
+  // talk whatever a word of them would set or leave unmapped: she answers them from her notes, and nobody is sent.
+  const keepsake = !harm && memoryAsk(input) !== null
+  if (only || keepsake) { hyps.length = 0; tags.clear() }
   const question = (/\?\s*$/.test(input) || QUESTION.test(said)) && !REQUEST.test(said)
-  const chat = only || (!harm && !named && worded && !send && hyps.length === 0 && !pointed &&
+  const chat = only || keepsake || (!harm && !named && worded && !send && hyps.length === 0 && !pointed &&
     (unmapped.length === 0 || (chatting && question)) && (chatting || (unsure === null && question)))
   const team = harm || chat ? null : named || (scouts && worded && hyps.length === 0 && unsure === null && !pointed) ? teamOf(work, input) : null
   if (team) mergeHyp(hyps, { control: 'dispatch', value: team.lanes.length, confidence: team.scouting ? 0.5 : work.count !== null ? 1 : 0.9, at: work.at, derived: false })
   hyps.sort((a, b) => b.confidence - a.confidence || a.at - b.at)
   const flag: Flag = harm ? 'harm' : hyps.length ? 'none' : chat ? 'chat' : unsure !== null ? 'unsure' : pointed ? 'pointed' : 'unmapped'
   // Work the goal names is the work: its "tasks" and "jobs" are not a wish for missions.
-  const notes = team && !team.scouting ? unmapped.filter((u) => u.chore !== true) : unmapped
+  const notes = keepsake ? [] : team && !team.scouting ? unmapped.filter((u) => u.chore !== true) : unmapped
   return { hyps, tags, unmapped: notes, flag, team }
 }
 

@@ -862,6 +862,17 @@ class PageMind extends FakeMind {
   }
 }
 
+test('the licence a kept file\'s header states reaches the console\'s status as the mind gives it', async () => {
+  class Stating extends PageMind {
+    override settings() {
+      return { ...super.settings(), licence: 'its file states its licence as apache-2.0' }
+    }
+  }
+  const op = operatorBridge(fakeSim(), new FakeGate(), new Stating({ provider: 'inpage' }), undefined, { contained: () => true })
+  op.unlock()
+  assert.equal((await op.askStatus()).licence, 'its file states its licence as apache-2.0')
+})
+
 test('a model running in this page (chosen, or found by auto) has no endpoint, so the swarm runs over it; with no file kept, the refusal says where to choose one', async () => {
   for (const how of [{ provider: 'inpage' }, { provider: 'auto', found: 'inpage' }]) {
     const mind = new PageMind(how)
@@ -869,6 +880,7 @@ test('a model running in this page (chosen, or found by auto) has no endpoint, s
     op.unlock()
     const status = await op.askStatus()
     assert.deepEqual([status.server, status.runtime, status.storage], ['this page', 'this browser runs it (one thread)', 'kept in this page'], 'the runtime and storage rows reach the console')
+    assert.equal(Object.hasOwn(status, 'licence'), false, 'no licence row where the mind gives none')
     const run = op.swarm.run('name the parts', 1)
     for (let i = 0; i < 50 && !mind.asked.length; i++) await ticks()
     assert.equal(mind.asked.length, 1, `${JSON.stringify(how)}: the step was admitted and asked`)

@@ -49,6 +49,7 @@ import { airgapInstalled, loopbackFetch } from './02_Define_The_Rules/airgap.ts'
 import {
   shellGpuMemory, shellModel, shellModelFetch, shellRunner, shellSpeechFetch,
 } from './07_Execute_Actions/desktopShell.ts'
+import { licenceLine } from './09_Cognition/gguf.ts'
 import type { InPageMind } from './09_Cognition/inPage.ts'
 import type { PageDevice } from './09_Cognition/pageMind.ts'
 import { runtimeMode } from './09_Cognition/inPageCaps.ts'
@@ -123,7 +124,9 @@ import { builderPort } from './01_Initialize_World/lakefrontWorkerPort.ts'
 import { screenNames } from './01_Initialize_World/assets/cc0.ts'
 import { Onboarding, type Outcome } from './07_Execute_Actions/onboarding/Onboarding.tsx'
 import { CONCIERGE_NAME, loadMapChoice, loadOnboarding, mapWanted, needsOnboarding, onboardingPackFor, placeWanted, saveMapChoice, type MapChoice, type SavedOnboarding } from './07_Execute_Actions/onboarding/script.ts'
+import { createAcquaintance } from './07_Execute_Actions/onboarding/acquaintance.ts'
 import { personChat, SLOANE_REWORD_MS, scriptedVoice, sloaneChat, sloaneVoice, type Chat, type Voice } from './07_Execute_Actions/onboarding/voice.ts'
+import { screenNow, type ScreenNow } from './07_Execute_Actions/onboarding/screenNow.ts'
 import { ConciergeSpeaker, conciergeBridge, synthEnv, type ConciergeOut } from './07_Execute_Actions/onboarding/speaker.ts'
 import { heardNow } from './07_Execute_Actions/onboarding/heard.ts'
 import { familyOf, useMentor } from './07_Execute_Actions/onboarding/useMentor.ts'
@@ -1092,6 +1095,15 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const closePadMenu = useCallback(() => setPadMenu(false), [])
   const [termOpen, setTermOpen] = useState(false)
   const [hud, setHud] = useState<SipocSnapshot | null>(null)
+  /** The snapshot the HUD last drew from, for what reads the screen outside a render (Sloane's chat: onboarding/screenNow.ts). */
+  const hudRef = useRef<SipocSnapshot | null>(null)
+  /**
+   * What the person's screen shows now, as the page's one list of the city's figures (onboarding/screenNow.ts): read
+   * from the snapshot the HUD last drew from, so nothing is read from the engine for it, and from the brain readout.
+   * Null before the HUD's first snapshot. Sloane's chat is shown it and held to it; anything else that shows a figure
+   * of the city reads it through this same function.
+   */
+  const onScreen = useCallback((): ScreenNow | null => (hudRef.current ? screenNow(hudRef.current, readBrain()) : null), [])
   const [hudVisible, setHudVisible] = useState(true)
   // The adapter's line: the first visit's probe (adapterHint) until the engine's own device names it (onStage, Engine.create).
   const [adapter, setAdapter] = useState(adapterHint)
@@ -1101,6 +1113,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [stage, setStage] = useState<string>(BOOT_STAGE.map)
   // Read synchronously, so the very first render already knows a returning visitor.
   const [profile, setProfile] = useState<Profile | null>(loadProfile)
+  // What Sloane keeps of the person between visits (onboarding/acquaintance.ts): read once from this page's storage,
+  // shown to her chat with the name the profile holds now, and offered for erasing on her card's Help.
+  const [sloaneMemory] = useState(() => createAcquaintance())
+  const profileRef = useRef<Profile | null>(profile)
+  useEffect(() => {
+    profileRef.current = profile
+  }, [profile])
   // The look the visitor chose (lookStore.ts), or null: then their own seed's look (the first use of profile.seed),
   // or, unnamed, the hash's for the player's body. The wardrobe card is Sloane's to open.
   const [look, setLook] = useState<Look | null>(loadLook)
@@ -1794,6 +1813,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           // A city action waiting for the operator's OK takes the activity line (the MIC chip reads it, console open or closed).
           if (recruiter && actRef.current) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, `Waiting for your OK: ${actRef.current.who} proposes: ${actRef.current.sentence}`)
           setHud(s)
+          hudRef.current = s
           // Out of the open shop (a teleport, the console's own moves) or into a headset (the card is not drawn there, and
           // the game's input must not stay suspended): its card goes.
           if (storeOpenRef.current !== null && ((s.customer.shop?.index ?? -1) !== storeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeStore()
@@ -2171,9 +2191,21 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           const answers = provider || local.settings().provider === 'inpage' ? 'the inpage provider answers with it now' : 'it answers whenever no model server on this machine does'
           return `${kept.name} is kept in this page (${sizeText(kept.bytes)}${kept.durable ? '' : ', for this visit only'}): ${answers}${warm ? ', and it is loading' : ''}`
         }
+        // A person's own file (the Menu, a drop, the console's ask file), kept as keepPicked keeps it, and the line goes
+        // on to say what the file's own header states as its licence (09_Cognition/gguf.ts licenceLine): the file's
+        // statement, which the page does not check. The model this page gets for itself is not said so: its licence is
+        // this repository's own record (third_party/), whatever its header holds.
+        const keepOwn = (files: readonly File[]): Promise<string> => {
+          let stated: string | null | undefined
+          return keepWith(async (progress) => {
+            const kept = await inPage.keep(files, progress)
+            stated = kept.licence
+            return kept
+          }).then((line) => `${line}; ${licenceLine(stated ?? undefined)}`)
+        }
         /** A pick from the Menu or a drop: what was kept, or why not, as a toast (the console prints its own). */
         const keepAndSay = (chosen: Promise<File[] | null>): void => {
-          void chosen.then((files) => (files ? keepPicked(files) : null)).then((line) => { if (line) e.toast(MODEL_FILE, line) }, (err: unknown) => e.toast(MODEL_FILE, plain(err)))
+          void chosen.then((files) => (files ? keepOwn(files) : null)).then((line) => { if (line) e.toast(MODEL_FILE, line) }, (err: unknown) => e.toast(MODEL_FILE, plain(err)))
         }
         const input = fileRef.current
         const picker = input ? filePicker(input, (files) => keepAndSay(Promise.resolve(files))) : null
@@ -2473,7 +2505,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         }
         // The console's `ask file` and `ask gpu` (terminal/bridge.ts ModelBridge).
         const modelBridge: ModelBridge = Object.freeze({
-          pick: () => pickFiles().then((files) => (files ? keepPicked(files) : 'no model file was chosen')),
+          pick: () => pickFiles().then((files) => (files ? keepOwn(files) : 'no model file was chosen')),
           // The brain readout hears a forget at once, and again once whether the site's model is still kept is read.
           forget: (name?: string) => inPage.forget(name).finally(() => {
             brainHeard()
@@ -2542,7 +2574,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         setSloane(sloaneVoice(mind, SLOANE_REWORD_MS, () => local.settings().provider !== 'scripted' && !pageCold()))
         // Sloane in conversation, in the same order: talk on the card gets the model's reply, with no deadline of its own
         // (the router's waits bound it, a load in this page among them); none with the scripted provider.
-        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted'))
+        // In the city she is shown what the screen shows at each ask (onScreen, above) and held to it
+        // (onboarding/screenNow.ts): a reply that states a figure the screen does not show is not said. Before the
+        // HUD's first snapshot there is no screen to read, and the reply goes as it did.
+        // What she keeps of the person between visits (onboarding/acquaintance.ts), with the name they gave her as the
+        // profile holds it now: this visit is noted once the city's mind stands, and her chat is shown the rest.
+        sloaneMemory.visit()
+        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', { screen: onScreen, memory: sloaneMemory, name: () => profileRef.current?.name ?? '' }))
         // Whether a passer-by's reply may ask the model at all (onboarding/voice.ts personChat): a model server on this
         // machine answers people on any device; the model in this page or the app's only once warm (never the answer that
         // loads it), and only on a desktop with a discrete GPU, so a passer-by never holds a phone's or a laptop's tier down;
@@ -2775,7 +2813,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       if ((window as { recruit?: unknown }).recruit) delete (window as { recruit?: unknown }).recruit
       engine?.dispose()
     }
-  }, [boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer])
+  }, [boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer, sloaneMemory, onScreen])
 
   // The open home's name and street address as the engine knows them (the city's grid, or a region's own streets).
   const opened = homeOpen !== null ? engine?.homes.find((h) => h.home === deedOf(homeOpen)) : undefined
@@ -2909,6 +2947,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onIntent={applyIntent}
           onLook={openLook}
           onLanguage={cycleLanguage}
+          remembers={sloaneMemory.holds}
           nudge={nudge}
           onGoal={onGoal}
           onGoalSent={onGoalSent}

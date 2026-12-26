@@ -245,7 +245,7 @@ test('App: one controller over the engine\'s host, with the raw router, the one 
   assert.match(made, /onSloane: \(text\) => setHeard\(\{ id: \+\+heardId, text \}\),/, 'a line typed to Sloane reaches her card as a heard one does')
   assert.match(made, /toast: \(title, body\) => e\.toast\(title, body\),/)
   assert.match(made, /micOpen: \(\) => mic\.open,/)
-  before(APP, "setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted'))", 'const talker = new TalkController({', 'built with Sloane\'s conversation, once the router stands')
+  before(APP, "setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', { screen: onScreen, memory: sloaneMemory, name: () => profileRef.current?.name ?? '' }))", 'const talker = new TalkController({', 'built with Sloane\'s conversation, once the router stands')
   const think = between(APP, '        const peopleThink = (): boolean => {', '\n        }\n')
   assert.match(think, /if \(s\.provider === 'scripted' \|\| s\.provider === 'claude' \|\| s\.found === 'claude' \|\| pageCold\(\)\) return false/, 'never the cloud key, never the answer that loads a model')
   assert.match(think, /return !shared \|\| \(e\.profile\.gpuClass === 'discrete' && !e\.profile\.mobile && !e\.profile\.lite\)/, 'the page\'s or the app\'s model only on a discrete desktop')
