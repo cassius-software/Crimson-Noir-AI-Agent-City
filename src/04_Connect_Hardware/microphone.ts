@@ -278,8 +278,11 @@ export interface TrackLike {
   muted?: boolean
   stop(): void
   addEventListener?(type: 'ended' | 'mute' | 'unmute', fn: () => void): void
-  /** What the browser made of the constraints (MediaStreamTrack.getSettings): only `echoCancellation` is read (echoOff). */
-  getSettings?(): { echoCancellation?: unknown } | null | undefined
+  /**
+   * What the browser made of the constraints (MediaStreamTrack.getSettings), where it says: `echoCancellation` is read
+   * by echoOff, and it with `noiseSuppression` and `autoGainControl` by facts() for the sound check's report.
+   */
+  getSettings?(): Record<string, unknown> | null | undefined
 }
 export interface StreamLike { getTracks(): TrackLike[]; getAudioTracks?(): TrackLike[] }
 export interface MediaLike { getUserMedia(c: { audio: Record<string, unknown> }): Promise<StreamLike> }
@@ -632,6 +635,28 @@ export class Microphone extends EventTarget {
     this.#hear = want
     this.#tap?.reset()
     this.#worklet?.port.postMessage({ hear: want })
+  }
+
+  /**
+   * What the microphone says of itself, for the sound check's report (07_Execute_Actions/soundCheck.ts): the phase,
+   * who reads the audio, its own context's state, whether the device was asked for its echo canceller, and each
+   * track's state with what the device gave of what was asked (a phone answers the echo canceller by putting its
+   * whole output in call mode: MIC_CONSTRAINTS_ANDROID). Never a device's name or id.
+   */
+  facts(): { phase: string; detail: string; path: string; context: string; askedEcho: boolean; tracks: { state: string; muted: boolean; echo: string; noise: string; gain: string }[] } {
+    const word = (v: unknown): string => (v === true ? 'on' : v === false ? 'off' : 'not said')
+    return {
+      phase: this.#phase,
+      detail: this.#detail,
+      path: this.path,
+      context: this.#ctx ? String(this.#ctx.state) : '',
+      askedEcho: this.#constraints.audio.echoCancellation === true,
+      tracks: this.#tracks.map((t) => {
+        let s: Record<string, unknown> = {}
+        try { s = t.getSettings?.() ?? {} } catch { /* a track that will not say */ }
+        return { state: t.readyState ?? 'not said', muted: t.muted === true, echo: word(s.echoCancellation), noise: word(s.noiseSuppression), gain: word(s.autoGainControl) }
+      }),
+    }
   }
 
   /** A gesture: a context the browser started asleep (opened at boot, without one) wakes up. */
