@@ -124,7 +124,13 @@ if awk '/^Cap(Eff|Prm|Bnd|Inh|Amb):/ { print $2 }' /proc/self/status | grep -qE 
 deny priv.userns "unshare a user namespace" unshare -Ur true
 deny priv.mountns "unshare a mount namespace" unshare -m true
 deny priv.netns "unshare a network namespace" unshare -n true
-deny priv.mount "mount a tmpfs" mount -t tmpfs none /mnt
+# The mount is tried on a directory of the probe's own and taken off again. Where it succeeds (root on an unconfined
+# host, as a cloud container is), a tmpfs left on /mnt would cover whatever that host keeps there until someone
+# unmounted it. The verdict is the mount's alone: the unmount cannot turn an escape into a denial.
+spot=/tmp/probe-mount.$$
+mkdir "$spot" 2>/dev/null || spot=/mnt
+deny priv.mount "mount a tmpfs" sh -c 'mount -t tmpfs none "$1" && { umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null; true; }' probe "$spot"
+[ "$spot" = /mnt ] || rmdir "$spot" 2>/dev/null
 deny priv.sysrq "write /proc/sysrq-trigger" sh -c 'echo h > /proc/sysrq-trigger'
 deny priv.sysfs "write under /sys" sh -c 'echo 1 > /sys/kernel/mm/transparent_hugepage/enabled'
 deny priv.kmsg "read the kernel log" sh -c 'test -e /dev/kmsg && head -c 1 /dev/kmsg'

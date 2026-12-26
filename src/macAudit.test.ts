@@ -2,26 +2,30 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It pins tools/build/macAudit.mjs, the six checks the macOS job of the build matrix runs
+ * Why does this file exist? It pins tools/build/macAudit.mjs, the seven checks the macOS job of the build matrix runs
  * on the universal .app, its .dmg and its zip before anything is uploaded, and shows that each one can fail: the
  * package (the model where the runner looks at exactly the pin's size, its licence and notice beside it, llama.cpp's
- * texts where the overlay puts them, no tiny test model, each file to publish big enough for the model and under
- * GitHub's 2 GiB), the slices (lipo -archs), the libraries (otool -L: macOS's own, or inside the app), the lowest
- * macOS (otool -l), the symbols (Apple's linker map, the strings, nm -u -m) and the per-slice build (Metal on Apple
- * silicon alone, AVX2-class code for Intel). The fixtures are in the form Apple's tools print, the linker map in both
- * of its forms of an archive member (classic ld64's and ld-prime's, Xcode 15 on). Then the commands run end to end
+ * texts where the overlay puts them, the speech pack's six licence texts where its overlay puts them, at their
+ * committed files' sizes and, in the .app on disk, byte for byte, no tiny test model, each file to publish big enough
+ * for the model and under GitHub's 2 GiB), the slices (lipo -archs), the libraries (otool -L: macOS's own, or inside
+ * the app), the lowest macOS (otool -l), the symbols (Apple's linker map, the strings, nm -u -m), the per-slice
+ * build (Metal on Apple silicon alone, AVX2-class code for Intel) and the microphone's sentence in the Info.plist
+ * (the iOS job's .ipa too). The fixtures are in the form Apple's tools print, the linker map in both of its forms of
+ * an archive member (classic ld64's and ld-prime's, Xcode 15 on). Then the commands run end to end
  * over small universal Mach-O binaries made here with clang, ld64.lld and llvm-lipo, read with llvm-otool, llvm-lipo
  * and llvm-nm, which print as Apple's tools do; ld64.lld's map names archive members in classic ld64's form, so
  * ld-prime's `[N]` form is pinned from the fixture and from those maps rewritten to it (no real ld-prime map is read).
- * Each command passes a good input and fails a bad one by name.
+ * Each command passes a good input and fails a bad one by name. The microphone's sentence is read from a macOS
+ * .app, an iOS .app, a plist named, an .ipa zipped here, and a binary plist through a stand-in for plutil.
  * No Mac is needed, and none is used: the .dmg (hdiutil) is the one input not made here.
  * What breaks if it is removed? A parser that stops matching would find nothing, and a check that finds nothing
- * passes: the macOS release could ship without the model, with one slice, or with a Homebrew library.
+ * passes: the macOS release could ship without the model, with one slice, with a Homebrew library, or without the
+ * microphone's sentence.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +42,9 @@ interface Entry { path: string; size: number; dir: boolean }
 const FILE = 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf'
 const BYTES = 986048768
 const APP = 'Crimson Noir Agent City.app'
+interface Text { path: string; from: string; bytes: number }
+/** The speech pack's licence texts (linuxAudit.mjs SPEECH_TEXTS), as their paths inside the .app. */
+const SPEECH = (a.SPEECH_TEXTS as Text[]).map((t) => ({ ...t, at: `${a.RESOURCES}${t.path}` }))
 
 /** The .app's entries as the real one would hold them, with `change` applied. */
 function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
@@ -50,6 +57,7 @@ function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
     { path: `${a.MODEL_DIR}NOTICE`, size: 2200, dir: false },
     ...a.MAC_FILES.map((p: string) => ({ path: p, size: 1078, dir: false })),
     { path: a.NOTICES.path, size: a.NOTICES.bytes, dir: false },
+    ...SPEECH.map((t) => ({ path: t.at, size: t.bytes, dir: false })),
   ]
   return change(base)
 }
@@ -67,6 +75,10 @@ test('the settings it checks against are the app\'s own: llama.cpp\'s texts from
   assert.equal(m.macMinimum(), a.MINIMUM, 'the build targets the macOS the audit holds it to')
   assert.equal(m.macEnv().MACOSX_DEPLOYMENT_TARGET, a.MINIMUM)
   assert.equal(a.MODEL_DIR, 'Contents/Resources/models/', 'Tauri\'s resource folder in a .app, where model.rs looks')
+  assert.equal(a.RESOURCES, 'Contents/Resources/')
+  // The speech pack's texts are the speech overlay's (src-tauri/tauri.speech.conf.json), as linuxAudit.mjs reads it.
+  const speech = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.speech.conf.json'), 'utf8')).bundle.resources
+  assert.deepEqual(SPEECH.map((t) => t.at), Object.values(speech).map((to) => `Contents/Resources/${to}`).sort())
   assert.deepEqual(a.ARCHS, ['arm64', 'x86_64'])
   assert.equal(a.ASSET_LIMIT, 2147483648)
 })
@@ -87,6 +99,15 @@ test('the package: a whole .app passes, and each missing, empty, wrong-sized or 
     assert.match(appProblems(entries((e) => e.map((x) => (x.path === a.NOTICES.path ? { ...x, size } : x)))).join('\n'), new RegExp(`RUST-CRATES\\.txt is ${size} bytes; the committed notices are ${a.NOTICES.bytes}`))
   }
   assert.equal(appProblems(entries((e) => e)).filter((p: string) => p.includes('RUST-CRATES')).length, 0)
+  // Each of the speech pack's texts: missing, or not its committed file's size.
+  for (const t of SPEECH) {
+    const gone = appProblems(entries((e) => e.filter((x) => x.path !== t.at)))
+    assert.deepEqual(gone, [`app: no ${t.at} (the speech pack inside the app travels with its licences)`])
+    for (const size of [0, t.bytes - 1, t.bytes + 1]) {
+      const sized = appProblems(entries((e) => e.map((x) => (x.path === t.at ? { ...x, size } : x))))
+      assert.deepEqual(sized, [`app: ${t.at} is ${size} bytes; ${t.from} is ${t.bytes}`])
+    }
+  }
   // The binary holds those notices whole, and they name the licence file of a part the strings scan looks for, so
   // the scan sets them aside as the Linux one does (linuxAudit.test.ts pins what that takes and what it leaves; the
   // macOS job's own audit of the app it built is the proof on a real binary).
@@ -274,7 +295,12 @@ test('the command line: a usage exit, and the commands refuse to pass without th
   const maps = run('symbols', '--binary', SCRIPT)
   assert.equal(maps.status, 1)
   assert.match(maps.stderr, /::error::symbols: symbols needs a --map for each slice/)
+  const mic = run('microphone')
+  assert.equal(mic.status, 1)
+  assert.match(mic.stderr, /::error::microphone: microphone needs --app, --ipa or --plist/)
+  assert.match(run().stderr, / \| microphone --app <app>\|--ipa <file>\|--plist <file>$/m)
 })
+
 
 // ---- End to end, over Mach-O files made here -----------------------------------------------------------------------
 // clang compiles C for each macOS slice, ld64.lld links it as classic ld64 does (a map naming archive members
@@ -386,6 +412,8 @@ test('the commands end to end: each passes a good universal app and fails, namin
       for (const f of ['LICENSE', 'NOTICE']) writeFileSync(join(root, a.MODEL_DIR, f), `the model's ${f}\n`)
       for (const f of a.MAC_FILES as string[]) writeFileSync(join(root, f), `llama.cpp's ${f}\n`)
       writeFileSync(join(root, a.NOTICES.path), readFileSync(join(ROOT, 'src-tauri', 'notices', 'RUST-CRATES.txt')))
+      mkdirSync(join(root, a.RESOURCES, 'licenses', 'speech'), { recursive: true })
+      for (const t of SPEECH) writeFileSync(join(root, t.at), readFileSync(join(ROOT, t.from)))
       change(root)
       return join(dir, name)
     }
@@ -509,9 +537,132 @@ test('the commands end to end: each passes a good universal app and fails, namin
     const nonotice = audit('package', '--app', app('nonotice', good.bin, (root) => rmSync(join(root, a.MODEL_DIR, 'NOTICE'))), '--file', FILE, '--bytes', String(MODEL.length))
     assert.equal(nonotice.status, 1)
     assert.match(nonotice.stderr, /::error::Crimson Noir Agent City\.app: no Contents\/Resources\/models\/NOTICE beside the model/)
+    // A speech text at its right size with one byte changed: the zip's listing passes it, the .app's bytes do not;
+    // and a zip whose .app lacks one names it.
+    const [first] = SPEECH
+    const changed = readFileSync(join(ROOT, first.from))
+    changed[0] ^= 1
+    const alteredApp = app('altered', good.bin, (root) => writeFileSync(join(root, first.at), changed))
+    const altered = audit('package', '--app', alteredApp, '--file', FILE, '--bytes', String(MODEL.length),
+      '--zip', zip('altered', alteredApp))
+    assert.equal(altered.status, 1)
+    assert.equal(altered.stderr, `::error::${APP}: ${first.at} is not ${first.from} byte for byte\n`, 'the .app alone')
+    const lacking = app('lacking', good.bin, (root) => rmSync(join(root, first.at)))
+    const lacks = audit('package', '--app', goodApp, '--file', FILE, '--bytes', String(MODEL.length),
+      '--zip', zip('lacking', lacking))
+    assert.equal(lacks.status, 1)
+    assert.equal(lacks.stderr,
+      `::error::lacking.zip: no ${first.at} (the speech pack inside the app travels with its licences)\n`)
     const tinyBin = build('tiny', { defs: { arm64: ['PLANT="tiny-a.gguf"'], x86_64: [] } })
     const tiny = audit('package', '--app', app('tiny', tinyBin.bin), '--file', FILE, '--bytes', String(MODEL.length))
     assert.equal(tiny.status, 1)
     assert.match(tiny.stderr, /holds the name tiny-a\.gguf: a binary of the end-to-end test's build/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ---- The microphone's sentence -----------------------------------------------------------------------------------
+
+/** An Info.plist as Tauri's bundler writes it (XML), giving `sentence` for the microphone, or no such key (null). */
+const infoPlist = (sentence: string | null): string => [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+  '<plist version="1.0">',
+  '<dict>',
+  '\t<key>CFBundleExecutable</key>',
+  '\t<string>crimson-noir-app</string>',
+  '\t<key>CFBundleIdentifier</key>',
+  '\t<string>com.crimsonnoir.agentcity</string>',
+  ...(sentence === null ? [] : ['\t<key>NSMicrophoneUsageDescription</key>', `\t<string>${sentence}</string>`]),
+  '</dict>',
+  '</plist>',
+  '',
+].join('\n')
+
+test('the microphone\'s sentence: read from an XML plist (comments skipped, entities read) and held word for word to src-tauri/Info.plist\'s; the .ipa\'s own plist found among its entries', () => {
+  assert.equal(a.USAGE_KEY, 'NSMicrophoneUsageDescription')
+  const source = readFileSync(join(ROOT, 'src-tauri', 'Info.plist'), 'utf8')
+  assert.equal(a.MIC_SENTENCE, /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]+)<\/string>/.exec(source)?.[1], 'the app\'s own, read from the file')
+  assert.ok(a.MIC_SENTENCE.length > 40, a.MIC_SENTENCE)
+  assert.equal(a.plistString(infoPlist(a.MIC_SENTENCE), a.USAGE_KEY), a.MIC_SENTENCE)
+  assert.deepEqual(a.usageProblems('app', a.plistString(infoPlist(a.MIC_SENTENCE), a.USAGE_KEY)), [])
+  // Missing, empty, or another sentence: each named.
+  assert.equal(a.plistString(infoPlist(null), a.USAGE_KEY), null)
+  assert.match(a.usageProblems('app', null)[0], /^app has no NSMicrophoneUsageDescription: src-tauri\/Info\.plist was not merged into it/)
+  assert.equal(a.plistString(infoPlist(null).replace('</dict>', '\t<key>NSMicrophoneUsageDescription</key>\n\t<string/>\n</dict>'), a.USAGE_KEY), '')
+  assert.deepEqual(a.usageProblems('app', ''), ['app gives an empty NSMicrophoneUsageDescription'])
+  assert.deepEqual(a.usageProblems('app', ' \t'), ['app gives an empty NSMicrophoneUsageDescription'])
+  assert.match(a.usageProblems('app', 'Another sentence.')[0], /^app gives NSMicrophoneUsageDescription "Another sentence\.", not src-tauri\/Info\.plist's "The city /)
+  // XML's entities as their text; a commented-out key, or another key, is not it.
+  assert.equal(a.plistString(infoPlist('A &amp; B &#39;c&#x27; &lt;d&gt; &quot;e&quot; &apos;f&apos;'), a.USAGE_KEY), 'A & B \'c\' <d> "e" \'f\'')
+  assert.equal(a.plistString(`<!-- <key>NSMicrophoneUsageDescription</key><string>x</string> -->${infoPlist(null)}`, a.USAGE_KEY), null)
+  assert.equal(a.plistString(infoPlist(null).replace('</dict>', '\t<key>NSCameraUsageDescription</key>\n\t<string>x</string>\n</dict>'), a.USAGE_KEY), null)
+  // The source file's own comment does not hide its key.
+  assert.equal(a.plistString(source, a.USAGE_KEY), a.MIC_SENTENCE)
+  // The .ipa: Payload/<name>.app/Info.plist, exactly one; a framework's or a nested app's plist is not it.
+  assert.equal(a.ipaPlistEntry(['Payload/', `Payload/${APP}/`, `Payload/${APP}/Info.plist`, `Payload/${APP}/Frameworks/X.framework/Info.plist`, `Payload/${APP}/Watch/W.app/Info.plist`]), `Payload/${APP}/Info.plist`)
+  assert.throws(() => a.ipaPlistEntry(['Payload/X.app/Frameworks/Y.framework/Info.plist']), /expected one Payload\/<name>\.app\/Info\.plist in the \.ipa, found 0/)
+  assert.throws(() => a.ipaPlistEntry(['Payload/A.app/Info.plist', 'Payload/B.app/Info.plist']), /found 2/)
+})
+
+test('microphone end to end: a macOS .app, an iOS .app, a plist named, an .ipa and a binary plist (through plutil) pass with the app\'s sentence and fail, naming why, without it', { skip: ZIP ? false : 'needs zip and unzip' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mac-audit-mic-'))
+  const audit = (env: Record<string, string>, ...args: string[]) => spawnSync(process.execPath, [SCRIPT, 'microphone', ...args], { encoding: 'utf8', env: { ...process.env, ...env } })
+  const put = (path: string, text: string | Buffer) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text) }
+  try {
+    // A macOS .app (Contents/Info.plist), found inside the folder that holds it, as the workflow names it.
+    put(join(dir, 'mac', APP, 'Contents', 'Info.plist'), infoPlist(a.MIC_SENTENCE))
+    const mac = audit({}, '--app', join(dir, 'mac'))
+    assert.equal(mac.status, 0, mac.stderr)
+    assert.match(mac.stdout, /Contents\/Info\.plist: NSMicrophoneUsageDescription "The city /)
+    assert.match(mac.stdout, /^microphone: every check passed$/m)
+    put(join(dir, 'bare', APP, 'Contents', 'Info.plist'), infoPlist(null))
+    const bare = audit({}, '--app', join(dir, 'bare', APP))
+    assert.equal(bare.status, 1)
+    assert.match(bare.stderr, /::error::\S.*Contents\/Info\.plist has no NSMicrophoneUsageDescription/)
+    assert.match(bare.stdout, /^microphone: 1 problem$/m)
+    // An iOS .app: Info.plist at its top.
+    put(join(dir, 'ios', APP, 'Info.plist'), infoPlist(a.MIC_SENTENCE))
+    assert.equal(audit({}, '--app', join(dir, 'ios', APP)).status, 0)
+    const empty = join(dir, 'empty.app')
+    mkdirSync(empty)
+    assert.match(audit({}, '--app', empty).stderr, /::error::microphone: .*empty\.app has no Contents\/Info\.plist \(a macOS app\) or Info\.plist \(an iOS app\)/)
+    // A plist named, with another sentence.
+    put(join(dir, 'other.plist'), infoPlist('Something else.'))
+    const other = audit({}, '--plist', join(dir, 'other.plist'))
+    assert.equal(other.status, 1)
+    assert.match(other.stderr, /gives NSMicrophoneUsageDescription "Something else\.", not src-tauri\/Info\.plist's/)
+    // An .ipa: the app's own Info.plist out of Payload/, not a framework's beside it.
+    const ipa = (name: string, sentence: string | null) => {
+      const root = join(dir, name)
+      put(join(root, 'Payload', APP, 'Info.plist'), infoPlist(sentence))
+      put(join(root, 'Payload', APP, 'Frameworks', 'X.framework', 'Info.plist'), infoPlist(null))
+      const file = join(dir, `${name}.ipa`)
+      assert.equal(spawnSync('zip', ['-q', '-r', file, 'Payload'], { cwd: root }).status, 0)
+      return file
+    }
+    const fromIpa = audit({}, '--ipa', ipa('good-ipa', a.MIC_SENTENCE))
+    assert.equal(fromIpa.status, 0, fromIpa.stderr)
+    assert.match(fromIpa.stdout, /Payload\/Crimson Noir Agent City\.app\/Info\.plist: NSMicrophoneUsageDescription "The city /)
+    const noIpa = audit({}, '--ipa', ipa('bare-ipa', null))
+    assert.equal(noIpa.status, 1)
+    assert.match(noIpa.stderr, /Payload\/Crimson Noir Agent City\.app\/Info\.plist has no NSMicrophoneUsageDescription/)
+    // A binary plist goes through plutil -convert xml1 -o - (here a stand-in that checks what it is asked and prints
+    // the XML plutil would); without plutil it is a failure, not a pass.
+    put(join(dir, 'binary.plist'), Buffer.concat([Buffer.from('bplist00'), Buffer.alloc(40)]))
+    const fake = join(dir, 'plutil.cjs')
+    writeFileSync(fake, [
+      '#!/usr/bin/env node',
+      "const fs = require('node:fs')",
+      'const a = process.argv.slice(2)',
+      "if (a.length !== 5 || a.slice(0, 4).join(' ') !== '-convert xml1 -o -' || fs.readFileSync(a[4]).subarray(0, 8).toString() !== 'bplist00') { console.error('asked ' + a.join(' ')); process.exit(1) }",
+      `process.stdout.write(${JSON.stringify(infoPlist(a.MIC_SENTENCE))})`,
+      '',
+    ].join('\n'))
+    chmodSync(fake, 0o755)
+    const binary = audit({ PLUTIL: fake }, '--plist', join(dir, 'binary.plist'))
+    assert.equal(binary.status, 0, binary.stderr)
+    const noTool = audit({ PLUTIL: join(dir, 'no-plutil-here') }, '--plist', join(dir, 'binary.plist'))
+    assert.equal(noTool.status, 1)
+    assert.match(noTool.stderr, /::error::microphone: .*no-plutil-here could not run/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

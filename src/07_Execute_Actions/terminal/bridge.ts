@@ -407,6 +407,31 @@ export interface LookBridge {
 }
 
 /**
+ * The operator's car builds (07_Execute_Actions/carBuild.ts) as the console reads and changes them (carConsole.ts):
+ * the build of one body style at a time, the workshop's price list, and a part bought through the shops' one purse.
+ * View-only: nothing reaches the physics realm. A method may throw with the reason; the terminal prints it.
+ */
+export interface CarBridge {
+  /** The kept build of a body style (the one being worked on when none is named), one line per slot then its code. Throws for no such body style. */
+  show(style?: string): string[]
+  /** Names the body style the other verbs work on; 'auto' follows the car at the wheel again. */
+  style(name: string): string[]
+  /** The slots that body style has, or one slot's options with what each asks and whether it is owned. */
+  parts(slot?: string): string[]
+  /** Changes the build and returns it as show() prints it; a part not owned yet is refused (one slot) or left off and said (a whole build). */
+  set(change: CarChange): string[]
+  /** Buys one part and fits it, or with no part named what the last whole build left waiting. */
+  buy(slot?: string, value?: string): string[]
+}
+/** A change the console asks of a build: one slot, a preset, a code, a drawn build (a NaN seed draws one) or the car as it came. */
+export type CarChange =
+  | { readonly kind: 'slot'; readonly slot: string; readonly value: string }
+  | { readonly kind: 'preset'; readonly name: string }
+  | { readonly kind: 'code'; readonly code: string }
+  | { readonly kind: 'random'; readonly seed: number }
+  | { readonly kind: 'reset' }
+
+/**
  * The operator's progression as the console reads it (07_Execute_Actions/progress.ts over
  * 02_Define_The_Rules/progression.ts): level, XP, credits, skills, the table a check pays by, and the two things the
  * operator spends by hand (a skill increase, a hero point). `command` is asked after every console command that ran
@@ -508,6 +533,8 @@ export interface TerminalBridge {
   robot?: RobotConsole
   /** Absent until the host keeps a look for the player (the terminal then says so). */
   look?: LookBridge
+  /** Absent until the host keeps the operator's car builds (the terminal then says so). */
+  car?: CarBridge
   /** Absent when the host cannot keep a model file in this page (the terminal then says so). */
   model?: ModelBridge
   /** Absent until the host keeps a roster of the player's own agents (the terminal then says so). */
@@ -712,6 +739,7 @@ export function offlineBridge(brand: TerminalBridge['brand']): TerminalBridge {
     recruit: { ask: down, rally: down, listen: down, stop: down, install: down, dismiss: down, status: down, skills: () => [] },
     memory: { status: down, ledger: down, forget: down },
     look: { show: down, set: down },
+    car: { show: down, style: down, parts: down, set: down, buy: down },
     model: { pick: down, forget: down, load: down, unload: down, gpu: down, log: down },
     lanes: { status: down, ledger: down, stop: down, dispatch: down },
     robot: { list: down, relay: down, relayOff: down, relayStatus: down, spawn: down, urdf: down, demo: down, mode: down, set: down, arm: down, disarm: down, calibrate: down, fit: down, shape: down, cellKind: down, cell: down, remove: down },

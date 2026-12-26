@@ -145,26 +145,36 @@ authors). The npm package ships no licence file of its own, so the build embeds 
 version in `third_party/onnxruntime-web/1.31.1/SCRIPT-LICENCE`: ONNX Runtime's own LICENSE at the same tag, then
 Emscripten's. The runtime's WebAssembly module and the speech model are not in the page file.
 
-**The speech pack the web copy serves.** The page file, the Windows app, the Linux packages, the NixOS package and
-the OS media carry no speech model. The published web copy of the page serves a speech pack beside it, in `speech/`,
-so that the microphone understands what is said in the browsers that can run it, on the visitor's own device: ONNX Runtime's
-WebAssembly module (`ort-wasm-simd-threaded.wasm`, from the same package, unchanged) and Moonshine Tiny, the English
-speech-to-text model by Useful Sensors, Inc. (`encoder_model.onnx`, `decoder_model_merged.onnx` and its vocabulary,
-`tokens.json`), 41 MB in all. The page downloads the pack from its own site while the microphone is open (a mute
-stops a download under way). It does so by itself where the browser describes a connection that is not mobile data,
-a data saver or a 2G link, and on a computer whose browser describes none; on mobile data, a data saver or a 2G link,
-and on a phone or tablet whose browser does not say (Safari, Firefox), only once the visitor has pressed the
-microphone themselves. It checks every file's SHA-256 before it runs any, keeps the pack in that visitor's browser,
-and runs it there in a worker that fetches nothing (its network is held to the page's own site and this machine):
-speech is turned into words on the device, and no audio and no text of it leaves the device.
+**The speech pack the web copy serves and the apps carry.** The published web copy of the page serves a speech pack
+beside it, in `speech/`, and the apps the project's workflows build carry the same pack inside them, in their page's own
+`speech/` folder (`tools/build/matrix.mjs --speech`, `.github/workflows/windows-app.yml`): the Windows app (its
+installer, its .msi and the bare .exe), the Linux app's .deb, .rpm and AppImage, the macOS app, the Android app (.apk)
+and the iPhone and iPad app (.ipa). The pack is what lets the microphone understand what is said, on the person's own
+device: ONNX Runtime's WebAssembly module (`ort-wasm-simd-threaded.wasm`, from the same package, unchanged) and
+Moonshine Tiny, the English speech-to-text model by Useful Sensors, Inc. (`encoder_model.onnx`,
+`decoder_model_merged.onnx` and its vocabulary, `tokens.json`), 41 MB in all. The page file (`dist/index.html`), an app
+built without the pack (`npm run app:build`, or `tools/build/matrix.mjs` without `--speech`), the NixOS package and the
+OS media carry no speech model. On the web copy the page downloads the pack from its own site while the microphone is
+open (a mute stops a download under way). It does so by itself where the browser describes a connection that is not
+mobile data, a data saver or a 2G link, and on a computer whose browser describes none; on mobile data, a data saver or
+a 2G link, and on a phone or tablet whose browser does not say (Safari, Firefox), only once the visitor has pressed the
+microphone themselves; it keeps the pack in that visitor's browser. An app downloads nothing: its page reads the pack
+it carries, from its own folder, or through the app's shell where the page cannot fetch that folder, which lends it
+those files and nothing else, read only. Either way the page checks every file's SHA-256 before it runs any, and runs
+it in a worker that fetches nothing (its network is held to the page's own site and this machine): speech is turned
+into words on the device, and no audio and no text of it leaves the device.
 Moonshine Tiny is licensed under the MIT License, Copyright (c) 2025 Useful Sensors, Inc.; ONNX Runtime under the MIT
 License, Copyright (c) Microsoft Corporation, with the third-party components compiled into its WebAssembly module
 each under its own licence (among them Emscripten's runtime, musl libc and LLVM's libc++, libc++abi and compiler-rt).
-They remain under their own licences, not under this product's licence: the licence texts and notices are served
-beside the pack as `speech/MODEL-LICENSE`, `speech/MODEL-NOTICE`, `speech/RUNTIME-LICENSE`, `speech/RUNTIME-NOTICE`,
+They remain under their own licences, not under this product's licence: the licence texts and notices go with the pack
+as `speech/MODEL-LICENSE`, `speech/MODEL-NOTICE`, `speech/RUNTIME-LICENSE`, `speech/RUNTIME-NOTICE`,
 `speech/RUNTIME-ThirdPartyNotices.txt` and `speech/RUNTIME-EMSCRIPTEN-NOTICES.txt`, from
-`third_party/moonshine-tiny-en/` and `third_party/onnxruntime-web/1.31.1/`. The same vendor's Spanish model is under
-a licence that limits commercial use; it is not used, fetched or served.
+`third_party/moonshine-tiny-en/` and `third_party/onnxruntime-web/1.31.1/`, served beside it on the web copy and
+carried inside every app's page with it. The installed apps (the Windows installer and .msi, the Linux packages and the
+macOS app) also carry the same six texts beside the app, in `licenses/speech/` among its resources (on Linux,
+`/usr/lib/Crimson Noir Agent City/licenses/speech/`; in the macOS app, `Contents/Resources/licenses/speech/`), from
+`src-tauri/tauri.speech.conf.json`. The same vendor's Spanish model is under a licence that limits commercial use; it
+is not used, fetched or served.
 
 **The native model runner in the Linux and macOS apps.** The Linux app (its .deb, .rpm and AppImage) and the macOS
 app (the universal .app, in its .dmg and its zip) run the model they carry in their own process: llama.cpp's model
@@ -179,7 +189,7 @@ text and a notice of what is compiled in are installed with the Linux app as
 `Contents/Resources/licenses/llama.cpp/LICENSE` and `NOTICE`, from `third_party/llama.cpp/`. No other build of the
 app compiles them.
 
-**The model the web copy serves.** The page file, the bare Windows .exe and the OS media carry no model. The
+**The model the web copy serves.** The page file, the bare Windows .exe and the OS media carry no language model. The
 published web copy of the page serves one model beside it, Qwen2.5 0.5B Instruct (the file
 `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`), which the page downloads from its own site, by itself once the city is on
 screen in a browser that can run it (not on mobile data or data saver, and not once the visitor has stopped it) or when
@@ -243,22 +253,23 @@ Claude and Anthropic only to identify the network model API the operator can cho
 unless the operator chooses another (`09_Cognition/localCompute.ts`), and Qwen2.5 only as the models the web copy
 serves beside its page and the Windows installer, the Linux packages, the macOS app and the NixOS package carry, for
 the in-page runtime and the Linux and macOS apps' own runner (`09_Cognition/siteModel.ts`). No model server ships
-with the product, and the page file, the bare Windows .exe and the OS media carry no model: the operator's server, a
-model file kept in their
-browser for the in-page runtime, or the file a desktop app carries, holds the model under the model's own licence.
-The two models the product offers are Qwen2.5 0.5B Instruct, which the web copy serves beside its page and fetches by
-itself once the city is on screen, or when the visitor taps for it (`third_party/qwen2.5-0.5b-instruct/`, served beside
-it as `models/LICENSE` and `models/NOTICE`), and Qwen2.5 1.5B Instruct, which the Windows installer, the Linux
-packages and the macOS app carry beside the app and the NixOS package's launcher serves beside its page
+with the product, and the page file, the bare Windows .exe and the OS media carry no language model: the operator's
+server, a model file kept in their browser for the in-page runtime, or the file a desktop app carries, holds the model
+under the model's own licence. The two language models the product offers are Qwen2.5 0.5B Instruct, which the web
+copy serves beside its page and fetches by itself once the city is on screen, or when the visitor taps for it
+(`third_party/qwen2.5-0.5b-instruct/`, served beside it as `models/LICENSE` and `models/NOTICE`), and Qwen2.5 1.5B
+Instruct, which the Windows installer, the Linux packages and the macOS app carry beside the app and the NixOS
+package's launcher serves beside its page
 (`third_party/qwen2.5-1.5b-instruct/`, beside it as `models/LICENSE` and `models/NOTICE`); both Apache-2.0, Copyright
 2024 Alibaba Cloud, the files quantized by bartowski, each under its own licence. The network provider
 answers only with the operator's own key, which stays in their browser. No speech synthesis engine and no voice
 ships: the operator's `say` talks to a speech server the operator runs on the same machine
 (`09_Cognition/localSpeech.ts`). The one speech recognition model the product offers is Moonshine Tiny (English), which
-the web copy serves beside its page with ONNX Runtime's WebAssembly module, the runtime that runs it
-(`third_party/moonshine-tiny-en/`, `third_party/onnxruntime-web/1.31.1/`; both MIT, each under its own licence, their
-texts served beside them in `speech/`); ONNX Runtime, ONNX and Moonshine are named only to say which runtime and which
-model those are (`09_Cognition/speechPack.ts`). This product is not affiliated with or endorsed by any of them.
+the web copy serves beside its page and the apps carry inside theirs, with ONNX Runtime's WebAssembly module, the
+runtime that runs it (`third_party/moonshine-tiny-en/`, `third_party/onnxruntime-web/1.31.1/`; both MIT, each under its
+own licence, their texts beside them in `speech/`); ONNX Runtime, ONNX and Moonshine are named only to say which
+runtime and which model those are (`09_Cognition/speechPack.ts`). This product is not affiliated with or endorsed by
+any of them.
 
 ## Operator notes
 
@@ -387,10 +398,14 @@ release; each one is something the release engineering could not confirm.
       store path, and the LICENSE and NOTICE sit in the package's model folder that links to it, so a cache serving
       the package's closure serves them together but could serve the file's path alone.
 
-15. **The speech pack the web copy serves.** The web copy serves Moonshine Tiny (English) and ONNX Runtime's
-    WebAssembly module beside its page (`src/09_Cognition/speechPack.ts` pins the four files;
+15. **The speech pack the web copy serves and the apps carry.** The web copy serves Moonshine Tiny (English) and ONNX
+    Runtime's WebAssembly module beside its page, and every app the project's workflows build carries the same four
+    files inside its page, with the six licence texts (`src/09_Cognition/speechPack.ts` pins the four files;
+    `tools/build/matrix.mjs --speech` in `build-matrix.yml`, and `windows-app.yml`, build the apps with them;
     `third_party/moonshine-tiny-en/`, `third_party/onnxruntime-web/1.31.1/` and `docs/ip-audit.md` section 1 record
-    them). The model's weights are not in this repository, in `dist/index.html` or in any app or release build; its
+    them). The model's weights are not in this repository or in `dist/index.html`, but they are in every app those
+    workflows build: every app on a numbered release, on the `current` pre-release and in each run's artifacts
+    redistributes them, so each point below holds back a public release of the apps as well as of the web copy. Its
     vocabulary (`third_party/moonshine-tiny-en/tokens.json`) is committed, since the page reads words with it.
     Before a public release:
     - **The model's licence.** The LICENSE file of the vendor's npm package (`@moonshine-ai/moonshine-js` 0.1.29)
@@ -418,11 +433,14 @@ release; each one is something the release engineering could not confirm.
       visit, and the pack is then downloaded again). Speech is turned into words
       on the visitor's device and nothing of it is sent anywhere; say so in a privacy notice if the web copy gets one,
       and say that the microphone is used. Each new visitor's pack counts against GitHub Pages' soft limit of 100 GB
-      a month, with the 0.4 GB model of item 14.
+      a month, with the 0.4 GB model of item 14. An app opens the microphone at its first launch too (the owner's
+      decision) and downloads nothing, since it carries the pack; every app download is larger by it (41 MB before
+      compression; how much each app grows was not measured, and the macOS universal app may carry it twice), on
+      GitHub's release storage for every app of a numbered release and of the `current` pre-release.
     - **What it can and cannot do.** A small English-only model: it mishears, more so with an accent, a far
       microphone or noise, and it understands no other language. What was checked is in the CHANGELOG entry that
       added it: a synthetic voice in one desktop Chromium on CI. A real microphone, a phone, Safari and Firefox were
-      not checked by anyone.
+      not checked by anyone, nor was the model in any app.
 
 ### Candidate names: trademark notes (AEGIS, ONYX, SENTIS)
 

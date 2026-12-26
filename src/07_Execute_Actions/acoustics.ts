@@ -11,7 +11,11 @@
  * changing a number), the through-the-wall eavesdropping path (fainter across rooms, never silent, wetter with
  * distance), a deterministic rendered impulse response for the convolver (no audio files: exponentially decaying noise,
  * predelay, high frequencies fading first, unit energy), and a bucketed room key so the impulse is swapped only when
- * the room really changes. No I/O, no clock, no Web Audio: every function here runs in Node and is unit-tested.
+ * the room really changes. It is also the shadow a building throws on a sound that is not a voice in a room (a car
+ * down the next street): how far behind the buildings a source is from an ear, by how far to the side the nearest
+ * way round a corner is and whether the roof is low enough to come over, on an index of the boxes by block so that
+ * every car in earshot can be asked every frame; and the first echo off a street's two facades, as the mirror image
+ * of the source in each and whether a wall really stands where the sound would strike it. No I/O, no clock, no Web Audio: every function here runs in Node and is unit-tested.
  * What breaks if it is removed? Every voice sounds dry and the same everywhere; a voice behind a building could only
  * be muffled by a wall count, never placed in another street; the convolver would have nothing to convolve with.
  */
@@ -155,6 +159,203 @@ export function eavesdrop(distance: number, walls: number, listener?: Room, sour
   const d = distance > 0 ? distance : 0
   const reverbSend = Number.isFinite(d) ? ACOUSTICS.wetMax * d / (d + ACOUSTICS.wetDistance) : ACOUSTICS.wetMax
   return { gain: loss.gain * (coupled ? ACOUSTICS.coupling : 1), cutoff: loss.cutoff, reverbSend }
+}
+
+/**
+ * A building's shadow on a sound out of doors. Sound bends round a corner, and the further it has to bend the less
+ * of it arrives and the duller it is, so a source is not simply hidden or not: when the straight line is stopped, the
+ * source and the ear are each tried a little to either side, then further, and the shadow is as deep as the first
+ * step that finds a way round is far. One line raised above both ends tells a single storey, which sound also comes
+ * over, from a tower.
+ */
+export const SHADOW = {
+  /** Side of the index's cells, m: a block's pitch, so the line to a source in earshot crosses a handful of them. */
+  cell: CITY.pitch,
+  /** A box over more cells than this is kept apart and tried for every line (a seawall, a region's long shed). */
+  wide: 64,
+  /** A box whose top is lower than this throws no shadow, m: a kerb, a planter, a railing, a deck underfoot. */
+  low: 2.5,
+  /**
+   * How far to either side, across the line of sight, the source and then the ear are moved to look for a way round,
+   * m, nearest first. A way found at step k of n makes the shadow (k + 1)/(n + 1) deep; none makes it 1.
+   */
+  sides: [2, 6, 14],
+  /** The raised line runs this far above the ear and above the source, m: over a single storey, not over a block. */
+  over: 6,
+  /** The deepest shadow of a building the raised line clears: sound comes over its roof as well as round it. */
+  roofed: 0.7,
+} as const
+
+/** The boxes by the cells of a square grid they stand in (boxGrid), for lines that are short beside the city. */
+export interface BoxGrid {
+  cell: number
+  cells: Map<number, Box[]>
+  /** Boxes too wide to be listed cell by cell: tried for every line. */
+  wide: Box[]
+}
+
+const GRID_SPAN = 32768
+const cellKey = (ix: number, iz: number): number => (ix + GRID_SPAN) * (2 * GRID_SPAN) + (iz + GRID_SPAN)
+
+/**
+ * Indexes `boxes` by the `cell`-metre squares their footprints touch (a box on a line between two cells is in both).
+ * A box with a number that is not finite is left out, and so is one lower than SHADOW.low: neither is in a sound's
+ * way. Built once for a city's buildings.
+ */
+export function boxGrid(boxes: readonly Box[], cell: number = SHADOW.cell): BoxGrid {
+  const size = cell > 0 && Number.isFinite(cell) ? cell : SHADOW.cell
+  const grid: BoxGrid = { cell: size, cells: new Map(), wide: [] }
+  for (const b of boxes) {
+    if (!Number.isFinite(b[0] + b[1] + b[2] + b[3] + b[4] + b[5]) || b[4] < SHADOW.low) continue
+    const x0 = Math.floor(b[0] / size), x1 = Math.floor(b[3] / size), z0 = Math.floor(b[2] / size), z1 = Math.floor(b[5] / size)
+    if (!(x0 > -GRID_SPAN && x1 < GRID_SPAN && z0 > -GRID_SPAN && z1 < GRID_SPAN) || (x1 - x0 + 1) * (z1 - z0 + 1) > SHADOW.wide) { grid.wide.push(b); continue }
+    for (let ix = x0; ix <= x1; ix++) {
+      for (let iz = z0; iz <= z1; iz++) {
+        const key = cellKey(ix, iz)
+        const list = grid.cells.get(key)
+        if (list) list.push(b)
+        else grid.cells.set(key, [b])
+      }
+    }
+  }
+  return grid
+}
+
+/** True when the straight line from a to b passes through `box` (the slab test of audio.ts wallsBetween). */
+function crosses(box: Box, ax: number, ay: number, az: number, dx: number, dy: number, dz: number): boolean {
+  let t0 = 0, t1 = 1
+  for (let k = 0; k < 3; k++) {
+    const p = k === 0 ? ax : k === 1 ? ay : az, d = k === 0 ? dx : k === 1 ? dy : dz
+    const lo = box[k], hi = box[k + 3]
+    if (Math.abs(d) < 1e-9) {
+      if (p < lo || p > hi) return false
+      continue
+    }
+    const ta = (lo - p) / d, tb = (hi - p) / d
+    t0 = Math.max(t0, Math.min(ta, tb))
+    t1 = Math.min(t1, Math.max(ta, tb))
+    if (t0 > t1) return false
+  }
+  return true
+}
+
+/**
+ * True when any box of the grid stands in the straight line from (ax, ay, az) to (bx, by, bz): the cells under the
+ * line's own rectangle are looked through, then the wide boxes. A box below or above the line is not in the way.
+ * A line with a number that is not finite is stopped by nothing.
+ */
+export function blocked(grid: BoxGrid, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  const dx = bx - ax, dy = by - ay, dz = bz - az
+  if (!Number.isFinite(ax + ay + az + dx + dy + dz)) return false
+  const size = grid.cell
+  const x0 = Math.floor(Math.min(ax, bx) / size), x1 = Math.floor(Math.max(ax, bx) / size)
+  const z0 = Math.floor(Math.min(az, bz) / size), z1 = Math.floor(Math.max(az, bz) / size)
+  // A line longer than the index is worth (a thousand cells) is tried against every cell that has a box instead.
+  if ((x1 - x0 + 1) * (z1 - z0 + 1) > 1024) {
+    for (const list of grid.cells.values()) for (const b of list) if (crosses(b, ax, ay, az, dx, dy, dz)) return true
+  } else {
+    for (let ix = x0; ix <= x1; ix++) {
+      for (let iz = z0; iz <= z1; iz++) {
+        const list = grid.cells.get(cellKey(ix, iz))
+        if (list) for (const b of list) if (crosses(b, ax, ay, az, dx, dy, dz)) return true
+      }
+    }
+  }
+  for (const b of grid.wide) if (crosses(b, ax, ay, az, dx, dy, dz)) return true
+  return false
+}
+
+/**
+ * How far behind the buildings a source is from an ear: 0 when the straight line is clear, then deeper by steps the
+ * further to the side the nearest way round is (SHADOW.sides: the source moved across the line of sight, or the ear,
+ * since a sound's shadow is the same from either end), 1 when there is none in reach. A building low enough for the
+ * raised line to clear is never deeper than SHADOW.roofed. So a car driving behind a block dulls by degrees, and one
+ * behind a single-storey shop is never as hidden as one behind a tower. A place that is not a number is in the open.
+ */
+export function shadowOf(grid: BoxGrid, ex: number, ey: number, ez: number, sx: number, sy: number, sz: number): number {
+  if (!Number.isFinite(ex + ey + ez + sx + sy + sz)) return 0
+  if (!blocked(grid, ex, ey, ez, sx, sy, sz)) return 0
+  const sides = SHADOW.sides
+  let shade = 1
+  const dx = sx - ex, dz = sz - ez
+  const d = Math.hypot(dx, dz)
+  if (d > 1e-6) {
+    // Across the line of sight, in plan.
+    const px = -dz / d, pz = dx / d
+    for (let k = 0; k < sides.length; k++) {
+      const ox = px * sides[k], oz = pz * sides[k]
+      if (!blocked(grid, ex, ey, ez, sx + ox, sy, sz + oz) || !blocked(grid, ex, ey, ez, sx - ox, sy, sz - oz)
+        || !blocked(grid, ex + ox, ey, ez + oz, sx, sy, sz) || !blocked(grid, ex - ox, ey, ez - oz, sx, sy, sz)) {
+        shade = (k + 1) / (sides.length + 1)
+        break
+      }
+    }
+  }
+  if (shade > SHADOW.roofed && !blocked(grid, ex, ey + SHADOW.over, ez, sx, sy + SHADOW.over, sz)) shade = SHADOW.roofed
+  return shade
+}
+
+/**
+ * The first echo off a street's facades: a sound in a canyon is heard again from behind each wall, as if a second
+ * source stood as far behind the wall as the first stands in front of it (its mirror image). The bounce point is
+ * taken `clear` m off the facade, and a facade is looked for from there to `behind` m behind its face.
+ */
+export const BOUNCE = {
+  clear: 0.2,
+  behind: 0.6,
+} as const
+
+/** True when the canyon runs along z: its facades are the faces at x0 and x1 (the narrower span is across it). */
+const alongZ = (room: Room): boolean => room.x1 - room.x0 <= room.z1 - room.z0
+
+/**
+ * The mirror image of a source at (sx, sz) in one of a canyon's two facades (`side` 0: the one at the low end of
+ * its narrow span, 1: the high end), written to `out`. False, with `out` untouched, when the room is no canyon (a
+ * crossing's and the open ground's walls are too far or not there) or the source is not between the facades (a car
+ * in another street has no echo off this one's walls).
+ */
+export function imageOf(room: Room | undefined, side: 0 | 1, sx: number, sz: number, out: { x: number; z: number }): boolean {
+  if (!room || room.kind !== 'canyon') return false
+  if (alongZ(room)) {
+    if (!(sx > room.x0 && sx < room.x1) || !Number.isFinite(sz)) return false
+    out.x = 2 * (side === 0 ? room.x0 : room.x1) - sx
+    out.z = sz
+  } else {
+    if (!(sz > room.z0 && sz < room.z1) || !Number.isFinite(sx)) return false
+    out.x = sx
+    out.z = 2 * (side === 0 ? room.z0 : room.z1) - sz
+  }
+  return true
+}
+
+const IMAGE = { x: 0, z: 0 }
+
+/**
+ * Which of the ear's canyon's two facades give a single clear bounce from a source to the ear, as bits (1: side 0,
+ * 2: side 1): the line from the ear to the source's image crosses the facade where there is a wall (not at the mouth
+ * of a cross street, where the sound goes on down it), and nothing stands in the way to the bounce point or from it.
+ * 0 outside a canyon, for a source in another street, and for a place that is not a number.
+ */
+export function bounces(grid: BoxGrid, room: Room | undefined, ex: number, ey: number, ez: number, sx: number, sy: number, sz: number): number {
+  if (!room || !Number.isFinite(ex + ey + ez + sx + sy + sz)) return 0
+  let bits = 0
+  for (let side = 0; side < 2; side++) {
+    if (!imageOf(room, side as 0 | 1, sx, sz, IMAGE)) continue
+    const z = alongZ(room)
+    const wall = z ? (side === 0 ? room.x0 : room.x1) : (side === 0 ? room.z0 : room.z1)
+    const from = z ? ex : ez, to = z ? IMAGE.x : IMAGE.z
+    const t = (wall - from) / (to - from)
+    if (!(t > 0 && t < 1)) continue
+    // Where it strikes the facade, and the points a little into the street and a little into the wall from there.
+    const px = ex + (IMAGE.x - ex) * t, py = ey + (sy - ey) * t, pz = ez + (IMAGE.z - ez) * t
+    const n = side === 0 ? 1 : -1
+    const qx = z ? px + n * BOUNCE.clear : px, qz = z ? pz : pz + n * BOUNCE.clear
+    const bx = z ? px - n * BOUNCE.behind : px, bz = z ? pz : pz - n * BOUNCE.behind
+    if (!blocked(grid, qx, py, qz, bx, py, bz)) continue
+    if (blocked(grid, ex, ey, ez, qx, py, qz) || blocked(grid, qx, py, qz, sx, sy, sz)) continue
+    bits |= 1 << side
+  }
+  return bits
 }
 
 /** rt60 made safe for rendering: within [rt60.min, impulse.maxSeconds], the minimum when not a number. */

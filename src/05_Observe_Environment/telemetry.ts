@@ -373,6 +373,12 @@ export interface SipocSnapshot {
      */
     shop?: { index: number; kind: string; name: string; showroom: boolean }
     /**
+     * The car at the wheel (07_Execute_Actions/car.ts): its vehicle index, its body style, whether it wears a build
+     * (builtCar.ts), whether it stands still (the Garage card opens only then) and whether the Garage's camera
+     * circles it now. Absent on foot.
+     */
+    car?: { index: number; kind: string; built: boolean; stopped: boolean; showroom: boolean }
+    /**
      * The home the avatar stands in on foot (01_Initialize_World/properties.ts): its property index (0 to 6, its deed is
      * line 224 + index), the room (the index in the hall, 7 or 8 on a sky floor: 02_Define_The_Rules/homeGrid.ts), its
      * kind, the room's name (the deed's, with " · sky floor" upstairs), whether the player owns it, and whether its

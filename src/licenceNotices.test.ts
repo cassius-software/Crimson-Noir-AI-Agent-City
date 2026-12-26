@@ -383,9 +383,13 @@ test('the builds a rule is judged in are the apps the build matrix builds: the s
     for (const s of steps) for (const [i, a] of (s.argv ?? []).entries()) if (a === '--config' && s.argv![i + 1].trim().startsWith('{')) assert.equal(JSON.parse(s.argv![i + 1]).build?.features, undefined, `${t.id}: ${s.argv![i + 1]}`)
   }
   // Windows x64 is built by its own workflow, with no feature either; and no config turns a feature on behind cargo.
-  assert.match(read('.github/workflows/windows-app.yml'), /^ {10}npm run app:build -- --config src-tauri\/tauri\.model\.conf\.json$/m)
+  const windows = new RegExp(String.raw`^ {10}npm run app:build -- --config src-tauri/tauri\.model\.conf\.json `
+    + String.raw`--config src-tauri/tauri\.speech\.conf\.json$`, 'm')
+  assert.match(read('.github/workflows/windows-app.yml'), windows)
   assert.equal(JSON.parse(read('package.json')).scripts['app:build'], 'tauri build')
-  for (const name of ['tauri.conf.json', 'tauri.model.conf.json', 'tauri.tiny.conf.json']) assert.equal(JSON.parse(read(`src-tauri/${name}`)).build?.features, undefined, name)
+  for (const name of ['tauri.conf.json', 'tauri.model.conf.json', 'tauri.tiny.conf.json', 'tauri.speech.conf.json']) {
+    assert.equal(JSON.parse(read(`src-tauri/${name}`)).build?.features, undefined, name)
+  }
 })
 
 test('the committed notices end with the Rust standard library\'s own, of the rustc every workflow builds with', () => {
@@ -1418,7 +1422,9 @@ test('the shell compiles the notices in and lends them to the page, every packag
   const overlay = JSON.parse(read('src-tauri/tauri.model.conf.json'))
   assert.equal(Array.isArray(overlay.bundle.resources), false)
   assert.equal('notices/RUST-CRATES.txt' in overlay.bundle.resources, false)
-  for (const name of ['tauri.tiny.conf.json']) assert.equal(Array.isArray(JSON.parse(read(`src-tauri/${name}`)).bundle?.resources ?? {}), false, name)
+  for (const name of ['tauri.tiny.conf.json', 'tauri.speech.conf.json']) {
+    assert.equal(Array.isArray(JSON.parse(read(`src-tauri/${name}`)).bundle?.resources ?? {}), false, name)
+  }
   assert.match(JSON.parse(read('src-tauri/capabilities/default.json')).description, /src\/notices\.rs, the notices of the crates the app is built with, one fixed text, read only/)
 
   const policy = g.loadPolicy()

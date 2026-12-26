@@ -22,7 +22,10 @@
       { "pattern": "\\bstar wars\\b|\\bjedi\\b|\\bdarth\\b|\\blightsab(?:er|re)s?\\b", "why": "a film franchise's mark" },
       { "pattern": "\\bgrand theft auto\\b|\\bcyberpunk 2077\\b|\\bblade runner\\b|\\bwatch dogs\\b|\\bsim ?city\\b|\\bthe sims\\b|\\bminecraft\\b|\\bfortnite\\b|\\broblox\\b|\\bskynet\\b", "why": "another game's or film's title; the city is described in its own words, never by comparison" },
       { "pattern": "\\bpok[eé]mon\\b|\\bsuper mario\\b|\\bzelda\\b|\\bmarvel\\b|\\bdisney\\b|\\blego\\b", "why": "an entertainment brand" },
-      { "pattern": "\\bcrimsonscript\\b", "why": "the language's name is never shortened", "say": "Crimson Noir Script" }
+      { "pattern": "\\bcrimsonscript\\b", "why": "the language's name is never shortened", "say": "Crimson Noir Script" },
+      { "pattern": "\\b(?:toyota|honda|nissan|mazda|subaru|mitsubishi|lexus|acura|infiniti|hyundai|ferrari|lamborghini|porsche|bugatti|maserati|bentley|rolls[- ]royce|mclaren|aston martin|bmw|mercedes|audi|volkswagen|chevrolet|chevy|cadillac|chrysler|pontiac|buick|koenigsegg|pagani|volvo|peugeot|renault|hummer|cybertruck)\\b", "why": "a car maker's name; the city's cars are named by their body style and never by a maker or a model", "say": "the body style (sedan, coupe, SUV)" },
+      { "pattern": "\\b(?:brembo|enkei|vossen|lexani|asanti|forgiato|pirelli|michelin|goodyear|bridgestone|recaro|sparco|greddy|borla|magnaflow|flowmaster|edelbrock|nitrous oxide systems)\\b", "why": "a parts or tyre maker's name; the Garage's parts are named by their shape", "say": "the part's shape or colour" },
+      { "pattern": "\\b(?:midnight club|need for speed|gran turismo|forza (?:horizon|motorsport)|fast (?:and|&) (?:the )?furious|dub edition|dub magazine)\\b", "why": "another game's, film's or magazine's title; the Garage is described in its own words, never by comparison" }
     ],
     "notOurs": "^third_party/|^src-tauri/notices/|(?:^|/)(?:package-lock\\.json|Cargo\\.lock|flake\\.lock)$|^docs/autoscaler/[^/]+\\.csv$",
     "until": {

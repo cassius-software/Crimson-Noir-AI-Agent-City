@@ -34,6 +34,7 @@ let
     "dist-ssr"
     "dist-pilot"
     "dist-web"
+    "dist-app"
     "result"
     "logs"
     "__pycache__"

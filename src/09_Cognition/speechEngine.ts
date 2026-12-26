@@ -20,7 +20,9 @@
  * does. No audio is kept: an utterance goes to the worker and is dropped there once read.
  * What breaks if it is removed? Words are understood only where the browser has an on-device recogniser (desktop
  * Chrome after an install, the newest desktop Firefox): on a phone and in Safari the pill says Listening and nothing
- * that is said does anything. (The apps serve no pack yet, so there the browser's own recogniser is all there is.)
+ * that is said does anything. The apps built with the pack carry it inside themselves (App.tsx PAGE_SPEECH reads it
+ * with the page's own fetch or through the shell, 07_Execute_Actions/desktopShell.ts shellSpeechFetch); an app built
+ * without it says so (`none`), in words of its own, not the web copy's.
  */
 import { linkHold, type Link } from './siteAuto.ts'
 import type { SiteFetch } from './siteModel.ts'
@@ -94,8 +96,11 @@ export interface SpeechDeps {
   fetch: SiteFetch
   /** Makes the worker (speech.worker.ts, bundled into the page). */
   worker: () => SpeechWorkerLike
-  /** Whether this page was served by a web server at all (a file opened from disk has nothing beside it). */
+  /** Whether this page can have a pack at all: the web copy, or an app (a file opened alone has nothing beside it). */
   served: () => boolean
+  /** Why there is no pack where `served` is true and the source offers none: by default the web copy's words (this
+   *  site serves none); an app's are its own (speechPack.ts APP_NO_SPEECH). */
+  none?: string
   /** Where the pack is kept between visits (speechPack.ts speechStore); none keeps nothing. */
   store?: SpeechStore
   /** The connection as the browser describes it (siteAuto.ts readLink), or null where it does not say. */
@@ -219,7 +224,7 @@ export class SpeechEngine extends EventTarget {
    *  mute stops (stop()), since the visitor's microphone is no longer open. The next open starts again from what is
    *  kept, without the network. */
   get fetching(): boolean { return this.#phase === 'checking' || this.#phase === 'getting' || this.#phase === 'starting' }
-  /** Whether this copy of the page can have a pack at all (it was served by a site with the web copy's files). */
+  /** Whether this copy of the page can have a pack at all (the web copy, or an app). */
   get served(): boolean { return this.#d.served() }
   /** Why the connection says not to download unasked, or null. */
   #hold(): string | null {
@@ -246,7 +251,7 @@ export class SpeechEngine extends EventTarget {
     }
     // Still held by the connection, and not the visitor's own ask: nothing has changed, so nothing is read or said again.
     if (!force && this.held && this.#hold() !== null) return this.state
-    if (!this.#d.served()) return this.#set('absent', 'only the web copy has one')
+    if (!this.#d.served()) return this.#set('absent', 'only the web copy and the apps carry one')
     const generation = ++this.#generation
     const abort = new AbortController()
     this.#abort = abort
@@ -278,7 +283,7 @@ export class SpeechEngine extends EventTarget {
       }
       this.#clearTimeout(asking)
       if (!mine()) return this.state
-      if (!offered) return this.#set('absent', 'this site serves none')
+      if (!offered) return this.#set('absent', this.#d.none ?? 'this site serves none')
       // The site serves one: now the connection decides whether the files may be downloaded unasked.
       const hold = force ? null : this.#hold()
       this.#linkHeld = hold !== null

@@ -5,16 +5,20 @@
  * Why does this file exist? It pins, in Node and without a browser, what the Nightglass browser check is built from
  * (design section 14): the page's side (nightglassCheck.ts) and the Node side (tools/browser/nightglass.mjs).
  * - The page: the scenes `?only=` picks, the deferrals (only texel-extent, only on SwiftShader, only its words 18 and
- *   19 at the values the fault gives), the 'auto' pipeline each corpus entry is made into, and that runOnGpu posts
- *   `done` whatever goes wrong before it.
+ *   19 at the values the fault gives), the pictures left out where the adapter does not offer the feature they need
+ *   (unopened: only those, named, and none when the device has it or the adapter offers it), the 'auto' pipeline each
+ *   corpus entry is made into (with its samples), that runOnGpu opens the device with every feature of Nightglass's
+ *   the adapter offers and posts both lists, and that it posts `done` whatever goes wrong before it.
  * - The server: it serves the stub and the two folders' TypeScript with the types stripped, and 404s everything else,
  *   `..` and encoded traversal included; the stub imports nightglassCheck.ts, where the import closure test of
  *   nightglassScenes.test.ts starts.
  * - The options: --host only with --tls, and both only with --serve; the port.
  * - The lines and the pictures: a scene compared on its output prints ok, a changed one FAIL (with reference.png,
  *   gpu.png, diff.png and words.txt under --out), a deferred one `deferred` and counts as no failure while its known
- *   fault is all that differs (anything more fails); a page failure, a missing output, a missing corpus, a reference
- *   error, an output that does not read and an error each fail the run on their own; the PNG writer's bytes read back
+ *   fault is all that differs (anything more fails), one drawn in part on an adapter without a feature names the
+ *   pictures it left out (and fails when they are missing on a device with it, or on one the page did not open with a
+ *   feature its adapter offers); a page failure, a missing output, a missing corpus, a reference error, an output
+ *   that does not read and an error each fail the run on their own; the PNG writer's bytes read back
  *   as PNG; and the 120 s limit covers Chrome's start and the first navigation.
  * What breaks if it is removed? A change could quietly widen what the server hands out, drop a scene's line, count a
  * deferred scene or a failure wrongly, or write PNGs no viewer opens, and only a CI run in Chrome, or nobody, would
@@ -32,8 +36,10 @@ import { fileURLToPath } from 'node:url'
 import { crc32 as zlibCrc32, inflateSync } from 'node:zlib'
 import { FORMATS, createInstance, decodeTexel, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import { CHECK_PATHS, DEFERRED, beyondDeferral, corpusPipeline, deferralOf, onlyOf, runOnGpu, scenesOf } from './nightglassCheck.ts'
+import { CHECK_PATHS, DEFERRED, beyondDeferral, corpusPipeline, deferralOf, onlyOf, runOnGpu, scenesOf, unopened } from './nightglassCheck.ts'
 import { compareOutput, packOutput, unpackOutput } from './nightglassCompare.ts'
+import { createFakeGpu, installFakeGlobals } from './nightglassFake.node.ts'
+import type { FakeGpu } from './nightglassFake.node.ts'
 import type { SceneOutput } from './nightglassCompare.ts'
 import { FORMAT_MAP } from './nightglassPlan.ts'
 import { SCENES, corpus } from './nightglassScenes.ts'
@@ -83,7 +89,7 @@ test('onlyOf and scenesOf: a comma list picks scenes in SCENES order; an unknown
   assert.deepEqual(onlyOf(' quads, ,alu '), ['quads', 'alu'])
   assert.equal(scenesOf(null), SCENES)
   assert.deepEqual(scenesOf(['alu', 'quads']).map((s) => s.name), ['quads', 'alu'])
-  assert.throws(() => scenesOf(['quads', 'msaa']), /no scene named msaa/)
+  assert.throws(() => scenesOf(['quads', 'no-such-scene']), /no scene named no-such-scene/)
 })
 
 test('DEFERRED: only texel-extent, only on SwiftShader, with its evidence, and only its words 18 and 19 at the values the fault gives', async () => {
@@ -117,6 +123,7 @@ test('corpusPipeline: layout auto for every entry, modules alone make none, buff
   let render = 0
   let compute = 0
   let none = 0
+  let multisampled = 0
   for (const e of corpus()) {
     const p = corpusPipeline(e, e.modules.map(() => fake))
     if (e.kind === 'module') {
@@ -143,7 +150,10 @@ test('corpusPipeline: layout auto for every entry, modules alone make none, buff
     assert.ok(targets.length === 0 || targets[targets.length - 1] !== null, `${e.name}: trailing empty attachments trimmed`)
     for (const t of targets) if (t !== null && t !== undefined) assert.ok(Object.values(FORMAT_MAP).includes(t.format), `${e.name}: ${t.format}`)
     assert.equal(d.fragment === undefined, e.modules.length === 1, `${e.name}: a fragment stage when the entry has a fragment module`)
+    assert.equal(d.multisample?.count, e.samples ?? 1, `${e.name}: the samples`)
+    if (e.samples === 4) multisampled++
   }
+  assert.ok(multisampled > 0, 'a scene pipeline with four samples')
   assert.ok(render > 40 && compute > 100 && none > 0, `${render} render, ${compute} compute, ${none} alone`)
 })
 
@@ -166,6 +176,59 @@ test('runOnGpu posts what went wrong and then done, whatever happens before it, 
   await runOnGpu({ only: 'quads,nope', gpu: noAdapter(false), post: async (path, body) => { posts.push(`${path} ${String(body)}`) } })
   assert.equal(posts.length, 2)
   assert.match(posts[0], /no scene named nope/)
+})
+
+/**
+ * A GPU whose one adapter offers `offered` (WebGPU feature names) and whose devices are the strict fake, opened with
+ * the features the page asks for, less any in `drop` (a device that comes back with fewer features than were asked);
+ * `asked` collects each requestDevice's requiredFeatures.
+ */
+function fakeGpu(offered: readonly string[], drop: readonly string[] = []): { readonly gpu: GPU; readonly asked: string[][]; fake(): FakeGpu | null } {
+  const asked: string[][] = []
+  let made: FakeGpu | null = null
+  const adapter = {
+    features: new Set(offered),
+    info: { vendor: 'fake', architecture: 'strict', device: '', description: 'Nightglass strict fake', isFallbackAdapter: false },
+    requestDevice: async (d?: GPUDeviceDescriptor) => {
+      const features = [...(d?.requiredFeatures ?? [])].map(String)
+      asked.push(features)
+      made = createFakeGpu({ features: features.filter((f) => !drop.includes(f)) })
+      return made.device
+    },
+  }
+  return { gpu: { requestAdapter: async () => adapter } as unknown as GPU, asked, fake: () => made }
+}
+
+test('runOnGpu opens the device with every feature the adapter offers among Nightglass\'s, and posts what the device has and what the adapter offers', async () => {
+  const restore = installFakeGlobals()
+  try {
+    // [adapter offers, device leaves out, page asks for, device has (Nightglass's names), adapter offers (Nightglass's names)]
+    const cases = [
+      [['float32-filterable', 'depth-clip-control', 'timestamp-query'], [], ['float32-filterable', 'depth-clip-control'], ['float32-filter', 'depth-unclipped'], ['float32-filter', 'depth-unclipped']],
+      [['depth-clip-control'], [], ['depth-clip-control'], ['depth-unclipped'], ['depth-unclipped']],
+      [['timestamp-query'], [], [], [], []],
+      // A device that comes back without a feature the page asked for: `offered` is still the adapter's, so the check
+      // keeps the pictures that need it and fails them rather than skipping them.
+      [['float32-filterable', 'depth-clip-control'], ['depth-clip-control'], ['float32-filterable', 'depth-clip-control'], ['float32-filter'], ['float32-filter', 'depth-unclipped']],
+    ] as const
+    for (const [offered, drop, asked, has, nightglass] of cases) {
+      const g = fakeGpu(offered, drop)
+      const posts: [string, string][] = []
+      let finished = false
+      const run = runOnGpu({ only: 'quads', noCorpus: true, gpu: g.gpu, post: async (path, body) => { posts.push([path, typeof body === 'string' ? body : '']) } }).then(() => { finished = true })
+      for (let turns = 0; !finished && turns < 10_000; turns++) await (g.fake()?.flush() ?? new Promise((ok) => setTimeout(ok, 0)))
+      await run
+      assert.deepEqual(g.asked, [asked], `the page asks for every feature of Nightglass's the adapter offers (${offered.join(', ')})`)
+      const info = posts.find(([p]) => p === CHECK_PATHS.info)
+      assert.ok(info !== undefined, posts.map(([p, b]) => `${p} ${b.slice(0, 200)}`).join('\n'))
+      const parsed = JSON.parse(info[1]) as { features: string[]; offered: string[] }
+      assert.deepEqual(parsed.features, has, 'what the device has')
+      assert.deepEqual(parsed.offered, nightglass, 'what the adapter offers, whatever the device came back with')
+      assert.equal(posts[posts.length - 1][0], CHECK_PATHS.done)
+    }
+  } finally {
+    restore()
+  }
 })
 
 // ---------------------------------------------------------------------------------------------------
@@ -322,9 +385,9 @@ test('sheet: pictures stacked, each scaled by a whole factor to at least 64 wide
 // ---------------------------------------------------------------------------------------------------
 // Runs: the lines, the counts and the pictures of a failing scene
 
-const MODS = { index: { FORMATS, decodeTexel }, compare: { compareOutput, unpackOutput }, check: { CHECK_PATHS, deferralOf, beyondDeferral } }
+const MODS = { index: { FORMATS, decodeTexel }, compare: { compareOutput, unpackOutput }, check: { CHECK_PATHS, deferralOf, beyondDeferral, unopened } }
 const soft = (name: string): Promise<SceneOutput> => (SCENES.find((s) => s.name === name) as (typeof SCENES)[number]).run(createInstance({ backends: [softBackend()] }))
-const INFO = { adapter: 'google / swiftshader', kind: 'software', features: [], fine: true, startedMs: 100, adapterMs: 120, deviceMs: 130, preparedMs: 400 }
+const INFO = { adapter: 'google / swiftshader', kind: 'software', features: [], offered: [], fine: true, startedMs: 100, adapterMs: 120, deviceMs: 130, preparedMs: 400 }
 const CORPUS = { entries: 218, modules: 275, pipelines: 211, ms: 7000, failures: [] }
 const q = (s = ''): URLSearchParams => new URLSearchParams(s)
 const buf = (x: string | Uint8Array): Buffer => (typeof x === 'string' ? Buffer.from(x) : Buffer.from(x.buffer, x.byteOffset, x.length))
@@ -386,6 +449,54 @@ test('a run where every scene matches (one deferred and passing) exits 0; a corp
     assert.equal(run.summary(null, null), failures.length === 0 ? 0 : 1)
     if (failures.length > 0) assert.ok(lines.includes('nightglass: corpus FAIL scene: quads: warning at line 3:1: unused "let x"'))
     assert.match(lines[lines.length - 1], failures.length === 0 ? /^nightglass: 2 scenes, 0 failed, 1 deferred, corpus ok, / : /^nightglass: 2 scenes, 0 failed, 1 deferred, corpus FAIL, /)
+  }
+})
+
+test('unopened: a picture a scene draws only with a feature is left out where the adapter does not offer it, and named; with the feature, with no info, or where the adapter offers it and the device lacks it, nothing is', async () => {
+  const depth = SCENES.find((s) => s.name === 'depth')
+  const quads = SCENES.find((s) => s.name === 'quads')
+  assert.ok(depth !== undefined && quads !== undefined)
+  const ref = await soft('depth')
+  const needed = Object.keys(depth.needs ?? {})
+  assert.deepEqual(needed, ['unclipped depth16', 'unclipped depth32f'])
+  const without = unopened(depth, ref, ['float32-filter'], ['float32-filter'])
+  assert.deepEqual(without.skipped, ['unclipped depth16 (needs depth-unclipped)', 'unclipped depth32f (needs depth-unclipped)'])
+  assert.deepEqual(without.unasked, [])
+  assert.deepEqual(without.ref.pictures.map((p) => p.name), ref.pictures.map((p) => p.name).filter((n) => !needed.includes(n)))
+  assert.equal(without.ref.words, ref.words)
+  for (const [features, offered] of [[['depth-unclipped'], ['depth-unclipped']], [null, null]] as const) {
+    const all = unopened(depth, ref, features, offered)
+    assert.equal(all.ref, ref)
+    assert.deepEqual(all.skipped, [])
+    assert.deepEqual(all.unasked, [])
+  }
+  // The adapter offers depth-unclipped and the page did not open the device with it: the pictures stay in, to fail.
+  const unasked = unopened(depth, ref, ['float32-filter'], ['float32-filter', 'depth-unclipped'])
+  assert.equal(unasked.ref, ref)
+  assert.deepEqual(unasked.skipped, [])
+  assert.deepEqual(unasked.unasked, ['depth-unclipped'])
+  const q = await soft('quads')
+  assert.equal(unopened(quads, q, [], []).ref, q, 'a scene that needs nothing')
+})
+
+test('a run of depth: on an adapter without depth-unclipped the pictures that need it are not compared and the line names them; with it, a run that lacks them fails, also when the page did not open the device with it', async () => {
+  const ref = await soft('depth')
+  const scenes = SCENES.filter((s) => s.name === 'depth')
+  const refs = new Map([['depth', { out: ref }]])
+  const part = { pictures: ref.pictures.filter((p) => !p.name.startsWith('unclipped ')), words: ref.words }
+  const cases: readonly (readonly [readonly string[], readonly string[], number, RegExp])[] = [
+    [[], [], 0, /^nightglass: depth ok \(4 pictures, max 0, 0 edge px of 16384, 0 outside; not drawn on this device: unclipped depth16 \(needs depth-unclipped\), unclipped depth32f \(needs depth-unclipped\); 30 ms\)$/],
+    [['depth-unclipped'], ['depth-unclipped'], 1, /^nightglass: depth FAIL \(unclipped depth16: the GPU run has no such picture; unclipped depth32f: the GPU run has no such picture; 30 ms; rules: /],
+    [[], ['depth-unclipped'], 1, /^nightglass: depth FAIL \(unclipped depth16: the GPU run has no such picture; unclipped depth32f: the GPU run has no such picture; the adapter offers depth-unclipped, and the page did not open the device with it; 30 ms; rules: /],
+  ]
+  for (const [features, offered, code, line] of cases) {
+    const lines: string[] = []
+    const run = new tool.Run({ mods: MODS, scenes, refs, out: null, print: (l) => lines.push(l), corpus: false })
+    const infoLine = await run.posted(CHECK_PATHS.info, q(), buf(JSON.stringify({ ...INFO, features, offered })))
+    assert.equal(infoLine.includes('(offered by the adapter and not opened: depth-unclipped)'), offered.length > features.length, infoLine)
+    assert.match(await run.posted(`${CHECK_PATHS.scene}depth`, q('ms=30'), buf(packOutput(part))), line)
+    run.settle()
+    assert.equal(run.summary(null, null), code, lines.join('\n'))
   }
 })
 

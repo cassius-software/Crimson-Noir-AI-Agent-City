@@ -581,13 +581,15 @@ export function homeRest(rec: ProgressRecord, bonus: number): number {
 export const UNLOCK_BITS = (RECORD_WORDS - AT.unlocks) * 32
 
 /**
- * The unlock bits, split by who sells into them: the wardrobe and the body art (the customizer), the properties, and
- * the furniture placed in them. An index is within its space (0 to size - 1); the rest of the bits are kept free.
+ * The unlock bits, split by who sells into them: the wardrobe and the body art (the customizer), the properties, the
+ * furniture placed in them, and the workshop's car parts (07_Execute_Actions/carShop.ts). An index is within its space
+ * (0 to size - 1); the four spaces fill the bits.
  */
 export const UNLOCK_SPACE = Object.freeze({
   look: Object.freeze({ from: 0, size: 1024 }),
   property: Object.freeze({ from: 1024, size: 64 }),
   furniture: Object.freeze({ from: 1088, size: 512 }),
+  car: Object.freeze({ from: 1600, size: 448 }),
 } as const)
 export type UnlockSpace = keyof typeof UNLOCK_SPACE
 

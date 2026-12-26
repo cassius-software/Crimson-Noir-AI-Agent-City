@@ -98,7 +98,10 @@ test('the router is the module that sizes by modelFit.ts: it imports it, and its
 test('the Windows app\'s GPU reading is asked once a router, judged by figureFromAdapters, and kept by the page\'s router alone', () => {
   assert.ok(specifiers(APP).includes('./07_Execute_Actions/desktopShell.ts'), 'App imports the shell view')
   assert.match(PAGE_MIND, /^import \{ figureFromAdapters \} from '\.\/modelFit\.ts'$/m)
-  assert.match(APP, /^import \{ shellGpuMemory, shellModel, shellModelFetch, shellRunner \} from '\.\/07_Execute_Actions\/desktopShell\.ts'$/m, 'the GPU reading, the app\'s model (siteModel.ts APP_MODEL) and the app\'s own runner')
+  assert.match(APP,
+    new RegExp('^import \\{\\n {2}shellGpuMemory, shellModel, shellModelFetch, shellRunner, shellSpeechFetch,\\n'
+      + "\\} from '\\./07_Execute_Actions/desktopShell\\.ts'$", 'm'),
+    'the GPU reading, the app\'s model (siteModel.ts APP_MODEL), the app\'s own runner, the speech pack in the app')
   // App hands the reading over and never asks it itself; the city and the console alone hand the same one.
   assert.equal(count(APP_CODE, /\bshellGpuMemory\(/g), 0, 'App never asks it')
   assert.equal(count(APP_CODE, /\bgpuMemory: shellGpuMemory,/g), 2, 'the city\'s and the console alone\'s calls')
