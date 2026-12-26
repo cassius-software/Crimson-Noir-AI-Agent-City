@@ -18,10 +18,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Euler, Vector3 } from 'three'
 import {
-  APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, TRAIN, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
+  APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CHIME_LADDER, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, TRAIN, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
   dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, listenerBasis, muffle, murmurLayout, murmurLevel,
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
-  volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
+  volumeToGain, cueLength, renderCue, chimeLength, chimeRate, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
   BEHIND, ECHO, behindCutoff, behindLevel, echoDelay, shadeOf,
   AIR, LEVEL, METER, airLength, airLevel, levelOf, renderAir,
   BAND_LOW, bandLevelOf,
@@ -1318,7 +1318,7 @@ test('check chime: a success arpeggio and a critical chord, silent at both ends,
   assert.ok(power(refused, SYNTH_RATE, lo, ...at(0.12, 0.23)) > 20 * power(refused, SYNTH_RATE, hi, ...at(0.12, 0.23)), 'the second on its own')
 })
 
-interface ChimeView { gain: FakeGain; success: FakeBuffer; critical: FakeBuffer; refused: FakeBuffer; playing: FakeBufferSource[] }
+interface ChimeView { gain: FakeGain; success: FakeBuffer; critical: FakeBuffer; refused: FakeBuffer; job: FakeBuffer; playing: FakeBufferSource[] }
 const chimeOf = (s: Soundscape) => (graphOf(s) as unknown as { chime: ChimeView }).chime
 
 test('check chime: head-locked into the master, one fresh source per play, only while the soundscape runs, stopped with everything else', withFakes((doc) => {
@@ -1330,7 +1330,7 @@ test('check chime: head-locked into the master, one fresh source per play, only 
   const ctx = ctxOf()
   const ch = chimeOf(s)
   // Every buffer is rendered with the graph at the synthesis rate; nothing plays until a check (or a refusal) does.
-  for (const kind of ['success', 'critical', 'refused'] as const) {
+  for (const kind of ['success', 'critical', 'refused', 'job'] as const) {
     const expected = new Float32Array(chimeLength(kind, SYNTH_RATE))
     renderChime(kind, SYNTH_RATE, expected)
     assert.equal(ch[kind].sampleRate, SYNTH_RATE)
@@ -2174,6 +2174,98 @@ test('the refusal chime plays its own buffer on the chime\'s gain, captioned as 
   assert.equal(src.buffer, ch.refused)
   assert.equal(src.outputs[0], ch.gain)
   assert.deepEqual(heard, [{ detail: 'refused', label: 'step out' }])
+}))
+
+test('the job-done chime: two short notes on the fifth and a held third on the key note, bounded under the critical success, heard, short', () => {
+  const at = (a: number, b: number) => [Math.round(a * SYNTH_RATE), Math.round(b * SYNTH_RATE)] as const
+  const cue = new Float32Array(cueLength(SYNTH_RATE))
+  renderCue(SYNTH_RATE, cue)
+  const heard = cue.reduce((m, v) => Math.max(m, Math.abs(v)), 0) * distanceGain(AUDIBLE_RADIUS, CUE.refDistance, CUE.rolloff) * Math.SQRT1_2
+  const n = chimeLength('job', SYNTH_RATE)
+  assert.ok(n > 0.4 * SYNTH_RATE && n < 0.7 * SYNTH_RATE, `${n} samples, under 0.7 s`)
+  const out = new Float32Array(n).fill(9)
+  renderChime('job', SYNTH_RATE, out)
+  assert.ok(Math.abs(out[0]) < 1e-3 && Math.abs(out[n - 1]) < 1e-3, 'no click at either end')
+  const peak = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+  assert.ok(peak <= 2 * CHIME.job.amplitude + 1e-6, 'two notes at a time')
+  assert.ok(peak <= 3 * CHIME.critical.amplitude + 1e-6, 'never over the critical success\'s bound')
+  assert.ok(peak * CHIME.level < heard && peak * CHIME.level > 0.04, `${peak * CHIME.level} at the ear: under the recruitment cue, and heard`)
+  const [g4, g5, , , c6, e6] = CHIME.job.notes.map((note) => note[2])
+  assert.deepEqual([g4, g5, c6, e6], [392, 783.99, 1046.5, 1318.51])
+  // The pick-up twice on G, then the third on C: each window holds its own notes and not the others'.
+  for (const w of [at(0.01, 0.06), at(0.1, 0.15)]) {
+    for (const f of [g4, g5]) assert.ok(power(out, SYNTH_RATE, f, ...w) > 20 * Math.max(power(out, SYNTH_RATE, c6, ...w), power(out, SYNTH_RATE, e6, ...w)), `${f} Hz in the pick-up`)
+  }
+  const held = at(0.2, 0.36)
+  for (const f of [c6, e6]) assert.ok(power(out, SYNTH_RATE, f, ...held) > 20 * power(out, SYNTH_RATE, g4, ...held), `${f} Hz held`)
+  const rms = (a: number, b: number) => Math.sqrt(out.slice(...at(a, b)).reduce((t, v) => t + v * v, 0) / ((b - a) * SYNTH_RATE))
+  assert.ok(rms(0.0715, 0.0885) < 1e-3 && rms(0.1615, 0.1785) < 1e-3, 'the notes are separate')
+  // It is its own sound: not the success's three notes in a row, not the critical success's one chord.
+  assert.ok(!CHIME.job.notes.every((note) => note[0] === 0))
+  assert.notDeepEqual(CHIME.job.notes.map((note) => note[2]), CHIME.success.notes.map((note) => note[2]))
+})
+
+test('the run\'s ladder: a major scale a step a check, to the octave and no higher, and nothing for what is no count', () => {
+  assert.deepEqual(CHIME_LADDER, [0, 2, 4, 5, 7, 9, 11, 12])
+  assert.equal(chimeRate(0), 1)
+  for (const bad of [-1, Number.NaN, -Infinity, undefined as unknown as number]) assert.equal(chimeRate(bad), 1)
+  near(chimeRate(1), 2 ** (2 / 12), 1e-12)
+  near(chimeRate(4), 1.4983070768766815, 1e-12, 'a fifth up at four')
+  assert.equal(chimeRate(7), 2)
+  for (const more of [8, 10, 1000, Infinity]) assert.equal(chimeRate(more), 2, 'the octave is the top')
+  near(chimeRate(2.9), chimeRate(2), 1e-12, 'whole checks only')
+  for (let run = 1; run <= 10; run++) assert.ok(chimeRate(run) >= chimeRate(run - 1), 'never down while the run grows')
+})
+
+test('a check on a run plays the same buffer faster, ends sooner by as much, and is never louder; a refusal and a job done are never raised', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const ch = chimeOf(s)
+  const level = ch.gain.gain.value
+  ctx.currentTime = 1
+  assert.ok(s.chime('success', 'Piloting'))
+  const plain = ctx.of(FakeBufferSource).at(-1)!
+  assert.equal(plain.playbackRate.value, 1)
+  assert.ok(s.chime('success', 'Piloting on a run of 4', 4))
+  const raised = ctx.of(FakeBufferSource).at(-1)!
+  assert.equal(raised.buffer, ch.success, 'the one buffer')
+  near(raised.playbackRate.value, chimeRate(4), 1e-12)
+  assert.ok(s.chime('critical', undefined, 20))
+  const top = ctx.of(FakeBufferSource).at(-1)!
+  assert.equal(top.buffer, ch.critical)
+  assert.equal(top.playbackRate.value, 2)
+  assert.equal(ch.gain.gain.value, level, 'the level is the chime\'s own, whatever the run')
+  assert.ok(s.chime('refused', 'step out', 9))
+  assert.equal(ctx.of(FakeBufferSource).at(-1)!.playbackRate.value, 1)
+  // A job done waits for the chimes still sounding: the check that finished it is heard first. The plain success
+  // lasts the longest of the three above, so the job's figure starts as it ends.
+  for (const src of [...ch.playing]) src.onended?.()
+  ctx.currentTime = 5
+  assert.ok(s.chime('success', 'Piloting', 7))
+  assert.ok(s.chime('job', 'Job done: Drive 1,000 m', 7))
+  const [check, job] = ctx.of(FakeBufferSource).slice(-2)
+  assert.equal(job.buffer, ch.job)
+  assert.equal(job.playbackRate.value, 1)
+  near(check.started, 5.01, 1e-9)
+  near(job.started, 5.01 + chimeLength('success', SYNTH_RATE) / SYNTH_RATE / 2, 1e-9, 'after the raised chime, which is half as long at the octave')
+  // With no chime sounding it starts 10 ms ahead like any other.
+  for (const src of [...ch.playing]) src.onended?.()
+  ctx.currentTime = 9
+  assert.ok(s.chime('job'))
+  near(ctx.of(FakeBufferSource).at(-1)!.started, 9.01, 1e-9)
+}))
+
+test('the job-done chime is captioned by its label alone', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const heard: { detail?: string; label?: string }[] = []
+  s.onSound = (e) => { if (e.kind === 'chime' && e.phase === 'start') heard.push({ detail: e.detail, label: e.label }) }
+  ctx.currentTime = 1
+  assert.ok(s.chime('job', 'Job done: Walk 300 m'))
+  assert.ok(s.chime('job'))
+  assert.deepEqual(heard, [{ detail: 'job', label: 'Job done: Walk 300 m' }, { detail: 'job', label: undefined }])
 }))
 
 // ---------------------------------------------------------------------------- each vehicle's own powertrain

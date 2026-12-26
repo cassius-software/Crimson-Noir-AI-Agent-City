@@ -434,7 +434,8 @@ export type CarChange =
 /**
  * The operator's progression as the console reads it (07_Execute_Actions/progress.ts over
  * 02_Define_The_Rules/progression.ts): level, XP, credits, skills, the table a check pays by, and the two things the
- * operator spends by hand (a skill increase, a hero point). `command` is asked after every console command that ran
+ * operator spends by hand (a skill increase, a hero point), and the work that repeats (the jobs, the run, the marks).
+ * `command` is asked after every console command that ran
  * without an error; it alone decides whether that command earns a check (and in which skill), and returns the lines
  * the check printed, or none. A method may throw with the reason; the terminal prints it.
  */
@@ -449,6 +450,10 @@ export interface ProgressBridge {
   reroll(): string[]
   /** `progress reset --yes`: a new operator. */
   reset(): string
+  /** `progress jobs`: the job board, the run and the marks. Absent on a host from before there were jobs. */
+  jobs?(): string[]
+  /** `progress swap <n>`: job `which` (1 to 3, as typed) swapped for another kind; the line saying which came. */
+  swap?(which: string): string
   /** After a command ran without an error: its check's lines when it earned one, else none. */
   command(name: string, args: readonly string[]): string[]
 }

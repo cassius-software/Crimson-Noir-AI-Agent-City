@@ -8,7 +8,9 @@
  * commands earn a check (doing something does, reading does not) and that a command with an error earns nothing; the
  * round clock run without a check; what the recruiter's events earn (an arrival, an understood spoken request); the
  * HUD chip's finished strings; the `progress` command's every form; a rest at home through the keeper (saved, told,
- * kept across a reload, said on every check, in `progress` and on the chip) and the home card's words for it; and the
+ * kept across a reload, said on every check, in `progress` and on the chip) and the home card's words for it; the
+ * progress card's every line (cardOf: the standing, the skills and their rests, the Train and Reroll buttons' words and
+ * when there are none, the last check, the surprises, what pays); and the
  * text's rules (no upstream names, no scrubbed words, nothing about conditioning, no slash in the HUD's words, no
  * urgency in a rest's).
  * What breaks if it is removed? Reading `help` could earn credits, a failed command could pay, one recruit could pay
@@ -20,13 +22,17 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { CRIT_SUCCESS, FAILURE, SUCCESS } from '../02_Define_The_Rules/degrees.ts'
 import {
-  AT, HERO_MAX, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, REST_CHECKS, ROUND_MS, SKILL_REST_MS, STARTING_CREDITS, attempt, newRecord, reroll, seal,
+  AT, BONUS, BONUS_SURE_AFTER, HERO_MAX, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, REST_CHECKS, ROUND_MS, SKILL_REST_MS, STARTING_CREDITS, TASK_PAYOUT,
+  attempt, newRecord, reroll, seal, type Check, type FindLine,
 } from '../02_Define_The_Rules/progression.ts'
+import { DEED } from '../02_Define_The_Rules/cityDeeds.ts'
+import { JOB, JOB_SLOTS, RUN_MAX, boardOf, settleBoard, type GrindNews, type Job } from '../02_Define_The_Rules/grind.ts'
 import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  HUD_CUE_MS, checkLines, commandSkill, createProgress, cueOf, earnFromRecruiter, grouped, hudProgress, pips, progressBridge, restOffer, restTake,
-  statusLines, tableLines, worthCue, type Progress, type ProgressCue,
+  CREDITS_TERMS, HUD_CUE_MS, RECORD_TERMS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
+  jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines,
+  workBrief, workCueOf, workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
 } from './progress.ts'
 import { run, type CommandResult } from './terminal/commands.ts'
 import { offlineBridge, type TerminalBridge } from './terminal/bridge.ts'
@@ -182,11 +188,13 @@ test('the round clock runs without a check: round() refills after ROUND_MS, says
   assert.match(statusLines(p)[0], /actions ◆◆◇ ↺$/)
   t.now += ROUND_MS
   assert.match(statusLines(p)[0], /actions ◆◆◆ ↺$/)
-  // Its summary of what earns says what the city really pays: the boarding alone, and a request understood.
+  // Its summary of what earns says what the city really pays: the boarding and the drive, a request understood and a
+  // word with someone near, the look, a purchase and a walk.
   const lines = statusLines(p)
-  assert.ok(lines.some((l) => /^ {2}piloting .*boarding a parked car with the door key(?: \(rests \d+ s\))?$/.test(l)), 'Piloting: the door key\'s boarding')
-  assert.ok(lines.some((l) => /^ {2}voice .*a spoken request understood(?: \(rests \d+ s\))?$/.test(l)), 'voice: a spoken request understood')
-  assert.ok(lines.every((l) => !/\bdriving\b|\blistening\b/.test(l)), 'driving and opening the microphone earn nothing')
+  assert.ok(lines.some((l) => /^ {2}piloting .*boarding a parked car with the door key, and driving it(?: \(rests \d+ s\))?$/.test(l)), 'Piloting: the door key\'s boarding, and the drive')
+  assert.ok(lines.some((l) => /^ {2}voice .*a spoken request understood, a word with someone near(?: \(rests \d+ s\))?$/.test(l)), 'voice: a spoken request understood, a conversation opened')
+  assert.ok(lines.some((l) => /^ {2}commerce .*your look, what you buy, and the city walked(?: \(rests \d+ s\))?$/.test(l)), 'commerce: the look, a purchase, a walk')
+  assert.ok(lines.every((l) => !/\blistening\b/.test(l)), 'opening the microphone earns nothing')
 })
 
 test('the recruiter: an arrival earns Swarm command from the reaction, an understood request Acoustics and voice; once each, nothing while resting, nothing once unsubscribed', () => {
@@ -242,6 +250,9 @@ test('the HUD chip: the standing as finished strings and in full words; the same
   assert.equal(h.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◆ ↺')
   assert.equal(h.label, 'Level 3, 420 of 1,000 experience points, 1,250 credits, 2 hero points, 3 of 3 actions left this round, reaction ready')
   assert.equal(h.pips, '◆◆◆ ↺')
+  // A phone's header has room for the level and the credits; the XP is its bar's share.
+  assert.equal(h.brief, 'Level 3 · 1,250 credits')
+  assert.equal(h.xp, 0.42)
   assert.deepEqual([h.cue, h.cueText, h.delta, h.cueAt, h.cueAge], [null, '', '', -1, Infinity])
   assert.ok(Object.isFrozen(h))
   assert.equal(hudProgress(p, null, 100), h, 'nothing new: the same object, no strings built')
@@ -260,12 +271,14 @@ test('the HUD chip: the standing as finished strings and in full words; the same
   seal(p.record)
   const top = hudProgress(p, null, 400)
   assert.equal(top.text, `Level ${MAX_LEVEL} · top level · 1 credit · hero 1 · ◆◆◆ ↺`)
+  assert.equal(top.brief, `Level ${MAX_LEVEL} · 1 credit`)
+  assert.equal(top.xp, 1, 'the top level\'s bar is full')
   assert.equal(top.label, `Level ${MAX_LEVEL}, the top level, 1 credit, 1 hero point, 3 of 3 actions left this round, reaction ready`)
 })
 
 test('the HUD chip: a fresh success and a fresh critical success say which and what they paid; a stale cue or a failure shows none', () => {
   const { p } = standing()
-  const ok: ProgressCue = { degree: SUCCESS, skill: 1, xp: 40, credits: 150, hero: 0, at: 1000 }
+  const ok: ProgressCue = { degree: SUCCESS, skill: 1, xp: 40, credits: 150, hero: 0, bonus: 0, found: '', run: 0, extra: 0, at: 1000 }
   const s = hudProgress(p, ok, 1250)
   assert.deepEqual([s.cue, s.cueText, s.delta, s.cueAt, s.cueAge], ['success', 'Success in Piloting', '+40 XP, +150 credits', 1000, 250])
   assert.equal(s.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◆ ↺', 'the standing is unchanged by the cue')
@@ -277,7 +290,7 @@ test('the HUD chip: a fresh success and a fresh critical success say which and w
   const stale = hudProgress(p, ok, 1000 + HUD_CUE_MS)
   assert.deepEqual([stale.cue, stale.cueText, stale.delta, stale.cueAt, stale.cueAge], [null, '', '', -1, Infinity], 'no longer fresh')
   assert.equal(stale.label, hudProgress(p, null, 0).label)
-  const crit: ProgressCue = { degree: CRIT_SUCCESS, skill: 6, xp: 60, credits: 1500, hero: 1, at: 2000 }
+  const crit: ProgressCue = { degree: CRIT_SUCCESS, skill: 6, xp: 60, credits: 1500, hero: 1, bonus: 0, found: '', run: 0, extra: 0, at: 2000 }
   const c = hudProgress(p, crit, 2000)
   assert.deepEqual([c.cue, c.cueText, c.delta, c.cueAt, c.cueAge], ['critical', 'Critical success in Optics and cinema', '+60 XP, +1,500 credits, +1 hero point', 2000, 0])
   assert.match(c.label, /\. Critical success in Optics and cinema: 60 experience points, 1,500 credits, 1 hero point$/)
@@ -285,7 +298,7 @@ test('the HUD chip: a fresh success and a fresh critical success say which and w
   // The cue the host keeps comes straight from the check.
   const check = p.earn('optics')!
   const kept = cueOf(check, 5)
-  assert.deepEqual(kept, { degree: check.degree, skill: 6, xp: check.xp, credits: check.credits, hero: check.hero, at: 5 })
+  assert.deepEqual(kept, { degree: check.degree, skill: 6, xp: check.xp, credits: check.credits, hero: check.hero, bonus: check.credits > 0 ? check.bonus : 0, found: '', run: 0, extra: 0, at: 5 })
   assert.ok(Object.isFrozen(kept))
   assert.equal(hudProgress(p, kept, 5).cue, check.degree === CRIT_SUCCESS ? 'critical' : check.degree === SUCCESS ? 'success' : null)
 })
@@ -355,7 +368,7 @@ test('the console: `progress` and its forms', () => {
   for (const name of OPERATOR_SKILLS) assert.ok(status.some((l) => l.trimStart().startsWith(name)), name)
   assert.ok(status.some((l) => /next check DC 13 \(easy\)/.test(l)))
   const table = texts(run('progress table', b, []))
-  assert.equal(table.length, 1 + 20 + 5)
+  assert.equal(table.length, 1 + 20 + 11, 'the heading, the levels, and a line each for the check, the degrees, the breadth, the pace, the surprises, a rest, the jobs, the run, the marks, what credits are and where the record is kept')
   assert.match(table[1], /^\s+1\s+13\s+150\s+1,750$/)
   assert.match(table[20], /^\s+20\s+38\s+400,000\s+4,900,000$/)
   assert.deepEqual(texts(run('progress train computers', b, [])), ['progress: no skill increase to spend: one comes with every level from 2'])
@@ -386,11 +399,17 @@ test('the text: pips, grouping, every check line, the table; no upstream names, 
   const hud: string[] = []
   for (let s = 0; s < 8; s++) {
     for (const degree of [SUCCESS, CRIT_SUCCESS]) {
-      const h = hudProgress(p, { degree, skill: s, xp: 40, credits: 1500, hero: degree === CRIT_SUCCESS ? 1 : 0, at: 0 }, 0)
-      hud.push(h.text, h.label, h.pips, h.cueText, h.delta)
+      const h = hudProgress(p, { degree, skill: s, xp: 40, credits: 1500, hero: degree === CRIT_SUCCESS ? 1 : 0, bonus: s % 3, found: s % 2 ? 'Burgundy scarf' : '', run: 0, extra: 0, at: 0 }, 0)
+      hud.push(h.text, h.label, h.pips, h.cueText, h.delta, h.bonus, h.found)
     }
   }
   hud.push(...Object.values(hudProgress(p, null, 0)).filter((v): v is string => typeof v === 'string'))
+  // The surprises: every line a check can add for one, and every toast.
+  for (const c of surprising(p.last()!)) {
+    lines.push(...checkLines(c, 1))
+    const toast = surpriseToast(c)
+    if (toast) hud.push(toast.title, toast.body)
+  }
   // Prepared: the chip's words, a check's line and `progress`'s; and every sentence the home card's Rest tab can say.
   const { p: q, t } = standing()
   q.restAtHome(2)
@@ -412,6 +431,116 @@ test('the text: pips, grouping, every check line, the table; no upstream names, 
     const src = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /\b(matrix|pathfinder|pf2e|paizo|pavlov\w*|dopamine|addict\w*)\b/i, file)
   }
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Surprises: the bonus, the windfall and the find
+
+const SCARF: FindLine = { space: 'look', index: 530, level: 2, worth: 240, name: 'Burgundy scarf', from: 'Verrin & Vale Tailors' }
+
+/** `c` as a paying check with each surprise in turn: none, a bonus, the sure bonus, a windfall, a find, a purse, a windfall with a find. */
+function surprising(c: Check): Check[] {
+  const paid = { ...c, degree: SUCCESS, xp: 40, credits: 150, reroll: false, guarded: false, overdrive: false, levels: [] } satisfies Check
+  return [
+    { ...paid, bonus: BONUS.none, sure: false, found: null },
+    { ...paid, credits: 300, bonus: BONUS.bonus, sure: false, found: null },
+    { ...paid, credits: 300, bonus: BONUS.bonus, sure: true, found: null },
+    { ...paid, credits: 750, bonus: BONUS.windfall, sure: false, found: null },
+    { ...paid, bonus: BONUS.none, sure: false, found: { line: SCARF, credits: 0 } },
+    { ...paid, bonus: BONUS.none, sure: false, found: { line: null, credits: 150 } },
+    { ...paid, credits: 750, bonus: BONUS.windfall, sure: false, found: { line: SCARF, credits: 0 } },
+  ]
+}
+
+test('a surprise at the console: the check\'s own line says the bonus and its odds, the sure bonus and why, the find and that it is owned', () => {
+  const { p } = keeper()
+  p.earn(0)
+  const [plain, bonus, sure, windfall, find, purse, both] = surprising(p.last()!).map((c) => checkLines(c, 1))
+  assert.equal(plain.length, 1, 'a plain check adds no line')
+  assert.match(plain[0], / · \+40 XP, \+150 credits$/)
+  assert.deepEqual(bonus.slice(1), ['  Bonus x2 on the payout (1 in 8 for a paying check)'])
+  assert.match(bonus[0], / · \+40 XP, \+300 credits$/, 'the credits shown are what was paid; the XP is not multiplied')
+  assert.deepEqual(sure.slice(1), [`  Bonus x2 on the payout: ${BONUS_SURE_AFTER} paying checks went without one, so this one was certain`])
+  assert.deepEqual(windfall.slice(1), ['  Windfall x5 on the payout (1 in 64 for a paying check)'])
+  assert.deepEqual(find.slice(1), ['  found: Burgundy scarf (Verrin & Vale Tailors, 240 credits there). It is yours, with nothing to pay (1 in 16 for a paying check)'])
+  assert.deepEqual(purse.slice(1), ['  found: a purse of 150 credits (1 in 16 for a paying check)'])
+  assert.equal(both.length, 3)
+  assert.equal(foundWords({ line: SCARF, credits: 0 }), 'Burgundy scarf (Verrin & Vale Tailors, 240 credits there)')
+  assert.equal(foundWords({ line: null, credits: 4200 }), 'a purse of 4,200 credits')
+})
+
+test('`progress` counts down to the sure bonus and counts the surprises so far; `progress table` prints every odd', () => {
+  const { p } = keeper()
+  const line = (): string => statusLines(p).find((l) => l.startsWith('  surprises: '))!
+  assert.equal(line(), '  surprises: a bonus is certain within 12 paying checks · 0 bonuses and 0 finds so far')
+  p.record[AT.dry] = 10
+  p.record[AT.bonuses] = 1
+  p.record[AT.finds] = 1
+  seal(p.record)
+  assert.equal(line(), '  surprises: a bonus is certain within 2 paying checks · 1 bonus and 1 find so far')
+  p.record[AT.dry] = BONUS_SURE_AFTER
+  p.record[AT.bonuses] = 14
+  p.record[AT.finds] = 3
+  seal(p.record)
+  assert.equal(line(), '  surprises: a bonus is certain on the next paying check · 14 bonuses and 3 finds so far')
+  const odds = tableLines().find((l) => l.startsWith('  surprises, '))!
+  assert.equal(odds, '  surprises, on a check that pays: Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 paying checks without one' +
+    ' (credits only: the XP is never multiplied); a find 1 in 16: a line the shops sell, up to 2 levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left')
+})
+
+test('a surprise on the HUD: the chip names the bonus and its multiple, the phone\'s line gets the multiple, a screen reader the whole of it; a find is named', () => {
+  const { p } = standing()
+  const [plain, bonus, , windfall, find, purse, both] = surprising(attempt(newRecord(3), 1)).map((c) => cueOf(c, 100))
+  assert.deepEqual([plain.bonus, plain.found], [0, ''])
+  assert.deepEqual([bonus.bonus, windfall.bonus, find.found, purse.found, both.bonus, both.found], [1, 2, 'Burgundy scarf', 'a purse of 150 credits', 2, 'Burgundy scarf'])
+  const b = hudProgress(p, bonus, 100)
+  assert.deepEqual([b.cueText, b.delta, b.bonus, b.found], ['Success in Piloting · Bonus ×2', '+40 XP, +300 credits', '×2', ''])
+  assert.match(b.label, /\. Success in Piloting, bonus, 2 times the payout: 40 experience points, 300 credits$/)
+  const w = hudProgress(p, both, 100)
+  assert.deepEqual([w.cueText, w.delta, w.bonus, w.found], ['Success in Piloting · Windfall ×5', '+40 XP, +750 credits', '×5', 'Burgundy scarf'])
+  assert.match(w.label, /\. Success in Piloting, windfall, 5 times the payout: 40 experience points, 750 credits\. Found: Burgundy scarf$/)
+  const f = hudProgress(p, find, 100)
+  assert.deepEqual([f.cueText, f.bonus, f.found], ['Success in Piloting', '', 'Burgundy scarf'])
+  const none = hudProgress(p, plain, 100)
+  assert.deepEqual([none.bonus, none.found], ['', ''])
+  assert.notEqual(hudProgress(p, bonus, 100), hudProgress(p, { ...bonus, bonus: 2 }, 100), 'a different surprise is a different chip')
+  const stale = hudProgress(p, both, 100 + HUD_CUE_MS)
+  assert.deepEqual([stale.bonus, stale.found], ['', ''], 'gone with the cue')
+  // A bonus on a check that paid no credits (a hero point's reroll that added only XP) is not shown as one.
+  assert.equal(cueOf({ ...surprising(attempt(newRecord(3), 1))[1], credits: 0 }, 0).bonus, 0)
+})
+
+test('the toast: a find and a windfall each make one, saying what, from whom and that nothing was paid; a bonus and a plain check make none', () => {
+  const [plain, bonus, sure, windfall, find, purse, both] = surprising(attempt(newRecord(3), 1)).map(surpriseToast)
+  assert.equal(plain, null)
+  assert.equal(bonus, null, 'one paying check in eight has a bonus: the chip says it')
+  assert.equal(sure, null)
+  assert.deepEqual(windfall, { title: 'Windfall ×5', body: 'Windfall ×5: this check paid 750 credits, five times its payout.' })
+  assert.deepEqual(find, { title: 'Found: Burgundy scarf', body: 'Verrin & Vale Tailors asks 240 credits for it. It is yours, with nothing to pay.' })
+  assert.deepEqual(purse, { title: 'Found: a purse of 150 credits', body: 'Nothing was left to find at your level, so the find is credits.' })
+  assert.deepEqual(both, { title: 'Found: Burgundy scarf', body: 'Verrin & Vale Tailors asks 240 credits for it. It is yours, with nothing to pay. Windfall ×5: this check paid 750 credits.' })
+})
+
+test('the keeper hands its lines to every check: a find is owned, saved and told in the same change; a keeper with no lines finds purses', () => {
+  const lines: readonly FindLine[] = [SCARF]
+  let seed = 0
+  while (attempt(newRecord(seed), 0, lines).found === null) seed++
+  const store = memory()
+  const p = createProgress({ store, seed: () => seed, now: () => 0, finds: lines })
+  const told: (Check | null)[] = []
+  p.subscribe((c) => told.push(c))
+  const c = p.earn('computers')!
+  assert.equal(c.found!.line, SCARF)
+  assert.ok(p.owns('look', 530))
+  assert.equal(p.canBuy('look', 530, 2, 240), PURCHASE.owned)
+  assert.deepEqual(told, [c], 'one change, with the check')
+  const again = createProgress({ store, now: () => 0, finds: lines })
+  assert.ok(again.owns('look', 530), 'the find was saved with the check')
+  assert.equal(again.record[AT.finds], 1)
+  const bare = createProgress({ store: null, seed: () => seed, now: () => 0 })
+  const purse = bare.earn('computers')!
+  assert.deepEqual(purse.found, { line: null, credits: TASK_PAYOUT[1] })
+  assert.equal(bare.record[AT.credits], STARTING_CREDITS + purse.credits + TASK_PAYOUT[1])
 })
 
 // ---------------------------------------------------------------------------------------------------
@@ -477,6 +606,7 @@ test('while prepared every check says so, progress says how much and for how man
   const chip = hudProgress(p, null, 0)
   assert.notEqual(chip, before, 'rebuilt when the rest starts')
   assert.equal(chip.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 3 · ◆◆◆ ↺ · prepared +2')
+  assert.equal(chip.brief, 'Level 3 · 1,250 credits · prepared +2')
   assert.equal(chip.label, 'Level 3, 420 of 1,000 experience points, 1,250 credits, 3 hero points, 3 of 3 actions left this round, reaction ready, prepared: 2 added to every check')
   assert.equal(hudProgress(p, null, 50), chip, 'the same object while nothing changed')
   assert.ok(statusLines(p).includes('  prepared: +2 to every check for 30 more checks (a rest at home)'))
@@ -597,4 +727,552 @@ test('MANUAL says what the Rest tab shows and what a rest gives, the Micro-Loft 
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(manual, /or why not now, and, in a home whose deed can add to checks, how many kinds of furniture stand there\./)
   assert.match(manual, /an item bonus of up to \+3 on every check \(none from the Micro-Loft or a home with no furniture standing\)/)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The progress card's words (cardOf): ProgressCard.tsx is a view of these
+
+test('the card for a new operator: the standing, eight skills ready, no check yet, every odd, and what pays', () => {
+  const { p } = standing()
+  const v = cardOf(p)
+  assert.deepEqual([v.level, v.toNext, v.xp, v.credits], ['Level 3', '420 of 1,000 XP to level 4', 0.42, '1,250 credits'])
+  assert.equal(v.round, `Hero points 2 of ${HERO_MAX} · resolve ${p.record[AT.resolve]} of ${p.record[AT.resolve]} · actions ◆◆◆ ↺`)
+  assert.equal(v.roundSaid, `Hero points 2 of ${HERO_MAX}, resolve ${p.record[AT.resolve]} of ${p.record[AT.resolve]}, 3 of 3 actions left this round, reaction ready`)
+  assert.deepEqual([v.prepared, v.increases], ['', ''])
+  assert.deepEqual(v.skills.map((k) => k.name), [...OPERATOR_SKILLS])
+  assert.deepEqual(v.skills.map((k) => k.title), ['Computers', 'Piloting', 'Robotics', 'Cyber security', 'Swarm command', 'Acoustics and voice', 'Optics and cinema', 'Architecture and commerce'])
+  for (const k of v.skills) {
+    assert.match(k.rank, /^trained · \+\d+ · (INT|DEX|STR|WIS|CHA)$/, k.name)
+    assert.ok(k.does.length > 10, k.name)
+    assert.equal(k.state, 'Ready', k.name)
+    assert.equal(k.train, null, `${k.name}: no increase to spend, so no button`)
+  }
+  assert.deepEqual(v.last, ['No check yet this visit. Do something in the city and it shows here.'])
+  assert.deepEqual([v.reroll, v.rerollWhy], [null, ''], 'nothing to reroll, and no reason given for a check that is not there')
+  assert.deepEqual(v.surprises, [
+    'On a check that pays: a bonus (×2 credits) 1 in 8, a windfall (×5) 1 in 64, a find from the shops 1 in 16.',
+    `A bonus is certain within ${BONUS_SURE_AFTER + 1} paying checks.`,
+    '0 bonuses and 0 finds so far.',
+  ])
+  assert.equal(v.ways.length, 7)
+  assert.equal(v.ways[6], 'On top of all of these: a job done, the run, and a skill\'s marks')
+  // The card closes on what credits are and where the record is kept, word for word.
+  assert.deepEqual(v.terms, [
+    'Credits are points in this simulation. They have no cash value and cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it.',
+    'Your record is kept on this device and is sent nowhere. A reset at the console erases it for good.',
+  ])
+  assert.deepEqual(v.terms, [CREDITS_TERMS, RECORD_TERMS])
+  assert.ok(Object.isFrozen(v.terms))
+  assert.match(v.ways[0], /^Every 250 m you drive, and boarding a parked car \(Piloting\)$/)
+  assert.match(v.ways[1], /^Every 120 m you walk or run, /)
+  // Each skill the city pays in without the console is named among the ways, and the console's three in its line.
+  for (const title of ['Piloting', 'Architecture and commerce', 'Acoustics and voice', 'Optics and cinema', 'Swarm command', 'Computers', 'Robotics', 'Cyber security']) assert.ok(v.ways.some((w) => w.includes(title)), title)
+  assert.ok(Object.isFrozen(v) && Object.isFrozen(v.skills) && Object.isFrozen(v.skills[0]) && Object.isFrozen(v.last) && Object.isFrozen(v.surprises) && Object.isFrozen(v.ways))
+  // The top level has no XP to go, and its bar is full; one of each reads in the singular.
+  p.record[AT.level] = MAX_LEVEL
+  p.record[AT.credits] = 1
+  p.record[AT.bonuses] = 1
+  p.record[AT.finds] = 1
+  p.record[AT.dry] = BONUS_SURE_AFTER
+  seal(p.record)
+  const top = cardOf(p)
+  assert.deepEqual([top.level, top.toNext, top.xp, top.credits], [`Level ${MAX_LEVEL}`, 'The top level', 1, '1 credit'])
+  assert.equal(top.surprises[1], 'A bonus is certain on the next paying check.')
+  assert.equal(top.surprises[2], '1 bonus and 1 find so far.')
+})
+
+test('the card after a check: the check as the console printed it without the console\'s hints, the skill\'s rest counting down, the round\'s pips, and the reroll\'s words or why not', () => {
+  const { p, t } = keeper()
+  const c = p.earn('optics')!
+  const v = cardOf(p)
+  assert.deepEqual(v.last, checkLines(c, 0).map((l) => l.trim().replace(/\bx(?=\d)/g, '×')))
+  assert.doesNotMatch(v.last.join('\n'), /progress (reroll|train)/, 'the card has buttons for those: no console word on it')
+  assert.equal(v.skills[6].state, `Rests ${SKILL_REST_MS / 1000} s`)
+  assert.ok(v.skills.every((k, s) => s === 6 || k.state === 'Ready'))
+  assert.match(v.round, / · actions ◆◆◇ ↺$/)
+  t.now += SKILL_REST_MS - 17_500
+  assert.equal(cardOf(p).skills[6].state, 'Rests 18 s', 'a part of a second reads as the whole one still to wait')
+  t.now += 17_500
+  assert.equal(cardOf(p).skills[6].state, 'Ready')
+  assert.match(cardOf(p).round, / · actions ◆◆◆ ↺$/, 'the round refilled by the clock alone, as on the chip')
+  // The reroll: offered for a check below a critical success while a hero point is left, in the button's own words.
+  if (c.degree < CRIT_SUCCESS) {
+    assert.deepEqual([v.reroll, v.rerollWhy], ['Reroll it · 1 hero point', ''])
+    const lines = progressBridge(p).reroll()
+    const after = cardOf(p)
+    assert.equal(after.last[0], lines[0].trim().replace(/\bx(?=\d)/g, '×'), 'the reroll is the last check now')
+    assert.match(after.last[0], /\(hero point reroll\)/)
+    assert.deepEqual([after.reroll, after.rerollWhy], [null, 'No reroll: that check was already rerolled'])
+  } else assert.deepEqual([v.reroll, v.rerollWhy], [null, 'No reroll: that check was a critical success already'])
+  // With no hero point the button is gone and the card says why.
+  const q = keeper().p
+  q.record[AT.hero] = 0
+  seal(q.record)
+  const d = q.earn('piloting')!
+  if (d.degree < CRIT_SUCCESS && d.hero === 0) assert.deepEqual([cardOf(q).reroll, cardOf(q).rerollWhy], [null, 'No reroll: no hero point left'])
+})
+
+test('the card with a skill increase: it says how many, each skill that can rise has its Train button, and training through the bridge takes them away', () => {
+  const { p } = keeper()
+  p.record[AT.level] = 2
+  p.record[AT.increases] = 2
+  seal(p.record)
+  let v = cardOf(p)
+  assert.equal(v.increases, '2 skill increases to spend')
+  assert.deepEqual(v.skills.map((k) => k.train), OPERATOR_SKILLS.map(() => 'Train to expert'))
+  assert.equal(progressBridge(p).train(v.skills[1].name), 'Piloting is expert now (+7)', 'the button\'s press: the console\'s own word, said on the card')
+  v = cardOf(p)
+  assert.equal(v.increases, '1 skill increase to spend')
+  assert.equal(v.skills[1].rank, 'expert · +7 · DEX')
+  assert.equal(v.skills[1].train, null, 'master needs a higher level: no button on a skill that cannot rise')
+  assert.equal(v.skills[0].train, 'Train to expert')
+  for (const k of v.skills) {
+    if (!k.train) continue
+    progressBridge(p).train(k.name)
+    p.record[AT.increases] = 1
+    seal(p.record)
+  }
+  v = cardOf(p)
+  assert.ok(v.skills.every((k) => k.train === null))
+  assert.equal(v.increases, '1 skill increase to spend: none can rise until a higher level', 'an increase held with nowhere to spend it says so')
+  p.record[AT.increases] = 0
+  seal(p.record)
+  assert.equal(cardOf(p).increases, '')
+})
+
+test('the card while prepared, with a surprise on the last check, and its text\'s rules', () => {
+  const { p } = keeper()
+  assert.equal(cardOf(p).prepared, '')
+  p.restAtHome(2)
+  assert.equal(cardOf(p).prepared, `+2 to every check for ${REST_CHECKS} more checks (a rest at home)`)
+  p.earn('computers')
+  assert.equal(cardOf(p).prepared, `+2 to every check for ${REST_CHECKS - 1} more checks (a rest at home)`)
+  assert.match(cardOf(p).last[0], / \+2 prepared = /, 'and the last check shows it was added')
+  // Every line the card can show, a surprise's among them, by the product's own rules for this text.
+  const lines: string[] = []
+  const take = (v: ReturnType<typeof cardOf>) => lines.push(v.level, v.toNext, v.credits, v.round, v.roundSaid, v.prepared, v.increases, ...v.last, v.reroll ?? '', v.rerollWhy, ...v.surprises, ...v.ways, ...v.terms, v.run, v.jobsNote, ...v.skills.flatMap((k) => [k.title, k.rank, k.does, k.state, k.train ?? '']))
+  take(cardOf(p))
+  const k = createProgress({ store: null, seed: () => 6448, now: () => 0, finds: [SCARF] })
+  for (const skill of ['optics', 'piloting', 'swarm'] as const) { k.earn(skill); take(cardOf(k)) }
+  k.record[AT.increases] = 1
+  seal(k.record)
+  take(cardOf(k))
+  const text = lines.join('\n')
+  assert.match(text, /Bonus ×2 on the payout \(1 in 8 for a paying check\)/, 'a bonus on the last check is on the card, with its odds')
+  assert.match(text, /found: Burgundy scarf \(Verrin & Vale Tailors, 240 credits there\)\. It is yours, with nothing to pay \(1 in 16 for a paying check\)/, 'and a find')
+  assert.match(text, /\(3 skills this cycle, ×1\.5\)/, 'a multiple is written as the HUD writes it')
+  assert.doesNotMatch(text, /\bx\d/, 'never the console\'s x')
+  assert.doesNotMatch(text, /matrix|pathfinder|pf2e|paizo|golarion|pavlov|dopamine|addict|condition|jackpot|loot|gacha|slot machine|drop token/i)
+  assert.doesNotMatch(text, /!/, 'nothing exclaimed')
+  assert.doesNotMatch(text, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss)\b/i, 'no urgency, nothing to come back for')
+  assert.doesNotMatch(text, /\bprogress (train|reroll|table|reset)\b|<skill>/, 'no console word: the card needs no console')
+  assert.doesNotMatch(text, /undefined|NaN|\[object/)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The work that repeats, through the keeper: the jobs, the run and the marks
+
+/** Puts a job into `slot` of the keeper's record, at `at`. */
+function setJob(p: Progress, slot: number, kind: number, size: number, skill = 0, at = 0, mask = 0): void {
+  p.record[AT.jobs + slot] = (kind + 1) | (size << 4) | (skill << 6) | (mask << 9)
+  p.record[AT.jobAt + slot] = at
+  seal(p.record)
+}
+const jobs = (p: Progress): Job[] => boardOf(p.record).filter((j): j is Job => j !== null)
+const PILOTING = OPERATOR_SKILLS.indexOf('piloting'), OPTICS = OPERATOR_SKILLS.indexOf('optics')
+
+test('a new keeper has its first board, and a stored record from before there were jobs gets one and keeps the rest', () => {
+  const { p } = keeper()
+  assert.deepEqual(jobs(p).map(jobTitle), ['Walk 300 m', 'Drive 1,000 m', 'Make 3 checks that pay'])
+  assert.equal(p.news(), null)
+  // A record as the earlier build saved it: no job words at all.
+  const store = memory()
+  const old = newRecord(5)
+  for (let i = 0; i < 4; i++) attempt(old, i)
+  const credits = old[AT.credits], xp = old[AT.xp]
+  assert.deepEqual([old[AT.jobs], old[AT.jobsDrawn]], [0, 0])
+  saveProgress(old, store)
+  const back = createProgress({ store, seed: () => 1, now: () => 0 })
+  assert.equal(back.setAside(), null, 'it is read, not set aside')
+  assert.deepEqual([back.record[AT.credits], back.record[AT.xp], back.record[AT.checks]], [credits, xp, 4])
+  assert.equal(jobs(back).length, JOB_SLOTS)
+})
+
+test('every check goes on to the work: the listeners get the check and what the work came to, and the news is kept for the lines', () => {
+  const { p, t } = keeper()
+  const heard: [Check | null, GrindNews | null][] = []
+  p.subscribe((c, n) => heard.push([c, n]))
+  setJob(p, 0, JOB.drive, 2)
+  setJob(p, 1, JOB.walk, 2)
+  setJob(p, 2, JOB.pay, 2)
+  let paid = 0
+  for (let i = 0; i < 6; i++) {
+    const before = p.record[AT.run]
+    const c = p.earn(i)
+    t.now += ROUND_MS
+    assert.ok(c)
+    const [heardCheck, n] = heard[heard.length - 1]
+    assert.equal(heardCheck, c)
+    assert.ok(n)
+    assert.equal(p.news(), n)
+    assert.equal(n.runBefore, before)
+    if (c.degree >= SUCCESS) {
+      paid++
+      assert.equal(n.run, Math.min(RUN_MAX, before + 1))
+      assert.equal(n.runCredits, Math.floor((c.credits * before * 5) / 100))
+    } else {
+      assert.equal(n.run, before >> 1)
+    }
+  }
+  assert.equal(jobs(p)[2].at, paid, 'the job that counts paying checks moved once for each')
+  assert.equal(heard.length, 6)
+  // A change that is no check and moves no job tells the listeners with no news.
+  p.record[AT.increases] = 1
+  seal(p.record)
+  p.train('computers')
+  assert.deepEqual(heard[heard.length - 1], [null, null])
+})
+
+test('travel: the operator\'s own metres reach the record in whole stretches, a job done tells the listeners, and a stretch no job counts is not kept', () => {
+  const store = memory()
+  const { p } = keeper(store)
+  const heard: (GrindNews | null)[] = []
+  p.subscribe((_c, n) => heard.push(n))
+  assert.equal(TRAVEL_STEP_M, 25)
+  const writes = store.writes
+  for (let i = 0; i < 4; i++) p.travel(DEED.walk, 6)
+  assert.equal(jobs(p)[0].at, 0, 'under a stretch: nothing in the record yet')
+  assert.equal(store.writes, writes, 'and nothing saved')
+  p.travel(DEED.walk, 1.5)
+  assert.equal(jobs(p)[0].at, 25, 'whole metres; the half is kept for the next stretch')
+  assert.equal(store.writes, writes + 1)
+  assert.equal(heard.length, 1)
+  assert.deepEqual([heard[0]?.done.length, heard[0]?.runCredits], [0, 0])
+  for (let i = 0; i < 5; i++) p.travel(DEED.walk, 4.9)
+  assert.equal(jobs(p)[0].at, 50, 'the half metre kept made this stretch whole')
+  // What is not the operator's own step adds nothing: a jump, a negative, not a number, another deed.
+  for (const bad of [8.01, 500, -3, 0, Number.NaN, Infinity]) p.travel(DEED.walk, bad)
+  p.travel(2, 5)
+  p.travel(-1, 5)
+  assert.equal(jobs(p)[0].at, 50)
+  // The walk to its goal: paid at once, told once, saved, and another job in its place.
+  const credits = p.record[AT.credits]
+  for (let m = 50; m < 300; m += 5) p.travel(DEED.walk, 5)
+  const done = heard.filter((n) => n && n.done.length > 0)
+  assert.equal(done.length, 1)
+  assert.deepEqual(done[0]?.done.map((d) => [jobTitle(d), d.credits, d.xp]), [['Walk 300 m', 150, 40]])
+  assert.equal(p.record[AT.credits], credits + 150)
+  assert.equal(p.record[AT.jobsDone], 1)
+  assert.notEqual(jobs(p)[0].kind, JOB.walk)
+  const back = createProgress({ store, seed: () => 1, now: () => 0 })
+  assert.deepEqual(Array.from(back.record), Array.from(p.record), 'the board, the count and the pay are what was saved')
+  // No walking job on the board now: a long walk moves nothing, and is not banked for the next walking job.
+  const heardBefore = heard.length, savedBefore = store.writes
+  for (let m = 0; m < 400; m += 5) p.travel(DEED.walk, 5)
+  assert.equal(heard.length, heardBefore)
+  assert.equal(store.writes, savedBefore)
+  setJob(p, 0, JOB.walk, 0)
+  p.travel(DEED.walk, 5)
+  assert.equal(jobs(p)[0].at, 0, 'the next walking job starts from its own first metre')
+})
+
+test('a hero point\'s reroll through the keeper gives the run back, and reset starts the board and the run again', () => {
+  // Seed 77's first check in Computers misses (the round test above relies on the same record rolling the same).
+  let found = -1
+  for (let seed = 1; seed < 400 && found < 0; seed++) {
+    const probe = createProgress({ store: null, seed: () => seed, now: () => 0 })
+    probe.record[AT.run] = 6
+    seal(probe.record)
+    const c = probe.earn('piloting')
+    if (c && c.degree <= FAILURE) { const again = probe.reroll(); if (again.degree >= SUCCESS) found = seed }
+  }
+  assert.ok(found > 0, 'a seed whose first check misses and whose reroll pays')
+  const p = createProgress({ store: null, seed: () => found, now: () => 0 })
+  p.record[AT.run] = 6
+  seal(p.record)
+  p.earn('piloting')
+  assert.equal(p.record[AT.run], 3, 'the miss halved it')
+  const credits = p.record[AT.credits]
+  const again = p.reroll()
+  const n = p.news()
+  assert.ok(n)
+  assert.deepEqual([n.runBefore, n.run], [6, 7], 'as if the miss had not been')
+  assert.equal(n.runCredits, Math.floor((again.credits * 30) / 100))
+  assert.equal(p.record[AT.credits], credits + again.credits + n.runCredits)
+  assert.equal(jobs(p)[2].at, 1, 'and it is the paying check the board counts')
+  p.reset()
+  assert.deepEqual(jobs(p).map(jobTitle), ['Walk 300 m', 'Drive 1,000 m', 'Make 3 checks that pay'])
+  assert.deepEqual([p.record[AT.run], p.record[AT.jobsDone], p.news()], [0, 0, null])
+})
+
+test('swap through the keeper: saved and told, another kind from zero, and no such job is refused', () => {
+  const store = memory()
+  const { p } = keeper(store)
+  let told = 0
+  p.subscribe(() => { told++ })
+  p.travel(DEED.walk, 8)
+  const writes = store.writes
+  const job = p.swap(0)
+  assert.ok(![JOB.walk, JOB.drive, JOB.pay].includes(job.kind as never))
+  assert.equal(job.at, 0)
+  assert.deepEqual([told, store.writes], [1, writes + 1])
+  assert.throws(() => p.swap(3), /no job 4: the board has 3, numbered from 1/)
+  assert.throws(() => p.swap(-1), /no job 0/)
+  assert.throws(() => p.swap(Number.NaN), /no job NaN/)
+  const b = progressBridge(p)
+  assert.match(b.swap('2'), /^job 2 \(Drive 1,000 m\) swapped: .+, pays [\d,]+ credits and \d+ XP$/)
+  for (const bad of ['0', '4', 'two', '', '1.5', '-1']) assert.throws(() => b.swap(bad), /progress swap <1-3>: which job to swap \(progress jobs lists them\)/, bad)
+})
+
+test('the work\'s words: each kind of job as a title, a count and a HUD line; the run; a skill\'s marks', () => {
+  const { p } = keeper()
+  setJob(p, 0, JOB.drive, 1, 0, 1175)
+  setJob(p, 1, JOB.practice, 1, PILOTING, 2)
+  setJob(p, 2, JOB.range, 2, 0, 1, 1 << OPTICS)
+  assert.deepEqual(jobs(p).map(jobTitle), ['Drive 2,500 m', 'Make 4 checks in Piloting', 'Earn in 4 different skills'])
+  assert.deepEqual(jobs(p).map(jobCount), ['1,175 of 2,500 m', '2 of 4', '1 of 4'])
+  assert.deepEqual(jobs(p).map(jobBrief), ['Drive: 1,175 of 2,500 m', 'Checks in Piloting: 2 of 4', 'Different skills: 1 of 4'])
+  assert.equal(nearestJob(p.record)?.slot, 1, 'half done beats 47% and a quarter')
+  setJob(p, 0, JOB.walk, 0, 0, 120)
+  setJob(p, 1, JOB.pay, 0, 0, 1)
+  assert.deepEqual(jobs(p).slice(0, 2).map(jobTitle), ['Walk 300 m', 'Make 3 checks that pay'])
+  assert.deepEqual(jobs(p).slice(0, 2).map(jobBrief), ['Walk: 120 of 300 m', 'Checks that pay: 1 of 3'])
+  assert.equal(nearestJob(p.record)?.slot, 0)
+  setJob(p, 0, JOB.walk, 0)
+  setJob(p, 1, JOB.pay, 0)
+  setJob(p, 2, JOB.drive, 0)
+  assert.equal(nearestJob(p.record)?.slot, 0, 'with nothing begun, the first')
+  assert.equal(runLine(p.record), 'No run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.')
+  p.record[AT.run] = 3
+  assert.equal(runLine(p.record), 'Run of 3: the next check that pays gets 15% more credits. Each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.')
+  p.record[AT.run] = RUN_MAX
+  assert.equal(runLine(p.record), 'Run of 10: the next check that pays gets 50% more credits, the most a run adds. Each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.')
+  assert.deepEqual([0, 9, 10, 24, 25, 399, 800, 9999].map(markLine), [
+    'no mark yet · 10 more checks to mark I', 'no mark yet · 1 more check to mark I', 'mark I · 15 more checks to mark II', 'mark I · 1 more check to mark II',
+    'mark II · 25 more checks to mark III', 'mark V · 1 more check to mark VI', 'mark VII', 'mark VII',
+  ])
+})
+
+test('what a step of the work came to, in words: under a check at the console, on the HUD, and as a toast', () => {
+  const n: GrindNews = {
+    done: [{ kind: JOB.drive, size: 1, skill: 0, goal: 2500, credits: 375, xp: 100 }, { kind: JOB.pay, size: 0, skill: 0, goal: 3, credits: 150, xp: 40 }],
+    marks: [{ skill: PILOTING, mark: 2, credits: 300 }],
+    runBefore: 4, run: 5, runCredits: 37,
+    levels: [{ level: 2, increase: true, boosts: [] }],
+    moved: 0b011,
+  }
+  assert.deepEqual(workLines(n), [
+    '  run of 4: 20% more credits on this payout, +37',
+    '  mark II in Piloting (25 checks made in it): +300 credits',
+    '  job done: Drive 2,500 m · +375 credits, +100 XP',
+    '  job done: Make 3 checks that pay · +150 credits, +40 XP',
+    '  level 2: a skill increase to spend (progress train <skill>)',
+  ])
+  assert.equal(worthWork(n), true)
+  assert.equal(workWords(n), 'Job done: Drive 2,500 m · +375 credits, +100 XP · Job done: Make 3 checks that pay · +150 credits, +40 XP · Mark II in Piloting · +300 credits')
+  assert.deepEqual(workToast(n), { title: 'Job done: Drive 2,500 m', body: 'It paid 375 credits and 100 XP. Another job has taken its place, and 2 more rewards came with it.' })
+  const one: GrindNews = { ...n, done: [n.done[0]], marks: [] }
+  assert.deepEqual(workToast(one), { title: 'Job done: Drive 2,500 m', body: 'It paid 375 credits and 100 XP. Another job has taken its place.' })
+  const mark: GrindNews = { ...n, done: [], runCredits: 0, levels: [] }
+  assert.deepEqual(workToast(mark), { title: 'Mark II in Piloting', body: '25 checks made in it. The mark\'s bounty: 300 credits.' })
+  assert.deepEqual(workLines(mark), ['  mark II in Piloting (25 checks made in it): +300 credits'])
+  const plain: GrindNews = { done: [], marks: [], runBefore: 2, run: 3, runCredits: 15, levels: [], moved: 0 }
+  assert.deepEqual([worthWork(plain), worthWork(null), workToast(plain), workWords(plain), workBrief(plain), workCueOf(plain, 5), workCueOf(null, 5)], [false, false, null, '', '', null, null])
+  assert.deepEqual([workBrief(n), workBrief(mark)], ['Job done · +375 credits', 'Mark II · +300 credits'])
+  // The host's cue of the work: what moved last and when, what was done last and when; each step keeps what it did not change.
+  const first = workCueOf(one, 900)
+  assert.deepEqual(first, { moved: 0b011, movedAt: 900, text: 'Job done: Drive 2,500 m · +375 credits, +100 XP', brief: 'Job done · +375 credits', at: 900 })
+  assert.equal(workCueOf(plain, 950, first), first, 'a check that was no part of any job changes nothing')
+  assert.equal(workCueOf(null, 950, first), first)
+  const stretch: GrindNews = { ...plain, runCredits: 0, moved: 0b100 }
+  assert.deepEqual(workCueOf(stretch, 1000, first), { ...first, moved: 0b100, movedAt: 1000 }, 'a stretch moves the job in hand and leaves what was done')
+  assert.deepEqual(workCueOf(stretch, 1000), { moved: 0b100, movedAt: 1000, text: '', brief: '', at: -Infinity })
+  assert.deepEqual(workCueOf(mark, 1100, workCueOf(stretch, 1000)), { moved: 0b011, movedAt: 1100, text: 'Mark II in Piloting · +300 credits', brief: 'Mark II · +300 credits', at: 1100 })
+  // Under a check, the work's lines come after the check's own and before the reroll's hint.
+  const { p } = keeper()
+  const c = p.earn('piloting')
+  assert.ok(c)
+  const lines = checkLines({ ...c, degree: FAILURE, xp: 0, credits: 0 }, 1, mark)
+  assert.deepEqual(lines.slice(-2), ['  mark II in Piloting (25 checks made in it): +300 credits', '  progress reroll spends a hero point on this check'])
+  assert.deepEqual(checkLines(c, 1), checkLines(c, 1, null), 'with no news, the check alone')
+})
+
+test('the console: progress says the jobs and the run in one line, progress jobs lists the board, the table states the rules', () => {
+  const { p, t } = keeper()
+  const b = bridge(p)
+  assert.deepEqual(texts(run('progress jobs', b, [])), [
+    'jobs: 0 jobs done so far',
+    '  1  Walk 300 m                        0 of 300 m          pays 150 credits and 40 XP (short)',
+    '  2  Drive 1,000 m                     0 of 1,000 m        pays 150 credits and 40 XP (short)',
+    '  3  Make 3 checks that pay            0 of 3              pays 150 credits and 40 XP (short)',
+    '  progress swap <1-3> swaps a job for another kind, at no cost; the new job is counted from zero',
+    '  no run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.',
+    '  marks: none yet; a skill\'s first comes at 10 checks made in it',
+  ])
+  assert.deepEqual(texts(run('progress jobs', b, [])), jobLines(p))
+  assert.ok(statusLines(p).includes('  jobs: Walk: 0 of 300 m · Drive: 0 of 1,000 m · Checks that pay: 0 of 3 (progress jobs)'))
+  p.record[AT.run] = 4
+  p.record[AT.uses + PILOTING] = 30
+  p.record[AT.uses + OPTICS] = 10
+  p.record[AT.jobsDone] = 1
+  seal(p.record)
+  assert.ok(statusLines(p).some((l) => l.endsWith('· run of 4 (+20% credits on the next check that pays) (progress jobs)')))
+  const listed = jobLines(p)
+  assert.equal(listed[0], 'jobs: 1 job done so far')
+  assert.deepEqual(listed.slice(-2), ['  run of 4: the next check that pays gets 20% more credits. Each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.', '  marks: piloting mark II · optics mark I'])
+  assert.match(texts(run('progress swap 1', b, []))[0], /^job 1 \(Walk 300 m\) swapped: /)
+  assert.deepEqual(texts(run('progress swap', b, [])), ['usage: progress [table|jobs|swap <1-3>|train <skill>|reroll|reset [--yes]]'])
+  assert.deepEqual(texts(run('progress jobs now', b, [])), ['usage: progress [table|jobs|swap <1-3>|train <skill>|reroll|reset [--yes]]'])
+  assert.match(texts(run('progress swap 9', b, []))[0], /^progress: progress swap <1-3>: which job to swap/)
+  const table = tableLines()
+  assert.equal(table[table.length - 5], '  jobs: 3 at a time, of 3 different kinds; a short, a standard or a long one pays x1.0, x2.5, x6.0 a success\'s payout at your level and 40, 100, 240 XP' +
+    ' (drive 1,000, 2,500, 5,000 m · walk 300, 700, 1,500 m · 3, 6, 12 checks that pay · 2, 4, 8 checks in one skill · 2, 3, 4 different skills);' +
+    ' a job done pays at once and another takes its place; nothing about a job runs out')
+  assert.equal(table[table.length - 4], '  run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%; a miss halves the run, and time away leaves it as it was')
+  assert.equal(table[table.length - 3], '  marks: at 10, 25, 50, 100, 200, 400, 800 checks made in one skill, each pays once: 1, 2, 3, 5, 8, 12, 20 payouts at your level')
+  // What credits are and where the record is kept close the table: the two sentences every description of the economy carries.
+  assert.equal(table[table.length - 2], '  credits: points in this simulation, with no cash value; they cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it')
+  assert.equal(table[table.length - 1], '  record: kept on this device and sent nowhere; progress reset --yes erases it')
+  // A command that earns prints the work's lines under its check: a run's share on the second paying check in a row.
+  const q = createProgress({ store: null, seed: () => 365, now: () => t.now })
+  const qb = progressBridge(q)
+  const first = qb.command('time', ['12'])
+  assert.equal(first.length, 1, 'the first paying check has no run behind it yet')
+  t.now += ROUND_MS
+  assert.deepEqual(qb.command('rain', ['on']), [], 'the same skill rests')
+  const second = qb.command('noir', ['1 2 +'])
+  assert.match(second[1], /^ {2}run of 1: 5% more credits on this payout, \+\d+$/, second.join('\n'))
+  // A host from before there were jobs has neither form.
+  const now = progressBridge(p)
+  const older: TerminalBridge = { ...bridge(p), progress: { status: now.status, table: now.table, train: now.train, reroll: now.reroll, reset: now.reset, command: now.command } }
+  assert.deepEqual(texts(run('progress jobs', older, [])), ['progress: this host keeps no jobs'])
+  assert.deepEqual(texts(run('progress swap 1', older, [])), ['progress: this host keeps no jobs'])
+})
+
+test('the HUD: the job nearest its goal with its share, the run from two in a row, a job just done while it is fresh, and all of it in words for a screen reader', () => {
+  const { p } = keeper()
+  const idle = hudProgress(p, null, 0)
+  assert.deepEqual([idle.job, idle.jobShare, idle.jobFresh, idle.run, idle.work, idle.workBrief], ['Walk: 0 of 300 m', 0, false, '', '', ''])
+  assert.equal(idle.jobSaid, 'Job: Walk 300 m, 0 of 300 metres done')
+  assert.equal(idle.label, 'Level 1, 0 of 1,000 experience points, 150 credits, 1 hero point, 3 of 3 actions left this round, reaction ready', 'the standing\'s own label is the standing alone')
+  assert.equal(hudProgress(p, null, 5), idle, 'nothing changed: the same object')
+  for (let m = 0; m < 150; m += 5) p.travel(DEED.walk, 5)
+  const half = hudProgress(p, null, 10)
+  assert.notEqual(half, idle, 'a job that moved redraws the chip')
+  assert.deepEqual([half.job, half.jobShare], ['Walk: 150 of 300 m', 0.5])
+  assert.equal(RUN_SHOWN, 2)
+  p.record[AT.run] = 1
+  seal(p.record)
+  assert.equal(hudProgress(p, null, 10).run, '', 'one alone is not yet a run')
+  p.record[AT.run] = 2
+  seal(p.record)
+  const run = hudProgress(p, null, 10)
+  assert.equal(run.run, 'Run 2')
+  assert.equal(run.jobSaid, 'Job: Walk 300 m, 150 of 300 metres done. Run of 2: 10 percent more credits on the next check that pays')
+  const work = { moved: 0, movedAt: -Infinity, text: 'Job done: Drive 1,000 m · +150 credits, +40 XP', brief: 'Job done · +150 credits', at: 1000 }
+  const done = hudProgress(p, null, 1200, work)
+  assert.deepEqual([done.work, done.workBrief, done.jobFresh], [work.text, work.brief, false])
+  assert.match(done.jobSaid, /^Job done: Drive 1,000 m, 150 credits, 40 XP\. Job: /)
+  assert.equal(hudProgress(p, null, 1000 + HUD_CUE_MS - 1, work).work, work.text)
+  const stale = hudProgress(p, null, 1000 + HUD_CUE_MS, work)
+  assert.deepEqual([stale.work, stale.workBrief], ['', ''], 'no longer fresh')
+  assert.equal(stale.jobSaid, run.jobSaid)
+  // The job in hand is the one whose count last moved, not the one nearest its goal, and it is fresh for as long as a check is.
+  for (let m = 0; m < 100; m += 5) p.travel(DEED.drive, 5)
+  const driving = workCueOf(p.news(), 9000)
+  assert.equal(p.news(), null, 'a stretch is no check: the last check\'s news is not replaced')
+  assert.equal(driving, null)
+  const hand = { moved: 0b010, movedAt: 9000, text: '', brief: '', at: -Infinity }
+  const moving = hudProgress(p, null, 9100, hand)
+  assert.deepEqual([moving.job, moving.jobShare, moving.jobFresh, moving.work], ['Drive: 100 of 1,000 m', 0.1, true, ''])
+  assert.equal(moving.jobSaid, 'Job: Drive 1,000 m, 100 of 1,000 metres done. Run of 2: 10 percent more credits on the next check that pays')
+  const stopped = hudProgress(p, null, 9000 + HUD_CUE_MS, hand)
+  assert.deepEqual([stopped.job, stopped.jobFresh], ['Drive: 100 of 1,000 m', false], 'still the job in hand once the player stops, no longer fresh')
+  assert.equal(hudProgress(p, null, 9000 + HUD_CUE_MS + 50, hand), stopped, 'and the same object from then on')
+  assert.equal(hudProgress(p, null, 9200, { ...hand, moved: 0b1000 }).job, 'Walk: 150 of 300 m', 'a slot the board does not have falls back to the nearest')
+  // A check made on a run says what the run added, beside what the check paid.
+  const cue: ProgressCue = { degree: SUCCESS, skill: 1, xp: 40, credits: 150, hero: 0, bonus: 0, found: '', run: 3, extra: 22, at: 5000 }
+  const paid = hudProgress(p, cue, 5000)
+  assert.equal(paid.delta, '+40 XP, +150 credits, +22 for a run of 3')
+  assert.match(paid.label, /\. Success in Piloting: 40 experience points, 150 credits, 22 credits more for a run of 3$/)
+  const c = p.earn('piloting')
+  assert.ok(c)
+  const n = p.news()
+  assert.ok(n)
+  assert.deepEqual([cueOf(c, 7, n).run, cueOf(c, 7, n).extra], [n.runCredits > 0 ? n.runBefore : 0, n.runCredits])
+  assert.deepEqual([cueOf(c, 7).run, cueOf(c, 7).extra], [0, 0])
+  // The chime's caption names the run once it is one, as the raised chime does.
+  assert.equal(cueLabel(c, null), 'Piloting')
+  assert.equal(cueLabel(c, { ...n, runBefore: 1 }), 'Piloting')
+  assert.equal(cueLabel(c, { ...n, runBefore: 2 }), 'Piloting on a run of 2')
+  assert.equal(cueLabel(c, { ...n, runBefore: 10 }), 'Piloting on a run of 10')
+})
+
+test('the card: the three jobs with their counts and what each pays, how jobs go, the run, and each skill\'s marks', () => {
+  const { p } = keeper()
+  const v = cardOf(p)
+  assert.deepEqual(v.jobs, [
+    { title: 'Walk 300 m', count: '0 of 300 m', share: 0, pays: 'Pays 150 credits and 40 XP', swap: 'Swap Walk 300 m for another kind of job' },
+    { title: 'Drive 1,000 m', count: '0 of 1,000 m', share: 0, pays: 'Pays 150 credits and 40 XP', swap: 'Swap Drive 1,000 m for another kind of job' },
+    { title: 'Make 3 checks that pay', count: '0 of 3', share: 0, pays: 'Pays 150 credits and 40 XP', swap: 'Swap Make 3 checks that pay for another kind of job' },
+  ])
+  assert.equal(v.jobsNote, '0 jobs done so far. A job done pays at once and another takes its place. Nothing about a job runs out, and Swap gives another kind, counted from zero.')
+  assert.equal(v.run, runLine(p.record))
+  for (const k of v.skills) assert.equal(k.mark, 'no mark yet · 10 more checks to mark I')
+  setJob(p, 1, JOB.drive, 2, 0, 1250)
+  p.record[AT.level] = 5
+  p.record[AT.uses + PILOTING] = 60
+  p.record[AT.jobsDone] = 1
+  seal(p.record)
+  const w = cardOf(p)
+  assert.deepEqual(w.jobs[1], { title: 'Drive 5,000 m', count: '1,250 of 5,000 m', share: 0.25, pays: 'Pays 6,000 credits and 240 XP', swap: 'Swap Drive 5,000 m for another kind of job' })
+  assert.match(w.jobsNote, /^1 job done so far\. /)
+  assert.equal(w.skills[PILOTING].mark, 'mark III · 40 more checks to mark IV')
+  // The card's Swap: said in the card's own words, and no such job refused as the keeper refuses it.
+  const said = cardSwap(p, 0)
+  assert.match(said, /^Walk 300 m swapped\. New job: .+\. It pays [\d,]+ credits and \d+ XP\.$/)
+  assert.equal(cardOf(p).jobs[0].title, said.slice('Walk 300 m swapped. New job: '.length, said.indexOf('. It pays')))
+  assert.doesNotMatch(said, /progress |<\d|slot/)
+  assert.throws(() => cardSwap(p, 3), /no job 4/)
+  // The last check on the card carries the work's lines, with no console word in them.
+  const c = p.earn('piloting')
+  assert.ok(c)
+  const last = cardOf(p).last
+  assert.ok(last.length >= 1)
+  assert.doesNotMatch(last.join('\n'), /progress |<skill>/)
+})
+
+test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency, nothing to come back for, none of the words the product does not use', () => {
+  const { p, t } = keeper()
+  const lines: string[] = [...jobLines(p), ...tableLines().slice(-3), runLine(p.record), ...statusLines(p)]
+  const take = (): void => {
+    const v = cardOf(p), h = hudProgress(p, null, t.now, workCueOf(p.news(), t.now))
+    lines.push(...v.jobs.flatMap((j) => [j.title, j.count, j.pays, j.swap]), v.jobsNote, v.run, ...v.skills.map((k) => k.mark), ...v.ways, ...v.terms, h.job, h.run, h.work, h.workBrief, h.jobSaid)
+    const n = p.news(), c = p.last()
+    if (n) { lines.push(...workLines(n), workWords(n), workBrief(n)); const toast = workToast(n); if (toast) lines.push(toast.title, toast.body) }
+    if (n && c) lines.push(cueLabel(c, n))
+  }
+  take()
+  for (let i = 0; i < 60; i++) {
+    p.earn(i % 8)
+    take()
+    p.travel(i % 2, 8)
+    for (let m = 0; m < 400; m += 8) p.travel(i % 2, 8)
+    if (i % 7 === 0) { lines.push(cardSwap(p, i % 3)); take() }
+    t.now += ROUND_MS + (i % 8 === 7 ? SKILL_REST_MS : 0)
+  }
+  for (const uses of [0, 10, 25, 800]) lines.push(markLine(uses))
+  assert.ok(p.record[AT.jobsDone] > 5, 'the walk above finished jobs')
+  const text = lines.join('\n')
+  assert.doesNotMatch(text, /!/, 'nothing exclaimed')
+  assert.doesNotMatch(text, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss|limited time|only today|before it)\b/i, 'no urgency, nothing to come back for')
+  assert.doesNotMatch(text, /matrix|pathfinder|pf2e|paizo|golarion|pavlov|dopamine|addict|condition|jackpot|loot|gacha|slot machine|drop token|grind/i)
+  // Nor a word of real pay or of a habit made on purpose (the legal check's list, docs/progression.md).
+  assert.doesNotMatch(text, /skinner|compuls|hooked|casino|get paid|earn money|income|invest|real estate/i, 'credits are points, and the words never say otherwise')
+  assert.doesNotMatch(text, /undefined|NaN|\[object|Infinity/)
+  for (const file of ['../02_Define_The_Rules/grind.ts']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /\b(matrix|pathfinder|pf2e|paizo|pavlov\w*|dopamine|addict\w*)\b/i, file)
+  }
+  settleBoard(p.record)
 })

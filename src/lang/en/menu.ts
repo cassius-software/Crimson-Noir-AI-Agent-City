@@ -10,6 +10,8 @@
 export const menu = {
   /** The item that opens the Ring-0 console (the city's command line). One line on a button about 150 px wide. */
   console: 'Console',
+  /** The item that opens the progress card: the player's level, credits and skills, and where a skill is trained. */
+  progress: 'Progress',
   /** The item that opens the Garage: the card where the car being driven is restyled (paint, wheels, body parts). Shown at the wheel only. */
   garage: 'Garage',
   /** The item that opens the device's file picker to choose a local language model file (.gguf) for this page. */

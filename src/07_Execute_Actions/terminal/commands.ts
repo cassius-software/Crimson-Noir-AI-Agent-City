@@ -124,7 +124,7 @@ const CORE = [
   { name: 'lang', usage: 'lang [list|auto|<tag>]', summary: "the language of the page's words: the device's own by default, or one you pick (kept between visits; ?lang= for one visit); list shows each with how much of it is translated" },
   { name: 'goal', usage: 'goal <words...>', summary: 'tell the city a goal in plain words, as you would tell Sloane: what can be done now is done, the rest is explained' },
   { name: 'lanes', usage: 'lanes [ledger [verify]|stop]', summary: 'the team at work (Sloane\'s for a goal, or the first walk\'s swarm): each sub-agent\'s lane, its word, its reading or why it was isolated; ledger prints the fault chain; stop closes the lanes' },
-  { name: 'progress', usage: 'progress [table|train <skill>|reroll|reset [--yes]]', summary: 'your level, XP, credits, hero points and skills; what a check pays; spend a skill increase or a hero point' },
+  { name: 'progress', usage: 'progress [table|jobs|swap <1-3>|train <skill>|reroll|reset [--yes]]', summary: 'your level, XP, credits, hero points and skills; what a check pays; your jobs, run and marks; spend a skill increase or a hero point' },
   { name: 'hal', usage: 'hal [pair hid|serial|ble]', summary: 'hardware bus devices; pair a controller' },
   { name: 'robot', usage: 'robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]', summary: 'the robots: physical ones over HAL/1 or the loopback relay, simulated ones from a URDF file or a workstation cell; their bodies in the physics realm as twins or leaders, every setpoint through the gate; fit takes the better of two actuator models, shape randomizes the body\'s domain by a seed (relay, spawn, cell, urdf, arm, calibrate, fit and shape are the operator\'s)' },
   { name: 'recruit', usage: 'recruit [<skill>|rally <agent> [<x> <z>]|listen|stop|install|dismiss]', summary: 'ask someone nearby with a skill over, or an Active recruit to the pinged point; listen by voice (on-device)' },
@@ -1128,7 +1128,8 @@ const ARGS: Record<string, readonly string[]> = {
   'look legwear': ['as hashed', 'bare', 'opaque', 'sheer'],
   'look tattooCalf': LOOK_TATTOO_ARGS,
   'look tattooAnkleR': LOOK_TATTOO_ARGS,
-  progress: ['reroll', 'reset', 'table', 'train'],
+  progress: ['jobs', 'reroll', 'reset', 'swap', 'table', 'train'],
+  'progress swap': ['1', '2', '3'],
   'progress train': ['commerce', 'computers', 'optics', 'piloting', 'robotics', 'security', 'swarm', 'voice'],
   'progress reset': ['--yes'],
   boot: ['gui', 'status', 'tty'],
@@ -2227,6 +2228,16 @@ const HANDLERS: Record<Name, Handler> = {
     if (a === undefined) return { lines: progressOf(b).status().map(out) }
     if (a === 'table') return rest.length ? fail(usage('progress')) : { lines: progressOf(b).table().map(out) }
     if (a === 'reroll') return rest.length ? fail(usage('progress')) : { lines: progressOf(b).reroll().map(out) }
+    if (a === 'jobs') {
+      const jobs = progressOf(b).jobs
+      if (rest.length) return fail(usage('progress'))
+      return jobs ? { lines: jobs().map(out) } : fail('progress: this host keeps no jobs')
+    }
+    if (a === 'swap') {
+      const p = progressOf(b)
+      if (rest.length !== 1) return fail(usage('progress'))
+      return p.swap ? { lines: [out(p.swap(rest[0]))] } : fail('progress: this host keeps no jobs')
+    }
     if (a === 'train') return rest.length === 1 ? { lines: [out(progressOf(b).train(rest[0]))] } : fail(usage('progress'))
     if (a === 'reset') {
       if (rest.length === 1 && rest[0] === '--yes') return { lines: [out(progressOf(b).reset())] }

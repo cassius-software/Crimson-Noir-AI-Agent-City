@@ -11,22 +11,37 @@
  * understood), and writes the words: the console's `progress` text and the HUD's progress chip, finished here so the
  * HUD imports nothing of the keeper. The wardrobe and the properties buy through `buy`, which debits the credits and
  * sets the unlock in the same record and the same save. It keeps a rest at home (the home card's Rest), and its words.
+ * It hands each check the lines a find can turn up (what the shops sell, finds.ts) and writes a surprise's words: the
+ * bonus on the chip, the toast for a windfall or a find, the odds in `progress table`. And it writes the progress
+ * card's every line (cardOf), so the card needs no console and a test can read it whole. And it keeps the work that
+ * repeats (02_Define_The_Rules/grind.ts): every check goes on to the jobs, the run and the marks, the metres the
+ * engine audits as the operator's own move the jobs that count them, and what a job, a run or a mark came to is
+ * handed to the listeners beside the check and written here in words for the console, the HUD and the card.
  * What breaks if it is removed? Nothing earns XP or credits, `progress` and the HUD have nothing to show, and nothing
  * can be bought.
  */
 import { CRIT_FAILURE, CRIT_SUCCESS, FAILURE, RANKS, SUCCESS } from '../02_Define_The_Rules/degrees.ts'
 import {
-  ACTIONS_PER_ROUND, AT, ATTRIBUTE_SHORT, ATTRIBUTES, BREADTH_Q8, COMFORT_STEPS, CYCLE_CHECKS, DC_BY_LEVEL, EASY, GUARD_AFTER, HERO_MAX,
-  ITEM_BONUS_LEVELS, LEVEL_TREASURE, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, REST_CHECKS, REWARD, ROUND_MS, SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_DOES,
-  SKILL_REST_MS, SKILL_TITLE, TASK_PAYOUT, XP_PER_LEVEL, actionsLeft, attempt, buy as buyIn, canBuy as canBuyIn, dcOf, homeRest as homeRestIn,
-  itemBonusOf, modifierOf, newRecord, newRound, owns as ownsIn, popcount, preparedLeft, reactionLeft, reroll as rerollIn, resolveCap, restBonus,
-  skillIndex, spend as spendIn, spendAction, spendResolve as spendResolveIn, startSession, train as trainIn, whyNoIncrease, whyNoRest, wordsOf,
-  type Check, type OperatorSkill, type ProgressRecord, type PurchaseResult, type UnlockSpace,
+  ACTIONS_PER_ROUND, AT, ATTRIBUTE_SHORT, ATTRIBUTES, BONUS, BONUS_CHANCE, BONUS_SURE_AFTER, BONUS_TIMES, BONUS_WORD, BREADTH_Q8, COMFORT_STEPS,
+  CYCLE_CHECKS, DC_BY_LEVEL, EASY, FIND_CHANCE, FIND_REACH, GUARD_AFTER, HERO_MAX, ITEM_BONUS_LEVELS, LEVEL_TREASURE, LUCK_IN, MAX_LEVEL,
+  OPERATOR_SKILLS, PURCHASE, REST_CHECKS, REWARD, ROUND_MS, SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_DOES, SKILL_REST_MS, SKILL_TITLE, TASK_PAYOUT,
+  WINDFALL_CHANCE, XP_PER_LEVEL, actionsLeft, attempt, buy as buyIn, canBuy as canBuyIn, dcOf, homeRest as homeRestIn, itemBonusOf, modifierOf,
+  newRecord, newRound, owns as ownsIn, popcount, preparedLeft, reactionLeft, reroll as rerollIn, resolveCap, restBonus, skillIndex,
+  spend as spendIn, spendAction, spendResolve as spendResolveIn, startSession, sureBonusIn, train as trainIn, whyNoIncrease, whyNoReroll as whyNoRerollIn,
+  whyNoRest, wordsOf,
+  type Check, type FindLine, type Found, type OperatorSkill, type ProgressRecord, type PurchaseResult, type UnlockSpace,
 } from '../02_Define_The_Rules/progression.ts'
+import { DEED, DEED_METRES, DEED_STEP_MAX_M } from '../02_Define_The_Rules/cityDeeds.ts'
+import {
+  JOB, JOB_GOAL, JOB_PAY_Q8, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT, afterCheck, boardOf, jobOf, jobReward,
+  marksOf, runAdds, settleBoard, swapJob, toNextMark, travel as travelIn,
+  type FirstRoll, type GrindNews, type Job, type JobDone,
+} from '../02_Define_The_Rules/grind.ts'
 import { loadProgress, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import type { HudProgress } from '../05_Observe_Environment/telemetry.ts'
 import type { RecruitEvents } from '../08_Swarm/recruitment.ts'
+import { SHOP_FINDS } from './finds.ts'
 
 const COMPUTERS = 0, ROBOTICS = 2, SECURITY = 3, SWARM = 4, VOICE = 5, OPTICS = 6, COMMERCE = 7
 
@@ -37,6 +52,8 @@ export interface ProgressOptions {
   readonly seed?: () => number
   /** The clock rounds and rests are measured on, ms. */
   readonly now?: () => number
+  /** The lines a find can turn up (the page gives what the shops sell, finds.ts); with none, a find is a purse of credits. */
+  readonly finds?: readonly FindLine[]
 }
 
 /** The keeper. Every method that changes the record saves it and tells the listeners. */
@@ -65,6 +82,17 @@ export interface Progress {
    * with the full round. Throws why not; the hero points it gave.
    */
   restAtHome(bonus: number): number
+  /**
+   * Metres the operator's own hands drove (`deed` DEED.drive) or their own feet walked (DEED.walk), a step at a time
+   * as the engine audits them: the jobs that count them move (grind.ts travel). The record takes them in whole
+   * stretches of TRAVEL_STEP_M, so a long drive saves about once a second and not at every step; a stretch no job on
+   * the board counts is not kept for a later one.
+   */
+  travel(deed: number, metres: number): void
+  /** Swaps the job in `slot` (0 to JOB_SLOTS - 1) for another kind, counted from zero (grind.ts swapJob). Throws for no such slot. */
+  swap(slot: number): Job
+  /** What the work came to at the last check or its reroll (the run's share, jobs done, marks reached), or null before one. */
+  news(): GrindNews | null
   /** The last check made (or rerolled), or null. */
   last(): Check | null
   /** How long until `skill` earns again, ms (0 when it may now). */
@@ -75,8 +103,11 @@ export interface Progress {
    * anyway; the HUD and the console's `progress` call it so their pips refill without waiting for the next check.
    */
   round(): number
-  /** Calls `fn` after every change (with the check, when a check made it); returns the unsubscribe. */
-  subscribe(fn: (check: Check | null) => void): () => void
+  /**
+   * Calls `fn` after every change, with the check when a check made it, and with what the work came to when the
+   * change was a check, a reroll or a stretch that moved a job (null for any other change); returns the unsubscribe.
+   */
+  subscribe(fn: (check: Check | null, news: GrindNews | null) => void): () => void
   /** A new operator: everything earned and bought is gone. */
   reset(): void
   /** Why the stored record was set aside when the page started (it failed its checks), or null. */
@@ -94,6 +125,9 @@ const seedNow = (): number => {
 }
 const clock = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now())
 
+/** Metres of the operator's own travel the record takes at a time (Progress.travel). */
+export const TRAVEL_STEP_M = 25
+
 /** The keeper over a stored record (or a new one), with a new session started (one hero point at least, a full round). */
 export function createProgress(opts: ProgressOptions = {}): Progress {
   const store = opts.store
@@ -101,15 +135,22 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
   const loaded = store === null ? { record: null } : loadProgress(store)
   const record = loaded.record ?? newRecord((opts.seed ?? seedNow)())
   startSession(record)
+  // The board made whole: a new operator's first three jobs, or a record from before there were any (grind.ts).
+  settleBoard(record)
   const why = loaded.record === null && 'why' in loaded ? (loaded.why ?? null) : null
-  const listeners = new Set<(check: Check | null) => void>()
+  const listeners = new Set<(check: Check | null, news: GrindNews | null) => void>()
   const rested = new Float64Array(SKILL_COUNT).fill(-Infinity)
+  /** The operator's own metres not yet a whole stretch, by deed (cityDeeds.ts DEED). */
+  const pending = new Float64Array(2)
   let roundStart = now()
   let last: Check | null = null
-  const changed = (check: Check | null): void => {
+  /** The last check's first roll (a reroll gives the run back by it), and what the work came to at the last check. */
+  let first: FirstRoll | null = null
+  let work: GrindNews | null = null
+  const changed = (check: Check | null, news: GrindNews | null = null): void => {
     if (store !== null) saveProgress(record, store)
     for (const fn of [...listeners]) {
-      try { fn(check) } catch { /* a listener's failure is its own */ }
+      try { fn(check, news) } catch { /* a listener's failure is its own */ }
     }
   }
   const index = (skill: number | OperatorSkill): number => {
@@ -133,14 +174,17 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       if (t - rested[s] < SKILL_REST_MS) return null
       if (!spendAction(record, reaction)) return null
       rested[s] = t
-      last = attempt(record, s)
-      changed(last)
+      last = attempt(record, s, opts.finds)
+      work = afterCheck(record, last)
+      first = { paid: last.degree >= SUCCESS, runBefore: work.runBefore }
+      changed(last, work)
       return last
     },
     reroll(): Check {
       if (!last) throw new Error('no check to reroll yet')
       last = rerollIn(record, last)
-      changed(last)
+      work = afterCheck(record, last, first)
+      changed(last, work)
       return last
     },
     train(skill: number | OperatorSkill): string {
@@ -171,20 +215,40 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       changed(null)
       return n
     },
+    travel(deed: number, metres: number): void {
+      if (!(deed === DEED.drive || deed === DEED.walk) || !(metres > 0 && metres <= DEED_STEP_MAX_M)) return
+      pending[deed] += metres
+      if (pending[deed] < TRAVEL_STEP_M) return
+      const whole = Math.floor(pending[deed])
+      pending[deed] -= whole
+      const moved = travelIn(record, deed, whole)
+      if (moved) changed(null, moved)
+    },
+    swap(slot: number): Job {
+      const job = swapJob(record, slot)
+      if (!job) throw new RangeError(`no job ${Number.isInteger(slot) ? slot + 1 : String(slot)}: the board has ${JOB_SLOTS}, numbered from 1`)
+      changed(null)
+      return job
+    },
+    news: (): GrindNews | null => work,
     last: (): Check | null => last,
     restFor: (s: number): number => Math.max(0, SKILL_REST_MS - (now() - rested[index(s)])),
     round(): number {
       tick()
       return Math.min(ROUND_MS, Math.max(0, ROUND_MS - (now() - roundStart)))
     },
-    subscribe(fn: (check: Check | null) => void): () => void {
+    subscribe(fn: (check: Check | null, news: GrindNews | null) => void): () => void {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
     },
     reset(): void {
       newRecord(seedNow(), record)
+      settleBoard(record)
       rested.fill(-Infinity)
+      pending.fill(0)
       last = null
+      first = null
+      work = null
       roundStart = now()
       changed(null)
     },
@@ -195,7 +259,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
 let page: Progress | null = null
 /** The page's one keeper, made on first use over this browser's storage (the console, the wardrobe and the properties share it). */
 export function pageProgress(): Progress {
-  return (page ??= createProgress())
+  return (page ??= createProgress({ finds: SHOP_FINDS }))
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -277,6 +341,7 @@ export function commandSkill(name: string, args: readonly string[]): number {
 /** Thousands with commas (the same on every machine, unlike a locale's). */
 export const grouped = (n: number): string => String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 const signed = (n: number): string => (n < 0 ? `-${-n}` : `+${n}`)
+const counted = (n: number, one: string, many = `${one}s`): string => `${grouped(n)} ${n === 1 ? one : many}`
 const times = (q8: number): string => `x${(q8 / 256).toFixed(2).replace(/0$/, '')}`
 const DEGREE_WORD: readonly string[] = ['critical failure', 'failure', 'success', 'critical success']
 /** A rest's steps as words: '+1 from <the first, named>, +2 from 9, +3 from 17'. */
@@ -284,14 +349,151 @@ const ladder = (steps: readonly number[], first: (n: number) => string): string 
   steps.map((n, i) => `+${i + 1} from ${i === 0 ? first(n) : n}`).join(', ')
 const kindsOf = (n: number): string => `${n} kind${n === 1 ? '' : 's'}`
 
+/** A chance out of LUCK_IN as the odds a person reads: '1 in 8'. */
+const oneIn = (chance: number): string => `1 in ${Math.round(LUCK_IN / chance)}`
+/** A bonus as its name and its multiple: 'Bonus x2' at the console, 'Bonus ×2' on the HUD. */
+const bonusWords = (bonus: number, x = 'x'): string => `${BONUS_WORD[bonus]} ${x}${BONUS_TIMES[bonus]}`
+/** What a find turned up, as a sentence's middle: 'Burgundy scarf (Verrin & Vale Tailors, 240 credits there)' or 'a purse of 150 credits'. */
+export const foundWords = (f: Found): string =>
+  f.line ? `${f.line.name} (${f.line.from}, ${grouped(f.line.worth)} credits there)` : `a purse of ${grouped(f.credits)} credits`
+
+// ---------------------------------------------------------------------------------------------------
+// The work that repeats, in words (grind.ts): a job, the run, a mark, and what a step of them came to
+
+/** A job as what it asks: 'Drive 2,500 m', 'Make 4 checks in Piloting'. */
+export function jobTitle(j: Pick<Job, 'kind' | 'goal' | 'skill'>): string {
+  switch (j.kind) {
+    case JOB.drive: return `Drive ${grouped(j.goal)} m`
+    case JOB.walk: return `Walk ${grouped(j.goal)} m`
+    case JOB.pay: return `Make ${j.goal} checks that pay`
+    case JOB.practice: return `Make ${j.goal} checks in ${SKILL_TITLE[j.skill] ?? 'a skill'}`
+    default: return `Earn in ${j.goal} different skills`
+  }
+}
+const inMetres = (j: Pick<Job, 'kind'>): boolean => j.kind === JOB.drive || j.kind === JOB.walk
+/** How far along a job is: '1,175 of 2,500 m', '2 of 6'. */
+export const jobCount = (j: Job): string => (inMetres(j) ? `${grouped(j.at)} of ${grouped(j.goal)} m` : `${j.at} of ${j.goal}`)
+const JOB_BRIEF: readonly string[] = Object.freeze(['Drive', 'Walk', 'Checks that pay', 'Checks in a skill', 'Different skills'])
+/** A job in the HUD's width: 'Drive: 1,175 of 2,500 m', 'Checks in Piloting: 2 of 4'. */
+export const jobBrief = (j: Job): string => `${j.kind === JOB.practice ? `Checks in ${SKILL_TITLE[j.skill] ?? 'a skill'}` : JOB_BRIEF[j.kind]}: ${jobCount(j)}`
+/** What a job, done, pays: '+375 credits, +100 XP'. */
+const jobPays = (credits: number, xp: number): string => `+${grouped(credits)} credits, +${xp} XP`
+const markName = (mark: number): string => `mark ${MARK_NUMERAL[mark - 1] ?? String(mark)}`
+
+/**
+ * The job nearest its goal (the first of those level) among the slots in `among` (bits, bit 0 the first job; every
+ * slot by default): the bar that fills soonest. Null for no job there, which over every slot the keeper never leaves.
+ */
+export function nearestJob(rec: ProgressRecord, among = -1): Job | null {
+  let best: Job | null = null
+  for (const j of boardOf(rec)) if (j && (among & (1 << j.slot)) !== 0 && (best === null || j.at * best.goal > best.at * j.goal)) best = j
+  return best
+}
+
+/** What a step of the work came to, as the console prints it under a check: the run's share, a mark, a job done, a level. */
+export function workLines(n: GrindNews): string[] {
+  const lines: string[] = []
+  if (n.runCredits > 0) lines.push(`  run of ${n.runBefore}: ${runAdds(n.runBefore)}% more credits on this payout, +${grouped(n.runCredits)}`)
+  for (const m of n.marks) lines.push(`  ${markName(m.mark)} in ${SKILL_TITLE[m.skill]} (${grouped(MARK_AT[m.mark - 1])} checks made in it): +${grouped(m.credits)} credits`)
+  for (const d of n.done) lines.push(`  job done: ${jobTitle(d)} · ${jobPays(d.credits, d.xp)}`)
+  for (const up of n.levels) {
+    lines.push(`  level ${up.level}: a skill increase to spend (progress train <skill>)${up.boosts.length ? `; attribute boosts ${up.boosts.join(', ')}` : ''}`)
+  }
+  return lines
+}
+
+/** Whether a step of the work is worth a cue of its own: a job done or a mark reached (the run is the check's to say). */
+export const worthWork = (n: GrindNews | null): n is GrindNews => n !== null && (n.done.length > 0 || n.marks.length > 0)
+
+const doneWords = (d: JobDone): string => `Job done: ${jobTitle(d)} · ${jobPays(d.credits, d.xp)}`
+const markWords = (m: { skill: number; mark: number; credits: number }): string => `${markName(m.mark)[0].toUpperCase()}${markName(m.mark).slice(1)} in ${SKILL_TITLE[m.skill]} · +${grouped(m.credits)} credits`
+
+/** A job done or a mark reached, as one line for the HUD: 'Job done: Drive 1,000 m · +150 credits, +40 XP'. '' for neither. */
+export const workWords = (n: GrindNews): string => [...n.done.map(doneWords), ...n.marks.map(markWords)].join(' · ')
+
+/** The same in a phone header's width, the first of them alone: 'Job done · +150 credits', 'Mark II · +300 credits'. '' for neither. */
+export function workBrief(n: GrindNews): string {
+  const d = n.done[0], m = n.marks[0]
+  if (d) return `Job done · +${grouped(d.credits)} credits`
+  return m ? `${markName(m.mark)[0].toUpperCase()}${markName(m.mark).slice(1)} · +${grouped(m.credits)} credits` : ''
+}
+
+/**
+ * The toast for a job done or a mark reached, or null for neither: what it was and what it paid, and that the board
+ * has another job, so a player who never opens the card still learns how the work goes on.
+ */
+export function workToast(n: GrindNews): { title: string; body: string } | null {
+  if (!worthWork(n)) return null
+  const d = n.done[0], m = n.marks[0]
+  if (d) {
+    const more = n.done.length + n.marks.length - 1
+    return {
+      title: `Job done: ${jobTitle(d)}`,
+      body: `It paid ${grouped(d.credits)} credits and ${d.xp} XP. Another job has taken its place${more > 0 ? `, and ${counted(more, 'more reward')} came with it` : ''}.`,
+    }
+  }
+  return {
+    title: `${markName(m.mark)[0].toUpperCase()}${markName(m.mark).slice(1)} in ${SKILL_TITLE[m.skill]}`,
+    body: `${grouped(MARK_AT[m.mark - 1])} checks made in it. The mark's bounty: ${grouped(m.credits)} credits.`,
+  }
+}
+
+/**
+ * The run as a sentence, with its whole rule each time (the step, the most it adds, what a miss does): what it adds
+ * to the next check that pays, or how one starts. A multiplier is never shown without the rule that makes it.
+ */
+export function runLine(rec: ProgressRecord): string {
+  const run = rec[AT.run]
+  const rule = `each check that pays in a row adds ${RUN_STEP_PCT}% to the next one's credits, up to ${RUN_MAX * RUN_STEP_PCT}%. A miss halves the run.`
+  if (run <= 0) return `No run: ${rule}`
+  return `Run of ${run}: the next check that pays gets ${runAdds(run)}% more credits${run >= RUN_MAX ? ', the most a run adds' : ''}. E${rule.slice(1)}`
+}
+
+/**
+ * What credits are and where the record is kept, as the card and the console's table say them: the two standing
+ * sentences every surface that describes the economy carries (docs/progression.md, "The law it was read against").
+ * They are true of the code as it is: no file sells a credit or sends the record. Change the code and these together.
+ */
+export const CREDITS_TERMS = 'Credits are points in this simulation. They have no cash value and cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it.'
+export const RECORD_TERMS = 'Your record is kept on this device and is sent nowhere. A reset at the console erases it for good.'
+
+/** A skill's marks as the card and the console write them: 'mark II · 13 more checks to mark III'. */
+export function markLine(uses: number): string {
+  const k = marksOf(uses), left = toNextMark(uses)
+  if (k >= MARK_AT.length) return markName(k)
+  const more = `${grouped(left)} more check${left === 1 ? '' : 's'} to ${markName(k + 1)}`
+  return k === 0 ? `no mark yet · ${more}` : `${markName(k)} · ${more}`
+}
+
+/** The console's `progress jobs`: the board, the run and the marks. */
+export function jobLines(p: Progress): string[] {
+  const rec = p.record
+  const level = rec[AT.level]
+  const lines = [`jobs: ${counted(rec[AT.jobsDone], 'job')} done so far`]
+  boardOf(rec).forEach((j, i) => {
+    if (!j) return
+    const r = jobReward(j.size, level)
+    lines.push(`  ${i + 1}  ${jobTitle(j).padEnd(34)}${jobCount(j).padEnd(20)}pays ${grouped(r.credits)} credits and ${r.xp} XP (${JOB_SIZE_WORD[j.size]})`)
+  })
+  lines.push(`  progress swap <1-${JOB_SLOTS}> swaps a job for another kind, at no cost; the new job is counted from zero`)
+  lines.push(`  ${runLine(rec)[0].toLowerCase()}${runLine(rec).slice(1)}`)
+  const marked = OPERATOR_SKILLS.map((name, s) => ({ name, k: marksOf(rec[AT.uses + s]) })).filter((m) => m.k > 0)
+  lines.push(marked.length ? `  marks: ${marked.map((m) => `${m.name} ${markName(m.k)}`).join(' · ')}`
+    : `  marks: none yet; a skill's first comes at ${MARK_AT[0]} checks made in it`)
+  return lines
+}
+
 /** The round's actions as pips: filled for each left, hollow for each spent, and the reaction's mark while it is left. */
 export function pips(rec: ProgressRecord): string {
   const a = actionsLeft(rec)
   return `${'◆'.repeat(a)}${'◇'.repeat(ACTIONS_PER_ROUND - a)}${reactionLeft(rec) ? ' ↺' : ''}`
 }
 
-/** What one check said and paid, as the console prints it (`heroLeft`: the hero points the operator has now). */
-export function checkLines(c: Check, heroLeft = 0): string[] {
+/**
+ * What one check said and paid, as the console prints it (`heroLeft`: the hero points the operator has now; `work`:
+ * what the jobs, the run and the marks came to at it, Progress.news).
+ */
+export function checkLines(c: Check, heroLeft = 0, work: GrindNews | null = null): string[] {
   const dice = c.rolls.length > 1 ? `${c.rolls.join(' and ')}, kept ${c.natural}` : String(c.natural)
   const pay = [c.xp ? `+${c.xp} XP` : '', c.credits ? `+${grouped(c.credits)} credits` : '', c.hero ? `+${c.hero} hero point` : ''].filter(Boolean).join(', ')
   const lines = [
@@ -299,10 +501,16 @@ export function checkLines(c: Check, heroLeft = 0): string[] {
       `${pay ? ` · ${pay}` : c.reroll ? ' · nothing more than the first roll paid' : ''}${c.breadth > 1 && (c.xp || c.credits) ? ` (${c.breadth} skills this cycle, ${times(c.breadthQ8)})` : ''}`,
   ]
   if (c.guarded) lines.push(`  ${GUARD_AFTER} misses in a row, so this check rolled twice and kept the higher die`)
+  if (c.bonus !== BONUS.none && c.credits > 0) {
+    lines.push(c.sure ? `  ${bonusWords(c.bonus)} on the payout: ${BONUS_SURE_AFTER} paying checks went without one, so this one was certain`
+      : `  ${bonusWords(c.bonus)} on the payout (${oneIn(c.bonus === BONUS.windfall ? WINDFALL_CHANCE : BONUS_CHANCE)} for a paying check)`)
+  }
+  if (c.found) lines.push(`  found: ${foundWords(c.found)}${c.found.line ? '. It is yours, with nothing to pay' : ''} (${oneIn(FIND_CHANCE)} for a paying check)`)
   if (c.overdrive) lines.push(`  all ${SKILL_COUNT} skills this cycle: ${times(BREADTH_Q8[SKILL_COUNT])} for the rest of it, and +1 resolve`)
   for (const up of c.levels) {
     lines.push(`  level ${up.level}: a skill increase to spend (progress train <skill>)${up.boosts.length ? `; attribute boosts ${up.boosts.join(', ')}` : ''}`)
   }
+  if (work) lines.push(...workLines(work))
   if (!c.reroll && c.degree <= FAILURE && heroLeft > 0) lines.push('  progress reroll spends a hero point on this check')
   return lines
 }
@@ -326,6 +534,10 @@ export function statusLines(p: Progress): string[] {
     ...skills,
     `  cycle: ${used} of ${SKILL_COUNT} skills (${times(BREADTH_Q8[used])}), ${rec[AT.cycle]} of ${CYCLE_CHECKS} checks · next check DC ${dcOf(rec)} (easy) · a success pays ${grouped(TASK_PAYOUT[level])} credits`,
   ]
+  const sure = sureBonusIn(rec)
+  lines.push(`  surprises: a bonus is certain ${sure === 1 ? 'on the next paying check' : `within ${sure} paying checks`} · ${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far`)
+  const board = boardOf(rec).filter((j): j is Job => j !== null).map(jobBrief).join(' · ')
+  lines.push(`  jobs: ${board}${rec[AT.run] > 0 ? ` · run of ${rec[AT.run]} (+${runAdds(rec[AT.run])}% credits on the next check that pays)` : ''} (progress jobs)`)
   const left = preparedLeft(rec), prep = itemBonusOf(rec)
   if (left > 0) {
     const more = `${left} more check${left === 1 ? '' : 's'}`
@@ -357,8 +569,17 @@ export function tableLines(): string[] {
     `  degrees: ${[CRIT_FAILURE, FAILURE, SUCCESS, CRIT_SUCCESS].map(deg).join(' · ')}`,
     `  breadth: ${BREADTH_Q8.slice(1).map((q, i) => `${i + 1} ${times(q)}`).join(' · ')} (skills used in a cycle of ${CYCLE_CHECKS} checks; XP and credits alike)`,
     `  ${ACTIONS_PER_ROUND} actions and a reaction every ${ROUND_MS / 1000} s; each skill earns again after ${SKILL_REST_MS / 1000} s; after ${GUARD_AFTER} misses in a row the next check rolls twice`,
+    `  surprises, on a check that pays: ${bonusWords(BONUS.bonus)} on the payout ${oneIn(BONUS_CHANCE)}, ${bonusWords(BONUS.windfall)} ${oneIn(WINDFALL_CHANCE)}, and a bonus for certain after ${BONUS_SURE_AFTER} paying checks without one` +
+      ` (credits only: the XP is never multiplied); a find ${oneIn(FIND_CHANCE)}: a line the shops sell, up to ${FIND_REACH} levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left`,
     `  rest at a home you own (its card's Rest tab): a hero point, a new round, and on the next ${REST_CHECKS} checks the lower of the home's bonus` +
       ` (${ladder(ITEM_BONUS_LEVELS, (n) => `a level ${n} deed`)}) and its comfort's (${ladder(COMFORT_STEPS, (n) => `${kindsOf(n)} of furniture standing there`)})`,
+    `  jobs: ${JOB_SLOTS} at a time, of ${JOB_SLOTS} different kinds; a short, a standard or a long one pays ${JOB_PAY_Q8.map((q) => times(q)).join(', ')} a success's payout at your level and ${JOB_XP.join(', ')} XP` +
+      ` (drive ${JOB_GOAL[JOB.drive].map(grouped).join(', ')} m · walk ${JOB_GOAL[JOB.walk].map(grouped).join(', ')} m · ${JOB_GOAL[JOB.pay].join(', ')} checks that pay · ${JOB_GOAL[JOB.practice].join(', ')} checks in one skill · ${JOB_GOAL[JOB.range].join(', ')} different skills);` +
+      ' a job done pays at once and another takes its place; nothing about a job runs out',
+    `  run: each check that pays in a row adds ${RUN_STEP_PCT}% to the next one's credits, up to ${RUN_MAX * RUN_STEP_PCT}%; a miss halves the run, and time away leaves it as it was`,
+    `  marks: at ${MARK_AT.map(grouped).join(', ')} checks made in one skill, each pays once: ${MARK_PAY.join(', ')} payouts at your level`,
+    '  credits: points in this simulation, with no cash value; they cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it',
+    '  record: kept on this device and sent nowhere; progress reset --yes erases it',
   ]
 }
 
@@ -437,11 +658,56 @@ export interface ProgressCue {
   readonly xp: number
   readonly credits: number
   readonly hero: number
+  /** The surprise on the payout (progression.ts BONUS), and what was found ('' for nothing). */
+  readonly bonus: number
+  readonly found: string
+  /** The run the check was made on (how many paid in a row before it), and what the run added to its credits; 0 and 0 with none. */
+  readonly run: number
+  readonly extra: number
   readonly at: number
 }
 
+/**
+ * What the host keeps of the work beside the check's cue, on the clock hudProgress gets as `now`: the jobs whose count
+ * last moved (bits, as GrindNews.moved; 0 before any has) and when, which is the work in hand, and the last job done
+ * or mark reached as one line (workWords), the same in a phone header's width (workBrief), and when.
+ */
+export interface WorkCue {
+  readonly moved: number
+  readonly movedAt: number
+  readonly text: string
+  readonly brief: string
+  readonly at: number
+}
+
+/**
+ * The work's cue after news `n` at `at`, from the one before it (`was`). The same object when the step moved no job,
+ * finished none and reached no mark, so a check that was no part of any job changes nothing on the HUD's job line.
+ */
+export function workCueOf(n: GrindNews | null, at: number, was: WorkCue | null = null): WorkCue | null {
+  if (!n) return was
+  const did = worthWork(n)
+  if (n.moved === 0 && !did) return was
+  return Object.freeze({
+    moved: n.moved !== 0 ? n.moved : was?.moved ?? 0,
+    movedAt: n.moved !== 0 ? at : was?.movedAt ?? Number.NEGATIVE_INFINITY,
+    text: did ? workWords(n) : was?.text ?? '',
+    brief: did ? workBrief(n) : was?.brief ?? '',
+    at: did ? at : was?.at ?? Number.NEGATIVE_INFINITY,
+  })
+}
+
+/**
+ * What a check's chime is called in its caption: the skill, and the run it was made on once that is a run
+ * ('Piloting on a run of 3'), so the caption says what the raised chime says.
+ */
+export const cueLabel = (c: Check, n: GrindNews | null): string =>
+  n && n.runBefore >= RUN_SHOWN ? `${SKILL_TITLE[c.skill]} on a run of ${n.runBefore}` : SKILL_TITLE[c.skill]
+
 /** How long a check stays fresh on the HUD, ms: its words shown, and the phone's chip up. */
 export const HUD_CUE_MS = 4000
+/** The run is on the HUD from this many paying checks in a row: one alone is not yet a run. */
+export const RUN_SHOWN = 2
 
 /**
  * Whether check `c` is cued (the chime, the tap, the HUD's words and its ring): a success or a critical success, but
@@ -452,39 +718,73 @@ export const HUD_CUE_MS = 4000
 export const worthCue = (c: Check | null): c is Check =>
   c !== null && c.degree >= SUCCESS && !(c.reroll && c.xp === 0 && c.credits === 0 && c.hero === 0)
 
-/** The cue for check `c` made at `at`. */
-export const cueOf = (c: Check, at: number): ProgressCue =>
-  Object.freeze({ degree: c.degree, skill: c.skill, xp: c.xp, credits: c.credits, hero: c.hero, at })
+/** The cue for check `c` made at `at`, with what the work came to at it (`work`: the run it was made on and the run's share). */
+export const cueOf = (c: Check, at: number, work: GrindNews | null = null): ProgressCue =>
+  Object.freeze({
+    degree: c.degree, skill: c.skill, xp: c.xp, credits: c.credits, hero: c.hero,
+    bonus: c.credits > 0 ? c.bonus : BONUS.none, found: c.found ? (c.found.line ? c.found.line.name : `a purse of ${grouped(c.found.credits)} credits`) : '',
+    run: work && work.runCredits > 0 ? work.runBefore : 0, extra: work ? work.runCredits : 0, at,
+  })
 
-const counted = (n: number, one: string): string => `${grouped(n)} ${one}${n === 1 ? '' : 's'}`
+/**
+ * The toast for a check's surprise, or null for none: a find (what, who sells it and for how much, and that it is the
+ * operator's now) and a windfall. A bonus is on the chip and makes no toast: one paying check in eight has one.
+ */
+export function surpriseToast(c: Check): { title: string; body: string } | null {
+  const windfall = c.bonus === BONUS.windfall && c.credits > 0 ? `${bonusWords(c.bonus, '×')}: this check paid ${grouped(c.credits)} credits` : ''
+  if (c.found) {
+    const f = c.found
+    const body = f.line ? `${f.line.from} asks ${grouped(f.line.worth)} credits for it. It is yours, with nothing to pay.` : 'Nothing was left to find at your level, so the find is credits.'
+    return { title: `Found: ${f.line ? f.line.name : `a purse of ${grouped(f.credits)} credits`}`, body: windfall ? `${body} ${windfall}.` : body }
+  }
+  return windfall ? { title: bonusWords(c.bonus, '×'), body: `${windfall}, five times its payout.` } : null
+}
+
 const sameCue = (a: ProgressCue | null, b: ProgressCue | null): boolean =>
-  a === b || (a !== null && b !== null && a.at === b.at && a.degree === b.degree && a.skill === b.skill && a.xp === b.xp && a.credits === b.credits && a.hero === b.hero)
+  a === b || (a !== null && b !== null && a.at === b.at && a.degree === b.degree && a.skill === b.skill && a.xp === b.xp && a.credits === b.credits && a.hero === b.hero &&
+    a.bonus === b.bonus && a.found === b.found && a.run === b.run && a.extra === b.extra)
+const sameWork = (a: WorkCue | null, b: WorkCue | null): boolean =>
+  a === b || (a !== null && b !== null && a.at === b.at && a.text === b.text && a.brief === b.brief && a.moved === b.moved && a.movedAt === b.movedAt)
 
 /** What the chip was last built from, per keeper, so a HUD tick with nothing new builds no strings. */
 interface HudMemo {
   readonly words: Int32Array
   readonly cue: ProgressCue | null
   readonly fresh: boolean
+  readonly work: WorkCue | null
+  readonly worked: boolean
+  readonly inHand: boolean
   readonly out: HudProgress
 }
 const memos = new WeakMap<Progress, HudMemo>()
-/** The record words the chip shows: level, XP, credits, hero points, the round, a rest at home. */
-const SHOWN = [AT.level, AT.xp, AT.credits, AT.hero, AT.actions, AT.prepared] as const
+/** The record words the chip shows: level, XP, credits, hero points, the round, a rest at home, the jobs and the run. */
+const SHOWN = [
+  AT.level, AT.xp, AT.credits, AT.hero, AT.actions, AT.prepared,
+  AT.jobs, AT.jobs + 1, AT.jobs + 2, AT.jobAt, AT.jobAt + 1, AT.jobAt + 2, AT.run,
+] as const
 
 /**
  * The HUD's progress chip as finished strings: the standing ('Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 ·
- * ◆◆◇ ↺', then ' · prepared +2' while a rest at home adds to checks), the same in full words for a screen reader,
+ * ◆◆◇ ↺', then ' · prepared +2' while a rest at home adds to checks), the same in a phone header's width (`brief`,
+ * the level and the credits, with the XP as a share for its bar), the same in full words for a screen reader,
  * and the fresh check (`cue`, made within HUD_CUE_MS of `now`): which degree, in which skill, and what it paid. Runs
- * the round clock first, so the pips refill on their own. Returns the same object while nothing it shows has changed,
- * so calling it at the HUD's cadence costs a few comparisons.
+ * the round clock first, so the pips refill on their own. With them goes the work that repeats: the job in hand with
+ * its share done (the one whose count last moved, by `work`; the one nearest its goal before any has), whether it
+ * moved just now (`jobFresh`, fresh as a check is: a phone's header shows the job's count in place of the standing
+ * for that long, so the count is seen ticking while the player drives or walks), the run while it adds, and a job
+ * just done or a mark just reached. Returns the same object while nothing it shows has changed, so calling it at the
+ * HUD's cadence costs a few comparisons.
  */
-export function hudProgress(p: Progress, cue: ProgressCue | null, now: number): HudProgress {
+export function hudProgress(p: Progress, cue: ProgressCue | null, now: number, work: WorkCue | null = null): HudProgress {
   p.round()
   const rec = p.record
   const age = cue === null ? Infinity : Math.max(0, now - cue.at)
   const fresh = cue !== null && cue.degree >= SUCCESS && age < HUD_CUE_MS
+  const worked = work !== null && work.text !== '' && Math.max(0, now - work.at) < HUD_CUE_MS
+  const inHand = work !== null && work.moved !== 0 && Math.max(0, now - work.movedAt) < HUD_CUE_MS
   const memo = memos.get(p)
-  if (memo && memo.fresh === fresh && sameCue(memo.cue, cue) && SHOWN.every((at, i) => memo.words[i] === rec[at])) {
+  if (memo && memo.fresh === fresh && memo.worked === worked && memo.inHand === inHand && sameCue(memo.cue, cue) && sameWork(memo.work, work) &&
+    SHOWN.every((at, i) => memo.words[i] === rec[at])) {
     return fresh ? Object.freeze({ ...memo.out, cueAge: age }) : memo.out
   }
   const level = rec[AT.level]
@@ -503,45 +803,237 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number): 
     `reaction ${reactionLeft(rec) ? 'ready' : 'spent'}`,
     ...(prep > 0 ? [`prepared: ${prep} added to every check`] : []),
   ].join(', ')
+  const job = (work !== null && work.moved !== 0 ? nearestJob(rec, work.moved) : null) ?? nearestJob(rec)
+  const run = rec[AT.run]
+  const did = worked ? work.text : ''
+  // The work in full words, for a screen reader, apart from the standing's own label: what was just done, the job
+  // in hand, and the run.
+  const jobSaid = [
+    did ? did.replace(/ · /g, ', ').replace(/\+/g, '') : '',
+    job ? `Job: ${jobTitle(job)}, ${jobCount(job).replace(/ m$/, ' metres')} done` : '',
+    run >= RUN_SHOWN ? `Run of ${run}: ${runAdds(run)} percent more credits on the next check that pays` : '',
+  ].filter(Boolean).join('. ')
   let cueText = ''
   let delta = ''
+  let bonus = ''
+  let found = ''
   let label = said
   if (fresh) {
     const critical = cue.degree >= CRIT_SUCCESS
-    cueText = `${critical ? 'Critical success' : 'Success'} in ${SKILL_TITLE[cue.skill] ?? 'a skill'}`
-    delta = [cue.xp ? `+${grouped(cue.xp)} XP` : '', cue.credits ? `+${grouped(cue.credits)} credits` : '', cue.hero ? `+${counted(cue.hero, 'hero point')}` : '']
+    const won = cue.bonus === BONUS.bonus || cue.bonus === BONUS.windfall
+    bonus = won ? `×${BONUS_TIMES[cue.bonus]}` : ''
+    found = cue.found
+    cueText = `${critical ? 'Critical success' : 'Success'} in ${SKILL_TITLE[cue.skill] ?? 'a skill'}${won ? ` · ${bonusWords(cue.bonus, '×')}` : ''}`
+    delta = [cue.xp ? `+${grouped(cue.xp)} XP` : '', cue.credits ? `+${grouped(cue.credits)} credits` : '', cue.extra ? `+${grouped(cue.extra)} for a run of ${cue.run}` : '',
+      cue.hero ? `+${counted(cue.hero, 'hero point')}` : '']
       .filter(Boolean).join(', ')
-    const paid = [cue.xp ? counted(cue.xp, 'experience point') : '', cue.credits ? counted(cue.credits, 'credit') : '', cue.hero ? counted(cue.hero, 'hero point') : '']
+    const paid = [cue.xp ? counted(cue.xp, 'experience point') : '', cue.credits ? counted(cue.credits, 'credit') : '', cue.extra ? `${counted(cue.extra, 'credit')} more for a run of ${cue.run}` : '',
+      cue.hero ? counted(cue.hero, 'hero point') : '']
       .filter(Boolean).join(', ')
-    label = `${said}. ${cueText}${paid ? `: ${paid}` : ''}`
+    const spoken = `${critical ? 'Critical success' : 'Success'} in ${SKILL_TITLE[cue.skill] ?? 'a skill'}${won ? `, ${BONUS_WORD[cue.bonus].toLowerCase()}, ${BONUS_TIMES[cue.bonus]} times the payout` : ''}`
+    label = `${said}. ${spoken}${paid ? `: ${paid}` : ''}${found ? `. Found: ${found}` : ''}`
   }
   const out: HudProgress = Object.freeze({
     text: `Level ${level} · ${xp} · ${counted(rec[AT.credits], 'credit')} · hero ${hero} · ${round}${prep ? ` · prepared +${prep}` : ''}`,
+    brief: `Level ${level} · ${counted(rec[AT.credits], 'credit')}${prep ? ` · prepared +${prep}` : ''}`,
+    xp: top ? 1 : Math.min(1, Math.max(0, rec[AT.xp] / XP_PER_LEVEL)),
     label,
     pips: round,
     cue: fresh ? (cue.degree >= CRIT_SUCCESS ? 'critical' : 'success') : null,
     cueText,
     delta,
+    bonus,
+    found,
     cueAt: fresh ? cue.at : -1,
     cueAge: fresh ? age : Infinity,
+    job: job ? jobBrief(job) : '',
+    jobShare: job ? Math.min(1, Math.max(0, job.at / job.goal)) : 0,
+    run: run >= RUN_SHOWN ? `Run ${run}` : '',
+    jobFresh: inHand,
+    work: did,
+    workBrief: worked ? work.brief : '',
+    jobSaid,
   })
-  memos.set(p, { words: Int32Array.from(SHOWN, (at) => rec[at]), cue, fresh, out })
+  memos.set(p, { words: Int32Array.from(SHOWN, (at) => rec[at]), cue, fresh, work, worked, inHand, out })
   return out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The progress card (ProgressCard.tsx): the standing, the skills, the last check and the surprises, with no console
+
+/** One skill's row on the card. */
+export interface CardSkill {
+  readonly name: OperatorSkill
+  readonly title: string
+  /** 'expert · +7 · INT'. */
+  readonly rank: string
+  /** What earns a check in it (progression.ts SKILL_DOES). */
+  readonly does: string
+  /** 'Ready', or 'Rests 42 s' while it earns nothing. */
+  readonly state: string
+  /** The Train button's words ('Train to expert') when an increase can be spent on it now, else null. */
+  readonly train: string | null
+  /** Its marks (grind.ts): 'mark II · 13 more checks to mark III'. */
+  readonly mark: string
+}
+
+/** One job's row on the card. */
+export interface CardJob {
+  /** 'Drive 2,500 m', '1,175 of 2,500 m', and the share done for its bar, 0 to 1. */
+  readonly title: string
+  readonly count: string
+  readonly share: number
+  /** 'Pays 375 credits and 100 XP'. */
+  readonly pays: string
+  /** The Swap button's name for a screen reader: 'Swap Drive 2,500 m for another kind of job'. */
+  readonly swap: string
+}
+
+/**
+ * The card's Swap: the job in `slot` (0 to JOB_SLOTS - 1) swapped for another kind, and what the card says of it
+ * ('Walk 300 m swapped. New job: Earn in 2 different skills. It pays 150 credits and 40 XP.'). Throws for no such
+ * slot, as the keeper does.
+ */
+export function cardSwap(p: Progress, slot: number): string {
+  const was = jobOf(p.record, slot)
+  const job = p.swap(slot)
+  const reward = jobReward(job.size, p.record[AT.level])
+  return `${was ? `${jobTitle(was)} swapped. ` : ''}New job: ${jobTitle(job)}. It pays ${grouped(reward.credits)} credits and ${reward.xp} XP.`
+}
+
+/** The progress card as finished words: every line it shows, so the card is a view and a test can read it all. */
+export interface CardView {
+  /** 'Level 3', and '420 of 1,000 XP to level 4' (or 'The top level'), with the XP as a share for the bar. */
+  readonly level: string
+  readonly toNext: string
+  readonly xp: number
+  /** '1,250 credits'. */
+  readonly credits: string
+  /** 'Hero points 2 of 3 · resolve 6 of 6 · actions ◆◆◇ ↺', and the same in words for a screen reader. */
+  readonly round: string
+  readonly roundSaid: string
+  /** '' with none; '+2 to every check for 12 more checks (a rest at home)' while prepared. */
+  readonly prepared: string
+  /** '' with none; '1 skill increase to spend' (and why none can rise, when none can). */
+  readonly increases: string
+  readonly skills: readonly CardSkill[]
+  /** The last check's lines as the console prints them (less its hints, a multiple as '×2'), or one line saying there is none yet. */
+  readonly last: readonly string[]
+  /** The Reroll button's words when a hero point may reroll the last check now, else null, and then why not ('' with no check). */
+  readonly reroll: string | null
+  readonly rerollWhy: string
+  /** The surprises: the odds, the count to the sure bonus, the bonuses and finds so far. */
+  readonly surprises: readonly string[]
+  /** What pays, a line each. */
+  readonly ways: readonly string[]
+  /** The job board (grind.ts), in its order; how the jobs go ('3 jobs done so far. …'); and the run as a sentence. */
+  readonly jobs: readonly CardJob[]
+  readonly jobsNote: string
+  readonly run: string
+  /** What credits are, and where the record is kept: CREDITS_TERMS and RECORD_TERMS, a line each. */
+  readonly terms: readonly string[]
+}
+
+const TERMS: readonly string[] = Object.freeze([CREDITS_TERMS, RECORD_TERMS])
+
+/** What pays in the city, as the card lists it (the distances are cityDeeds.ts's own). */
+const WAYS: readonly string[] = Object.freeze([
+  `Every ${grouped(DEED_METRES[DEED.drive])} m you drive, and boarding a parked car (Piloting)`,
+  `Every ${grouped(DEED_METRES[DEED.walk])} m you walk or run, and the first change to your look on a visit to the wardrobe (Architecture and commerce)`,
+  'A conversation opened with someone near you, and a spoken request understood (Acoustics and voice)',
+  'Moving the clock, switching rain mode or ghost view, entering a headset (Optics and cinema)',
+  'Someone you asked over arriving (Swarm command)',
+  'At the console, a command that does something (Computers, Robotics, Cyber security, and the skills above)',
+  'On top of all of these: a job done, the run, and a skill\'s marks',
+])
+
+/**
+ * The progress card's words for keeper `p` now: the round's clock run first (as the HUD's chip does), each skill's
+ * rest read off the keeper, and the last check as the keeper holds it (null on a new visit: it is not saved).
+ */
+export function cardOf(p: Progress): CardView {
+  p.round()
+  const rec = p.record
+  const level = rec[AT.level]
+  const top = level >= MAX_LEVEL
+  const increases = rec[AT.increases]
+  const skills = OPERATOR_SKILLS.map((name, s): CardSkill => {
+    const rest = p.restFor(s)
+    const next = rec[AT.ranks + s] + 1
+    return Object.freeze({
+      name,
+      title: SKILL_TITLE[s],
+      rank: `${RANKS[rec[AT.ranks + s]]} · ${signed(modifierOf(rec, s))} · ${ATTRIBUTE_SHORT[SKILL_ATTRIBUTE[s]]}`,
+      does: SKILL_DOES[s],
+      state: rest > 0 ? `Rests ${Math.ceil(rest / 1000)} s` : 'Ready',
+      train: whyNoIncrease(rec, s) === null ? `Train to ${RANKS[next]}` : null,
+      mark: markLine(rec[AT.uses + s]),
+    })
+  })
+  const jobs = boardOf(rec).filter((j): j is Job => j !== null).map((j): CardJob => {
+    const r = jobReward(j.size, level)
+    return Object.freeze({
+      title: jobTitle(j),
+      count: jobCount(j),
+      share: Math.min(1, Math.max(0, j.at / j.goal)),
+      pays: `Pays ${grouped(r.credits)} credits and ${r.xp} XP`,
+      swap: `Swap ${jobTitle(j)} for another kind of job`,
+    })
+  })
+  const last = p.last()
+  const why = whyNoRerollIn(rec, last)
+  const left = preparedLeft(rec), prep = itemBonusOf(rec)
+  const sure = sureBonusIn(rec)
+  const hero = rec[AT.hero], resolve = rec[AT.resolve], cap = resolveCap(rec), acts = actionsLeft(rec)
+  return Object.freeze({
+    level: `Level ${level}`,
+    toNext: top ? 'The top level' : `${grouped(rec[AT.xp])} of ${grouped(XP_PER_LEVEL)} XP to level ${level + 1}`,
+    xp: top ? 1 : Math.min(1, Math.max(0, rec[AT.xp] / XP_PER_LEVEL)),
+    credits: counted(rec[AT.credits], 'credit'),
+    round: `Hero points ${hero} of ${HERO_MAX} · resolve ${resolve} of ${cap} · actions ${pips(rec)}`,
+    roundSaid: `Hero points ${hero} of ${HERO_MAX}, resolve ${resolve} of ${cap}, ${acts} of ${ACTIONS_PER_ROUND} actions left this round, reaction ${reactionLeft(rec) ? 'ready' : 'spent'}`,
+    prepared: left > 0 && prep > 0 ? `+${prep} to every check for ${left} more check${left === 1 ? '' : 's'} (a rest at home)` : '',
+    increases: increases > 0 ? `${counted(increases, 'skill increase')} to spend${skills.some((k) => k.train !== null) ? '' : ': none can rise until a higher level'}` : '',
+    skills: Object.freeze(skills),
+    // The console's lines without its own hints (the card has the buttons), a multiple written as the HUD writes it.
+    last: Object.freeze(last ? checkLines(last, 0, p.news()).map((l) => l.trim().replace(' (progress train <skill>)', '').replace(/\bx(?=\d)/g, '×')) : ['No check yet this visit. Do something in the city and it shows here.']),
+    reroll: why === null ? 'Reroll it · 1 hero point' : null,
+    rerollWhy: last && why !== null ? `No reroll: ${why}` : '',
+    surprises: Object.freeze([
+      `On a check that pays: a bonus (×${BONUS_TIMES[BONUS.bonus]} credits) ${oneIn(BONUS_CHANCE)}, a windfall (×${BONUS_TIMES[BONUS.windfall]}) ${oneIn(WINDFALL_CHANCE)}, a find from the shops ${oneIn(FIND_CHANCE)}.`,
+      `A bonus is certain ${sure === 1 ? 'on the next paying check' : `within ${sure} paying checks`}.`,
+      `${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far.`,
+    ]),
+    ways: WAYS,
+    jobs: Object.freeze(jobs),
+    jobsNote: `${counted(rec[AT.jobsDone], 'job')} done so far. A job done pays at once and another takes its place. Nothing about a job runs out, and Swap gives another kind, counted from zero.`,
+    run: runLine(rec),
+    terms: TERMS,
+  })
 }
 
 /** The console's `progress` surface (terminal/bridge.ts ProgressBridge) over a keeper. */
 export function progressBridge(p: Progress): {
   status(): string[]; table(): string[]; train(skill: string): string; reroll(): string[]; reset(): string; command(name: string, args: readonly string[]): string[]
+  jobs(): string[]; swap(which: string): string
 } {
   return Object.freeze({
     status: () => statusLines(p),
     table: () => tableLines(),
+    jobs: () => jobLines(p),
+    swap: (which: string): string => {
+      const n = /^[0-9]+$/.test(String(which ?? '').trim()) ? Number(String(which).trim()) : Number.NaN
+      if (!(n >= 1 && n <= JOB_SLOTS)) throw new RangeError(`progress swap <1-${JOB_SLOTS}>: which job to swap (progress jobs lists them)`)
+      const was = boardOf(p.record)[n - 1]
+      const job = p.swap(n - 1)
+      return `job ${n}${was ? ` (${jobTitle(was)})` : ''} swapped: ${jobTitle(job)}, pays ${grouped(jobReward(job.size, p.record[AT.level]).credits)} credits and ${jobReward(job.size, p.record[AT.level]).xp} XP`
+    },
     train: (skill: string): string => {
       const s = skillIndex(skill)
       if (s < 0) throw new RangeError(`no skill '${skill}': ${OPERATOR_SKILLS.join(', ')}`)
       return `${SKILL_TITLE[s]} is ${p.train(s)} now (${signed(modifierOf(p.record, s))})`
     },
-    reroll: (): string[] => checkLines(p.reroll(), p.record[AT.hero]),
+    reroll: (): string[] => { const c = p.reroll(); return checkLines(c, p.record[AT.hero], p.news()) },
     reset: (): string => {
       p.reset()
       return `a new operator: level 1, ${grouped(p.record[AT.credits])} credits, every skill trained`
@@ -550,7 +1042,7 @@ export function progressBridge(p: Progress): {
       const s = commandSkill(name, args)
       if (s < 0) return []
       const c = p.earn(s)
-      return c ? checkLines(c, p.record[AT.hero]) : []
+      return c ? checkLines(c, p.record[AT.hero], p.news()) : []
     },
   })
 }

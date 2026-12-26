@@ -92,6 +92,7 @@ import { TalkController } from './07_Execute_Actions/talk.ts'
 import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
 import { Customizer } from './07_Execute_Actions/Customizer.tsx'
+import { ProgressCard } from './07_Execute_Actions/ProgressCard.tsx'
 import { StoreCard } from './07_Execute_Actions/StoreCard.tsx'
 import { GarageCard } from './07_Execute_Actions/GarageCard.tsx'
 import { createCarConsole } from './07_Execute_Actions/carConsole.ts'
@@ -134,8 +135,10 @@ import { beaconOf, machineOf, useFirstWalk } from './07_Execute_Actions/onboardi
 import { ROOM, toWorld } from './01_Initialize_World/interiors.ts'
 import { yawFacing } from './07_Execute_Actions/head.ts'
 import { MAX_WALK_MS } from './07_Execute_Actions/scriptedWalk.ts'
-import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
-import { SKILL_TITLE } from './02_Define_The_Rules/progression.ts'
+import {
+  cueLabel, cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, surpriseToast, workCueOf, workToast, worthCue, worthWork,
+  type ProgressCue, type WorkCue,
+} from './07_Execute_Actions/progress.ts'
 import { agentBridge, identityLine, Roster, voiceProfile } from './08_Swarm/roster.ts'
 import { parseRequest, SKILLS } from './03_Spawn_Agents/skills.ts'
 import { FiveWhys } from './06_Make_Decisions/intent.ts'
@@ -1459,6 +1462,22 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(home)
   }, [])
   const closeHome = useCallback(() => setHomeOpen(null), [])
+  // The progress card (ProgressCard.tsx): opened from the HUD's chip, a phone's header or the Menu, one card at a time:
+  // opening it puts the wardrobe, a shop's card and a home's doorstep card away, and the console, any of those three
+  // opening or the city halting puts it away. Never under the console (the Menu offers no Progress item there): it
+  // would wait hidden and show itself when the console closed. The Garage's card is one of those cards too: opening
+  // this one puts it away with its try-on (closeGarage's two lines, written out since that callback is made below),
+  // and the Garage opening puts this one away (openGarage, below).
+  const [progressOpen, setProgressOpen] = useState(false)
+  const openProgress = useCallback(() => {
+    if (termOpenRef.current) return
+    setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setProgressOpen(true)
+    setGarageOpen(false); setGarageTry(null)
+  }, [])
+  const closeProgress = useCallback(() => setProgressOpen(false), [])
+  useEffect(() => {
+    if (termOpen || lookOpen || storeOpen !== null || homeOpen !== null || locked !== null) setProgressOpen(false)
+  }, [termOpen, lookOpen, storeOpen, homeOpen, locked])
   // The Garage's card: B at the wheel of a stopped car, the HUD's chip or the Menu's item opens it (the engine's
   // onGarage, after its own checks: at the wheel only, and the car standing still). One card at a time: it puts the
   // others away, and any of them opening, Sloane's card or the console puts it away (the effect below). Closing it
@@ -1466,6 +1485,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const openGarage = useCallback(() => {
     if (termOpenRef.current) return
     setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setGarageOpen(true)
+    // The progress card is one of the others (its own effect cannot name the Garage: its test pins that line).
+    setProgressOpen(false)
   }, [])
   const closeGarage = useCallback(() => { setGarageOpen(false); setGarageTry(null) }, [])
   // A build kept: saved, and worn at once by its body style's car (the effect below hands the engine the garage).
@@ -1694,6 +1715,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // game's input must not stay suspended), the card goes.
   const garageGone = hud !== null && (hud.customer.car === undefined || hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')
   useEffect(() => { if (garageOpen && garageGone) closeGarage() }, [garageOpen, garageGone, closeGarage])
+  // The progress card holds the city's keys and mouse as those cards do. Its own effect, after the ones above, so in a
+  // commit where two run (the card opened over a shop's or the Garage's, which closes) this one has the last word; it
+  // gives every reason the three sites above give and its own, and a city made anew while the card is up starts held.
+  useEffect(() => {
+    engine?.input.suspend(progressOpen || garageOpen || lookOpen || storeOpen !== null || homeOpen !== null || termOpen)
+  }, [engine, progressOpen, garageOpen, lookOpen, storeOpen, homeOpen, termOpen])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1745,6 +1772,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     /** The last success worth a cue (progress.ts cueOf), set by that listener and read by the loop for the HUD's chip:
      *  a plain variable, so a check earned inside a frame or a worker message touches no React state. */
     let cue: ProgressCue | null = null
+    /** The last job done or mark reached (progress.ts workCueOf), set and read the same way, for the HUD's line. */
+    let work: WorkCue | null = null
     /** The answer streaming in from the local model, for the HUD (null when none is). */
     let answering: { thinking: number; tail: string } | null = null
     /** The city router's model kept in this page (inPage.ts), shut down with the city; null until the engine is up. */
@@ -1783,7 +1812,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           s.supplier.talk = talk?.hud()
           // The operator's progression chip: the keeper's own cache builds its strings only when what it shows changed
           // (a check, a purchase, the round's refill, the cue going stale), so this costs a few comparisons a tick.
-          s.supplier.progress = hudProgress(pageProgress(), cue, now)
+          s.supplier.progress = hudProgress(pageProgress(), cue, now, work)
           // The screen reader's line (announcer.ts): the district, a vehicle beside you, a seat taken or left, a toast.
           if (accessRef.current.announce) { const said = announcer.next(s, now); if (said) s.customer.announce = said }
           // The microphone's pill: its phase, Sloane speaking over it, which detector, and whether words are recognised.
@@ -2075,15 +2104,32 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // launch (its own line, MIC_OPEN_IN_APPS), or as the visitor left it (on, not muted).
         if (mic.opensAtBoot()) { unasked = true; void mic.listen() }
         // The operator's progression (progress.ts, the page's one keeper). The city's own deeds earn into it: the engine
-        // says which (a boarding, the clock, ghost and rain keys), someone recruited arriving, a spoken request understood.
+        // says which (a boarding, a stretch driven or walked, a word with someone near, the clock, ghost and rain keys),
+        // someone recruited arriving, a spoken request understood. The engine is told whether a check was made, so a
+        // stretch the keeper refused is offered again a little farther on.
         // One listener cues every success, the console's and the city's alike: the chime and the tap (checkCue) at once,
         // and the HUD's chip from the loop. A reroll that climbs to a success is cued as any success is; one that stayed
         // a success paid nothing and is not cued again (worthCue).
-        e.onDeed = (skill) => { pageProgress().earn(skill) }
-        uncheck = pageProgress().subscribe((c) => {
+        // The work that repeats (grind.ts) rides on the same listener: the keeper says what each check and each stretch
+        // driven or walked came to. The run a check was made on raises its chime a step and is said on the chip; a job
+        // done or a mark reached has its own figure, a line on the HUD and a toast, on every screen.
+        e.onDeed = (skill) => pageProgress().earn(skill) !== null
+        e.onTravel = (deed, metres) => pageProgress().travel(deed, metres)
+        uncheck = pageProgress().subscribe((c, news) => {
+          const at = performance.now()
           if (worthCue(c)) {
-            cue = cueOf(c, performance.now())
-            e.checkCue(c.degree, SKILL_TITLE[c.skill])
+            cue = cueOf(c, at, news)
+            e.checkCue(c.degree, cueLabel(c, news), news?.runBefore ?? 0)
+            // A find and a windfall are rare and worth a toast on every screen: what was found, from whom, and that
+            // nothing was paid (progress.ts surpriseToast). A bonus is the chip's to say.
+            const surprise = surpriseToast(c)
+            if (surprise) e.toast(surprise.title, surprise.body)
+          }
+          work = workCueOf(news, at, work)
+          if (worthWork(news)) {
+            const done = workToast(news)
+            e.workCue(done?.title)
+            if (done) e.toast(done.title, done.body)
           }
         })
         unearn = earnFromRecruiter(pageProgress(), r)
@@ -2814,6 +2860,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     fade: access.fade,
     onFade: fadeHeldBy(access, high) === '' ? () => onAccess(toggleFade(access)) : undefined,
     zoom,
+    // The progress card. No item under the console (a pad's menu opens there too): the card never shows there.
+    onProgress: termOpen ? undefined : openProgress,
     // The language (src/lang/browser.ts): Auto, then each language in turn, kept between visits.
     onLanguage: () => { cycleLanguage() },
   } : null
@@ -2876,7 +2924,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
       {/* The Garage's card open: the HUD's panels and Sloane's chip step aside, so the room the card leaves is the car's. */}
-      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onProgress={openProgress} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
       {/* No touch controls under the Garage's card either: its stage takes the drags, and the pedals would stand in it. */}
       {!garageOpen && (
         <>
@@ -3022,6 +3070,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           dark={hud.customer.daylight < 0.35}
         />
       )}
+      {/* The progress card: mounted when it is opened (so each opening starts quiet), never over the veil, the console or
+          a halted city. Its pad is player 1's, and the action card's while a proposal waits (as the doorstep card's). */}
+      {hud && progressOpen && <ProgressCard visible={veilDone && !termOpen && locked === null} keeper={pageProgress()} pad={act === null || !bridge} padFrom={playerOnePad} onClose={closeProgress} />}
       {/* The pad's own menu: over the console (a pad player may open it there), under a card that must be answered first,
           which closes it. */}
       <PadMenu open={padMenu && !blocked} items={padItems} onClose={closePadMenu} />

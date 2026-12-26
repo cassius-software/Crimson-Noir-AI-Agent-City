@@ -63,12 +63,19 @@ limited to:
 - **What the progression adds on top** (Adapted Licensed Material, the same files): eight skills of the
   city (computers, piloting, robotics, cyber security, swarm command, acoustics and voice, optics and
   cinema, architecture and commerce) and the attribute each adds; a check for each thing the operator does,
+  among them a check for every 250 m driven and every 120 m walked on the operator's own input,
   paid by degree from a fixed table; the payout by level; a breadth bonus by how many different skills a
   cycle of checks has used; resolve, capped by constitution; a bad-luck guard that gives the check after
   three misses in a row fortune; a minute's rest before a skill earns again; civic credits and the unlocks
   they buy; a rest at a home the operator owns, whose item bonus follows the deed's level, is capped by the
   home's comfort (+1 from one kind of furniture standing there, +2 from three, +3 from five) and applies to every
-  check for the next 30 rather than to one skill while an item is in use.
+  check for the next 30 rather than to one skill while an item is in use; on a check that pays, a bonus (twice
+  the credits, 1 in 8), a windfall (five times, 1 in 64) and a find from the shops (1 in 16), each at fixed odds
+  the product prints, with a bonus certain after eleven paying checks without one; and the work that repeats
+  (`src/02_Define_The_Rules/grind.ts`): three jobs at a time, counted in metres driven or walked, in checks that
+  pay, in checks made in one skill or in different skills earned in, each paying a stated multiple of the payout
+  by level; a run of paying checks in a row that adds a twentieth to the next one's credits for each, up to a
+  half, and is halved by a miss; and seven marks a skill at fixed counts of checks made in it, each paying once.
 - **The 5-Whys intent engine** (`intent.ts`): the question-selection tables and the plan mapping are
   this product's own mechanics. The "5 Whys" questioning technique itself is a long-established, public
   root-cause method and is not claimed.

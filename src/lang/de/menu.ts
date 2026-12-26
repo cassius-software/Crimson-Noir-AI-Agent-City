@@ -12,6 +12,7 @@ import type { Translation } from '../catalog.ts'
 
 export const menu = {
   console: ['Konsole', '0qbi3t6'],
+  progress: ['Fortschritt', '079u6hy'],
   garage: ['Garage', '1ia81ho'],
   modelFile: ['Modelldatei', '019loa0'],
   clockBack: ['Uhrzeit −1 h', '1utlt2q'],
