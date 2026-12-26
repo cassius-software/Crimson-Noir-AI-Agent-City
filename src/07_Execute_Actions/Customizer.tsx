@@ -17,8 +17,9 @@
  * eight presets, a "randomise" that asks lookFromSeed for the look the hash would give some other number, a reset to
  * the look the visitor's own seed gives, undo and redo (lookHistory.ts), and the eight saved looks (savedLooks.ts);
  * below, the short shareable code (formatLookCode / parseLookCode, checksummed) to write down or paste. Every change is
- * worn at once: the host writes it to the player's body (engine.setLook) and keeps it (lookStore.ts). On the player's own look, an option a shop sells is locked until it is bought (lookLock.ts): a
- * padlock and the price on it, the shop named under its row, and what the look wore when the card opened kept on.
+ * worn at once: the host writes it to the player's body (engine.setLook) and keeps it (lookStore.ts). On the player's
+ * own look, an option a shop sells is locked until it is bought (lookLock.ts): a padlock and the price on it, the shop
+ * named under its row, and what the look wore when the card opened kept on.
  * "Agents": the player's own agents (08_Swarm/roster.ts), one tab each: a name, pronouns, a role in
  * the player's words, a voice (one of the twelve profiles, or a voice the speech provider knows), and the same
  * wardrobe for their look, worn by the pedestrian hired as them the moment it changes; hiring itself is the
@@ -326,6 +327,8 @@ function FaceView({ view, paint, title, label, width }: { view: FaceDrawing; pai
   const cx = ((left + right) / 2) * (mirrored ? -1 : 1)
   const w = Math.max(0.25, right - left + 0.02)
   const h = top - bottom + 0.03
+  // Each band is edged in its own colour, most of a screen pixel wide, or a small picture shows the seams between them.
+  const edge = mm(Math.max(0.0015, (0.7 * w) / width))
   const drawn: ReactNode[] = []
   const over = marks.map((mark, i) => ({ mark, i })).sort((p, q) => p.mark.order - q.mark.order)
   let next = 0
@@ -335,7 +338,7 @@ function FaceView({ view, paint, title, label, width }: { view: FaceDrawing; pai
   bands.forEach((b, i) => {
     marksUnder(b.order)
     const fill = b.gradient === null ? b.fill : `url(#${id}-${b.gradient})`
-    drawn.push(<polygon key={i} points={b.points} fill={fill} stroke={fill} strokeWidth="0.0015" strokeLinejoin="round" />)
+    drawn.push(<polygon key={i} points={b.points} fill={fill} stroke={fill} strokeWidth={edge} strokeLinejoin="round" />)
   })
   marksUnder(Infinity)
   return (
@@ -392,15 +395,18 @@ const STUCK_SHARE = 0.6
 function useStuck(): [RefObject<HTMLDivElement | null>, boolean] {
   const ref = useRef<HTMLDivElement>(null)
   const [stuck, setStuck] = useState(false)
+  const read = useCallback(() => {
+    const el = ref.current, scroller = el?.closest<HTMLElement>('[data-scroller]')
+    if (!el || !scroller) return
+    const on = scroller.clientHeight >= STUCK_ROOM && el.offsetHeight <= scroller.clientHeight * STUCK_SHARE
+    scroller.style.scrollPaddingTop = on ? `${el.offsetHeight + 8}px` : ''
+    setStuck(on)
+  }, [])
+  // With every draw, before the card brings a section's head into view: the body's picture is taller than the head's.
+  useLayoutEffect(read)
   useEffect(() => {
     const el = ref.current, scroller = el?.closest<HTMLElement>('[data-scroller]')
     if (!el || !scroller) return
-    const read = () => {
-      const on = scroller.clientHeight >= STUCK_ROOM && el.offsetHeight <= scroller.clientHeight * STUCK_SHARE
-      scroller.style.scrollPaddingTop = on ? `${el.offsetHeight + 8}px` : ''
-      setStuck(on)
-    }
-    read()
     const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null
     watch?.observe(scroller)
     watch?.observe(el)
@@ -408,7 +414,7 @@ function useStuck(): [RefObject<HTMLDivElement | null>, boolean] {
       watch?.disconnect()
       scroller.style.scrollPaddingTop = ''
     }
-  }, [])
+  }, [read])
   return [ref, stuck]
 }
 
@@ -441,7 +447,6 @@ function Preview({ look, view, onView, t }: { look: Look; view: PreviewView; onV
 
 // --- The tattoos -------------------------------------------------------------------------------------------------
 
-/** The zones the wardrobe has a slot for (tattoo.ts TATTOO_ZONES, in zone order: the hands, the neck, the nape, the forearms, the left calf and the right ankle). */
 /** A padlock, drawn: the mark of an option a shop sells that is not bought yet (lookLock.ts). */
 function LockGlyph() {
   return (
@@ -466,6 +471,7 @@ function LockLine({ lines, note, t }: { lines: readonly StoreItem[]; note: strin
   )
 }
 
+/** The zones the wardrobe has a slot for (tattoo.ts TATTOO_ZONES, in zone order: the hands, the neck, the nape, the forearms, the left calf and the right ankle). */
 const CARD_ZONES = TATTOO_ZONES.filter((z) => (LOOK_SLOTS as readonly string[]).includes(z.slot)).map((z) => ({ ...z, slot: z.slot as LookSlot }))
 /** The slots the Tattoos section shows (the zones and the ink), never as rows of their own. */
 const isTattooSlot = (slot: LookSlot): boolean => slot === 'tattooInk' || CARD_ZONES.some((z) => z.slot === slot)
@@ -652,11 +658,11 @@ function SavedPlaces({ saved, worn, history, wear, done, t }: {
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); setAsking(null) }} className={`rounded-full px-2.5 py-1 text-[12px] ${t.pill}`} data-action="saved-looks">
         <Chevron open={open} /> Saved looks ({places.filter((p) => p !== null).length} of {SAVED_LOOK_SLOTS})
       </button>
-      <ul ref={grid} id={id} hidden={!open} className={open ? 'mt-2 grid grid-cols-2 gap-2 @md:grid-cols-4' : undefined}>
+      <ul ref={grid} id={id} hidden={!open} className={open ? 'mt-2 grid gap-2 @md:grid-cols-2' : undefined}>
         {open && places.map((p, slot) => {
           if (!p) {
             return (
-              <li key={slot} className={`flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-noir-control border border-dashed p-2 ${t.rule}`} data-place={slot}>
+              <li key={slot} className={`flex min-w-0 items-center justify-between gap-2 rounded-noir-control border border-dashed p-2 ${t.rule}`} data-place={slot}>
                 <span className={`text-[11px] ${t.muted}`}>Place {slot + 1}, empty</span>
                 <button type="button" onClick={() => keep(slot)} aria-label={`Save here, in place ${slot + 1}`} className={`${pill} ${t.pill}`} data-action="save-here">Save here</button>
               </li>
@@ -665,25 +671,29 @@ function SavedPlaces({ saved, worn, history, wear, done, t }: {
           const on = sameLook(p.look, worn)
           const state = on ? 'worn' : history.mark !== null && sameLook(p.look, history.mark) ? 'changed' : null
           return (
-            <li key={slot} className={`flex min-w-0 flex-col items-center gap-1.5 rounded-noir-control border p-2 ${t.rule}`} data-place={slot}>
-              <KeptFace look={p.look} name={p.name} />
-              {/* Worn now, or the look has moved on since it was worn or saved here. */}
-              <span className={`min-h-4 text-[11px] ${t.muted}`} data-kept-state={state ?? undefined}>{state}</span>
-              <KeptName name={p.name} place={slot} rename={(name) => rename(slot, name)} t={t} />
-              <div className="flex flex-wrap justify-center gap-1">
-                <button type="button" aria-pressed={on} aria-label={`Wear ${p.name}`} onClick={() => { setAsking(null); wear(p) }} className={`${pill} ${on ? t.pillOn : t.pill}`} data-action="wear-kept">Wear</button>
-                <button
-                  type="button"
-                  aria-label={asking === slot ? `Replace? Press again to put the look you see in place of ${p.name}` : `Replace ${p.name} with the look you see`}
-                  onClick={() => replace(slot)}
-                  onBlur={() => setAsking(null)}
-                  onPointerLeave={(e) => { if (e.pointerType === 'mouse') setAsking(null) }}
-                  className={`${pill} ${t.pill}`}
-                  data-action="replace-kept"
-                >
-                  {asking === slot ? 'Replace?' : 'Replace'}
-                </button>
-                <button type="button" aria-label={`Delete ${p.name}`} onClick={() => drop(slot)} className={`${pill} ${t.pill}`} data-action="delete-kept">Delete</button>
+            <li key={slot} className={`flex min-w-0 items-center gap-2 rounded-noir-control border p-2 ${t.rule}`} data-place={slot}>
+              <div className="flex w-12 shrink-0 flex-col items-center gap-0.5">
+                <KeptFace look={p.look} name={p.name} />
+                {/* Worn now, or the look has moved on since it was worn or saved here. */}
+                <span className={`min-h-4 text-[11px] ${t.muted}`} data-kept-state={state ?? undefined}>{state}</span>
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <KeptName name={p.name} place={slot} rename={(name) => rename(slot, name)} t={t} />
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" aria-pressed={on} aria-label={`Wear ${p.name}`} onClick={() => { setAsking(null); wear(p) }} className={`${pill} ${on ? t.pillOn : t.pill}`} data-action="wear-kept">Wear</button>
+                  <button
+                    type="button"
+                    aria-label={asking === slot ? `Replace? Press again to put the look you see in place of ${p.name}` : `Replace ${p.name} with the look you see`}
+                    onClick={() => replace(slot)}
+                    onBlur={() => setAsking(null)}
+                    onPointerLeave={(e) => { if (e.pointerType === 'mouse') setAsking(null) }}
+                    className={`${pill} ${t.pill}`}
+                    data-action="replace-kept"
+                  >
+                    {asking === slot ? 'Replace?' : 'Replace'}
+                  </button>
+                  <button type="button" aria-label={`Delete ${p.name}`} onClick={() => drop(slot)} className={`${pill} ${t.pill}`} data-action="delete-kept">Delete</button>
+                </div>
               </div>
             </li>
           )
@@ -711,12 +721,12 @@ const SHUFFLE_PAUSE = 500
 
 /**
  * The wardrobe itself: the presets with undo and redo, the saved looks, the preview, the slot rows in their sections and
- * the code row, over one look; every change goes out through `onChange`, and into the history of who is dressed. With `owns` (the player's own look), an option a shop sells and nobody bought is locked
- * (lookLock.ts heldBy): it shows a padlock and its price, the row says which shop sells it, and pressing it says the
- * line in full instead of wearing it. What the look wore when the card opened (`kept`) stays on, and its option
- * chosen, until it is taken off and the card closed. A preset, Randomise, Reset, a pasted code, a saved look, a
- * shuffle, and a step undone or redone are worn with what the shops still hold put back (fitLook), and the card says
- * what was held.
+ * the code row, over one look; every change goes out through `onChange`, and into the history of who is dressed. With
+ * `owns` (the player's own look), an option a shop sells and nobody bought is locked (lookLock.ts heldBy): it shows a
+ * padlock and its price, the row says which shop sells it, and pressing it says the line in full instead of wearing it.
+ * What the look wore when the card opened (`kept`) stays on, and its option chosen, until it is taken off and the card
+ * closed. A preset, Randomise, Reset, a pasted code, a saved look, a shuffle, and a step undone or redone are worn with
+ * what the shops still hold put back (fitLook), and the card says what was held.
  */
 function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed: number; onChange(look: Look): void; owns?: Owns | null; t: Theme }) {
   const body = worn.body as LookBody
@@ -901,7 +911,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
           </div>
         </div>
         {lockLine(slot, locks.filter((l): l is StoreItem => l !== null))}
-        {slot === 'highlight' && endsNeedLength(worn) && <p className={`mb-2 ml-[92px] text-[11px] leading-snug ${t.muted}`} data-hint="ends">Dipped ends show on longer hair.</p>}
+        {slot === 'highlight' && endsNeedLength(worn) && <p className={`ms-[92px] mb-2 text-[11px] leading-snug ${t.muted}`} data-hint="ends">Dipped ends show on longer hair.</p>}
       </Fragment>
     )
   }
@@ -1064,7 +1074,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
   }
   return (
     <>
-      <div className={`mt-3 flex flex-wrap gap-1.5`} data-row="presets">
+      <div className="mt-3 flex flex-wrap gap-1.5" data-row="presets">
         {LOOK_PRESETS.map((p) => (
           <button
             key={p.name}
@@ -1114,7 +1124,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
 
       <Preview look={worn} view={view} onView={setView} t={t} />
 
-      <div className={`mt-2 border-t ${t.rule}`} data-row="sections">
+      <div className={`mt-2 border-t @md:mt-0 @md:border-t-0 ${t.rule}`} data-row="sections">
         {LOOK_SECTIONS.map((section) => {
           const shown = open === section.name
           const panel = `${ids}-${section.name}`
@@ -1122,7 +1132,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             <section key={section.name} className={`border-b ${t.rule}`} data-section={section.name}>
               <div className="flex flex-wrap items-center gap-x-3 py-1">
                 <h3 id={`${panel}-head`} className="min-w-0 flex-1 basis-32">
-                  <button type="button" aria-expanded={shown} aria-controls={panel} onClick={() => unfold(section.name)} className={`flex min-h-[var(--noir-hit)] w-full items-center gap-2 rounded-noir-control text-left ${FOCUS}`} data-section-head={section.name}>
+                  <button type="button" aria-expanded={shown} aria-controls={panel} onClick={() => unfold(section.name)} className={`flex min-h-[var(--noir-hit)] w-full items-center gap-2 rounded-noir-control text-start ${FOCUS}`} data-section-head={section.name}>
                     <Chevron open={shown} />
                     <span className="shrink-0 text-[13px] font-semibold capitalize">{section.name}</span>
                     {!shown && <span className={`min-w-0 flex-1 text-[11px] leading-snug ${t.muted}`} data-section-hint>{sectionHint(worn, section.name)}</span>}
@@ -1152,7 +1162,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
           <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Code</span>
           <code className="break-all rounded-noir-control border border-noir-control-edge bg-noir-control px-2 py-0.5 font-noir-mono text-[12px]" data-look-code>{code6}</code>
           <button type="button" onClick={copy} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`}>{copied === code6 ? 'Copied' : 'Copy'}</button>
-          <form onSubmit={wearCode} className="flex min-w-0 items-center gap-1.5">
+          <form onSubmit={wearCode} className="flex max-w-full min-w-0 items-center gap-1.5">
             <input
               value={code}
               onChange={(e) => { setCode(e.target.value); setRefused(false) }}
@@ -1161,7 +1171,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
               aria-invalid={refused || undefined}
               spellCheck={false}
               autoComplete="off"
-              className={`w-56 max-w-full px-2 py-0.5 font-noir-mono text-[12px] ${t.field}`}
+              className={`w-56 min-w-0 px-2 py-0.5 font-noir-mono text-[12px] ${t.field}`}
             />
             <button type="submit" className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`}>Wear</button>
           </form>
@@ -1335,7 +1345,7 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
         </div>
 
         {roster && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 px-5" role="tablist" aria-label="Who to dress" data-row="tabs">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 px-5 pb-1.5" role="tablist" aria-label="Who to dress" data-row="tabs">
             <button type="button" role="tab" aria-selected={tab === 'you'} onClick={() => setTab('you')} className={`rounded-full px-2.5 py-0.5 text-[12px] ${tab === 'you' ? t.pillOn : t.pill}`}>You</button>
             {agents.map((a) => (
               <button key={a.name} type="button" role="tab" aria-selected={tab === a.name} onClick={() => setTab(a.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${tab === a.name ? t.pillOn : t.pill}`} data-agent-tab={a.name}>

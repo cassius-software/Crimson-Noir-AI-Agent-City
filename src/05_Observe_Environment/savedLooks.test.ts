@@ -4,8 +4,8 @@
 /**
  * Why does this file exist? It pins the saved looks (savedLooks.ts): what a name may be, the eight places and the
  * ninth's refusal, replacing, removing and putting back, the round trip through storage and every way storage can be
- * wrong (corrupt, oversized, blocked, written by hand or by an older page), one word to each listener per change, and
- * the console's four verbs over the places.
+ * wrong (corrupt, oversized, blocked, written by hand or by an older page), two open tabs that keep each other's looks,
+ * one word to each listener per change, and the console's four verbs over the places.
  * What breaks if it is removed? A bad entry could lose the good ones with it, or a name the city does not show could
  * reach the card.
  */
@@ -150,6 +150,37 @@ test('storage that throws or is not there: the places last the visit', () => {
     assert.deepEqual(s.slots()[0], { name: 'Evening', look: A })
     assert.deepEqual(s.remove(0)?.look, A)
   }
+})
+
+test('two open tabs: what one saves, renames or deletes the other has before it writes, so neither drops the other\'s looks', () => {
+  const store = mapStore()
+  const here = new SavedLooks(store), there = new SavedLooks(store)
+  let told = 0
+  here.onChange(() => { told++ })
+  there.save(A, 'Theirs')
+  there.save(B, 'Theirs too')
+  assert.deepEqual(names(here).slice(0, 2), [null, null], 'not read until this tab is told, or changes something')
+  assert.equal(here.save(C, 'Mine'), 2, 'the first place the other tab left free')
+  assert.deepEqual(names(new SavedLooks(store)).slice(0, 4), ['Theirs', 'Theirs too', 'Mine', null])
+  assert.throws(() => there.save(C, 'mine'), { message: "there is already a look named 'Mine'" })
+  there.remove(0)
+  told = 0
+  here.refresh()
+  assert.deepEqual([names(here).slice(0, 3), told], [[null, 'Theirs too', 'Mine'], 1])
+  const shown = here.slots()
+  here.refresh()
+  assert.deepEqual([here.slots() === shown, told], [true, 1], 'nothing new is no change')
+  assert.throws(() => here.rename(0, 'Gone'), { message: 'there is no look in place 1' })
+  store.map.clear()
+  assert.equal(here.remove(1), null, 'the site\'s data was cleared in the other tab')
+  assert.deepEqual(names(here), Array(SAVED_LOOK_SLOTS).fill(null))
+  // A store that takes no more keeps what it had; what is added here lasts the visit and is not read away again.
+  const full = put([{ name: 'Kept', look: A }])
+  const s = new SavedLooks({ ...full, setItem: () => { throw new Error('quota') } })
+  s.save(B, 'Extra')
+  s.refresh()
+  s.save(C)
+  assert.deepEqual(names(s).slice(0, 4), ['Kept', 'Extra', 'look 3', null])
 })
 
 test('a look saved before the newest slots existed is read with them at 0', () => {

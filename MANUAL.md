@@ -2171,18 +2171,33 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   charcoal suit, camel blazer, navy blazer, burgundy pantsuit, cream pantsuit, navy skirt suit, camel skirt suit),
   dress the picker, each with a figure, a face and a hair style of its own (the five styles among them; the
   charcoal suit under a navy coat, trims and scarves on others).
-- **The card.** A silhouette of the look, from the front and from the left (the body's own rings after the
-  sliders, in the look's colours, the coat and the scarf among them; the tie, the bag and the hose keep the
-  street's own colours, and the trim's lines are the street's alone, its row shows the cloth), above a row per
-  slot: the sliders as sliders (the height read in metres), named options as a segmented control, colours as
-  swatches from the crowd's palettes (under shirt sleeves the jacket's and the trim's rows are not shown), and the
-  tattoos as one section of zone, design family, design and ink (see Tattoos); the presets; Randomise (the look the hash would give some other number);
-  Reset (the look your own seed gives, the first use of the profile seed); and the code, to copy or to paste. The
-  face sliders sit under a face view of their own, the head's rings six times the silhouette's scale, from the
-  front and in profile, with the hair style, the features and the glasses drawn as the street draws them: under
-  the hairline the hair sits behind the face from the front and covers the side of the head back from the temple
-  in profile. Every change is worn at once, and the silhouette moves before the shadow shows it. Esc, the close
-  button or Done puts it away.
+- **The card.** At its top, the presets, Randomise (the look the hash would give some other number), Reset (the look
+  your own seed gives, the first use of the profile seed), Undo, Redo and the saved looks; at its foot the code, to
+  copy or to paste. Between them the rows stand in eight sections, one open at a time: skin, hair, face, makeup, build,
+  clothes, accessories and tattoos. A closed section says in a few words what is chosen in it. The sliders are sliders
+  (the height read in metres), named options a segmented control, colours swatches from the crowd's palettes with the
+  chosen one's name in words beside them (`07_Execute_Actions/lookRows.ts`), and the tattoos a zone, a design family, a
+  design and the ink (see Tattoos). A row that would change nothing on this look is not there: the jacket's and the
+  trim's under shirt sleeves, a scar's tone without a scar, an eye shade without eye makeup.
+  A picture of the look stands over the rows, of the head or of the body, whichever the open section is seen on, with
+  two buttons to see the other. The body is a silhouette from the front and from the left (the body's own rings after
+  the sliders, in the look's colours, the coat and the scarf among them; the tie, the bag and the hose keep the street's
+  own colours, and the trim's lines are the street's alone, its row shows the cloth). The head is its own rings six
+  times as large, from the front and in profile from the left, with the hair style, the features and the glasses drawn
+  as the street draws them: under the hairline the hair sits behind the face from the front and covers the side of the
+  head back from the temple in profile. On it are the eyes' colours, the makeup, the marks, the studs and the hair's
+  second colour, from the numbers the street is painted with (`07_Execute_Actions/facePreview.ts`), and a sentence that
+  says the same to a screen reader. On a tall enough card the picture stays in view while the rows scroll, and a control
+  reached by the keyboard is never brought up under it. Every change is worn at once, and the picture moves before the
+  shadow shows it. Esc, the close button or Done puts the card away.
+- **Shuffle, undo and saved looks.** Hair, face, makeup, clothes, accessories and tattoos each have a Shuffle button,
+  which draws that section again and says what it drew. It never moves what says who a person is rather than what they
+  wear today: the skin and the build have no such button, and headwear, facial hair and hearing devices stay as they
+  are in every shuffle. Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd on a Mac) hold the last fifty steps of
+  each person dressed for as long as the page stays open (`07_Execute_Actions/lookHistory.ts`). A step taken back changes
+  only the rows it had changed, so a coat bought in between stays on. The saved looks are the eight places the console's
+  `look save` fills: each kept look shows its face, its name in a field (letters, digits, spaces, hyphens and
+  apostrophes, up to twenty-four characters), and Wear, Replace, which asks once, and Delete, which Undo brings back.
 - **Shop locks** (`07_Execute_Actions/lookLock.ts`). An option a shop sells is locked on your own look until you buy
   it at that shop: a padlock and the price on the option (a padlock over a swatch), and under its row which shop sells
   it ("Sold at Verrin & Vale Tailors, from 250 cr: buy it there to wear it here"). Pressing a locked option wears
@@ -2196,16 +2211,19 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   coat's seventh colour, which no line sells. A design's rolled sleeves stay free. A design family opens on its first
   design that is free or bought.
   What your look wore when the card opened stays on, and its option stays chosen, until you take it off and close the
-  card; the card names those pieces under the presets ("Kept on from before: Silk tie"). A preset, Randomise, Reset
-  or a pasted code is worn with what the shops still hold put back (a coat goes back to the jacket in the coat's
-  cloth, a tie or a bag comes off), and the card says what it held back ("Worn without what the shops still hold:
-  Overcoat in navy (Verrin & Vale Tailors, 400 cr), …"). Your agents' tabs are not locked: the shops sell to you.
+  card; the card names those pieces under the presets ("Kept on from before: Silk tie"). A preset, Randomise, Reset, a
+  shuffle, a saved look, a step undone or a pasted code is worn with what the shops still hold put back (a coat goes
+  back to the jacket in the coat's cloth, a tie or a bag comes off), and the card says what it held back ("Worn without
+  what the shops still hold: Overcoat in navy (Verrin & Vale Tailors, 400 cr), …"). Your agents' tabs are not locked:
+  the shops sell to you.
 - **Kept here.** The look is kept in this browser only (`localStorage`, key `civic-simulation:look:v1`,
   `05_Observe_Environment/lookStore.ts`), separate from the profile, so a renamed visitor keeps their outfit;
   every stored value goes through `validateLook` on the way in. The record's `v` names its layout: 5 is written
   now; a 4 (the thirty-two slots before the skin word) reads as it is with no vitiligo and no freckles, and a 3 (the
   twenty-nine slots before the layers), a 2 (the twenty slots before the face) and a 1 (the fourteen slots) are read
-  and upgraded.
+  and upgraded. The eight saved looks are kept the same way under a key of their own (`civic-simulation:looks:v1`,
+  `05_Observe_Environment/savedLooks.ts`), each checked by itself, so one bad entry empties one place; two open tabs of
+  the page read each other's changes before they write their own.
 - **Your agents** (`08_Swarm/roster.ts`). The card's second row of tabs holds the agents you make your own, at most
   twelve: type a name (one word, screened under 14A like any name the city shows) and press Add. Each tab sets their
   pronouns (they/them, she/her, he/him, any), a role in your words (one line, at most 48 characters, held to the same

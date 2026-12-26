@@ -27,6 +27,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   they did, and nobody on the street wears the new rows. The console's `look` sets every one.
   `docs/research/character-options.md` gives the sources, says which numbers are judgement, and lists what was left
   out on purpose.
+- **The wardrobe card opens in sections, shows your face, and can shuffle, undo and keep looks.** Its rows stand in
+  eight sections, one open at a time, under a picture of the head or the body that stays in view on a tall enough
+  card and draws the new paint from the street's own numbers (`07_Execute_Actions/facePreview.ts`). Hair, face, makeup,
+  clothes, accessories and tattoos can each be shuffled alone; the skin, the build, headwear, facial hair and hearing
+  devices never are. Undo and Redo hold fifty steps for each person dressed (Ctrl+Z, Ctrl+Shift+Z), and eight looks can
+  be kept, named and worn again, from the card or with `look save`, `look saved`, `look wear` and `look forget`. The
+  chosen colour is named in words beside its swatches.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it

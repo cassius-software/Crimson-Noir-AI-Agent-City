@@ -6,7 +6,7 @@
  * and a Look (03_Spawn_Agents/look.ts), in this browser's localStorage under a key of their own, beside the look worn
  * now (lookStore.ts) and separate from it, so trying something on never touches what was put by. Every storage access
  * is guarded like the worn look's: where the page may not use storage the places work for this visit and are gone with
- * it. Every stored look goes through validateLook on the way in, place by place, so one bad entry is one empty place
+ * it; where two tabs of the page are open, each reads the other's change before it writes its own (refresh). Every stored look goes through validateLook on the way in, place by place, so one bad entry is one empty place
  * and the others stay. A name is the visitor's words for the look, held to what the page can show (the conduct screen,
  * as 08_Swarm/roster.ts holds an agent's), and a look saved without one is called by its place ('look 3'): the page
  * never makes a name out of how someone looks. `savedLooksBridge` is the console's `look save`, `saved`, `wear` and
@@ -61,12 +61,14 @@ export function savedNameProblem(raw: string): string | null {
   return shapeProblem(name) ?? (screen(name).admissible ? null : 'not a name the city can keep: business-casual, please')
 }
 
+/** The record as it is stored, or null: none, or a store the page may not read. */
+function storedRecord(store: ProfileStore | null): string | null {
+  try { return store?.getItem(SAVED_LOOKS_KEY) ?? null } catch { return null }
+}
+
 /** The places read back: always eight. A look outside the wardrobe or a name that is no name is an empty place. */
-function loadPlaces(store: ProfileStore | null): (Place | null)[] {
+function loadPlaces(raw: string | null): (Place | null)[] {
   const places: (Place | null)[] = Array.from({ length: SAVED_LOOK_SLOTS }, () => null)
-  if (!store) return places
-  let raw: string | null
-  try { raw = store.getItem(SAVED_LOOKS_KEY) } catch { return places }
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > RAW_MAX) return places
   let data: unknown
   try { data = JSON.parse(raw) } catch { return places }
@@ -107,11 +109,27 @@ export class SavedLooks {
   #places: (Place | null)[]
   /** What slots() hands out: one frozen list until the next change, so React can compare it by identity. */
   #shown: readonly (SavedLook | null)[]
+  /** The record as this page last read or wrote it: a stored one that differs is another tab's. */
+  #record: string | null
 
   constructor(store: ProfileStore | null = browserStore()) {
     this.#store = store
-    this.#places = loadPlaces(store)
+    this.#record = storedRecord(store)
+    this.#places = loadPlaces(this.#record)
     this.#shown = this.#show()
+  }
+
+  /**
+   * Reads the places again if another tab of the page changed them. The host calls it when the browser says so (its
+   * `storage` event), and every change below calls it first, so a look saved here never drops one saved there.
+   */
+  refresh(): void {
+    const record = storedRecord(this.#store)
+    if (record === this.#record) return
+    this.#record = record
+    this.#places = loadPlaces(record)
+    this.#shown = this.#show()
+    this.#tell()
   }
 
   /** The eight places, first to last: each a name and a look, or null. The same list until something changes. */
@@ -135,6 +153,7 @@ export class SavedLooks {
     const valid = validateLook(look)
     if (!valid) throw new Error('not a look from this wardrobe')
     if (slot !== undefined) this.#check(slot)
+    this.refresh()
     // The name's own trouble is said before the places', so a name is never typed twice for nothing.
     const given = name === undefined ? null : this.#name(name, slot ?? -1)
     const at = slot ?? this.#places.indexOf(null)
@@ -148,6 +167,7 @@ export class SavedLooks {
   /** Gives the look in place `slot` (0 to 7) another name; throws the reason it cannot. */
   rename(slot: number, name: string): void {
     this.#check(slot)
+    this.refresh()
     const was = this.#places[slot]
     if (!was) throw new Error(`there is no look in place ${slot + 1}`)
     const next = this.#name(name, slot)
@@ -158,6 +178,7 @@ export class SavedLooks {
 
   /** Empties place `slot` (0 to 7) and returns what was there, or null: save(was.look, was.name, slot) puts it back. */
   remove(slot: number): SavedLook | null {
+    this.refresh()
     const was = this.#places[slot] ?? null
     if (!was) return null
     const { name, look } = was
@@ -192,9 +213,15 @@ export class SavedLooks {
 
   #keep(): void {
     this.#shown = this.#show()
+    const record = JSON.stringify({ v: SAVED_LOOKS_VERSION, looks: this.#places.map((p) => p && { name: p.withheld ?? p.name, look: p.look }) })
     try {
-      this.#store?.setItem(SAVED_LOOKS_KEY, JSON.stringify({ v: SAVED_LOOKS_VERSION, looks: this.#places.map((p) => p && { name: p.withheld ?? p.name, look: p.look }) }))
+      this.#store?.setItem(SAVED_LOOKS_KEY, record)
+      if (this.#store) this.#record = record
     } catch { /* storage unavailable: the places last the visit */ }
+    this.#tell()
+  }
+
+  #tell(): void {
     for (const fn of [...this.#listeners]) fn()
   }
 }

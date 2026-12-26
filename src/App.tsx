@@ -109,7 +109,7 @@ import { loadHomes, saveHomes, type HomeRecord } from './05_Observe_Environment/
 import { carry, loadStaff, postOf, postTo, saveStaff, standDownAt, type StaffRecord } from './05_Observe_Environment/staffStore.ts'
 import { loadProfile, seedFromName, type Profile } from './05_Observe_Environment/profile.ts'
 import { loadLook, saveLook } from './05_Observe_Environment/lookStore.ts'
-import { SavedLooks, savedLooksBridge } from './05_Observe_Environment/savedLooks.ts'
+import { SAVED_LOOKS_KEY, SavedLooks, savedLooksBridge } from './05_Observe_Environment/savedLooks.ts'
 import { loadGarage, saveGarage, withGarageBuild, type Garage } from './05_Observe_Environment/garageStore.ts'
 import { describeLook, heightScale, LOOK_SLOTS, lookFromSeed, lookSwatch, type Look, type LookChange } from './03_Spawn_Agents/look.ts'
 import { PLAYER_INDEX } from './03_Spawn_Agents/crowdCompute.ts'
@@ -1114,6 +1114,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [savedLooks] = useState(() => new SavedLooks())
   // As the engine effect reads it: the store never changes, so it is no dep of the effect (accessWiring.test.ts pins them).
   const savedLooksRef = useRef(savedLooks)
+  // Another tab of the page changed them (a null key: the site's data was cleared): the places here follow it.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === SAVED_LOOKS_KEY || e.key === null) savedLooks.refresh() }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [savedLooks])
   // The player's own agents (08_Swarm/roster.ts): the card's second tab and the console's `agent` share it; the engine
   // reads who a hired pedestrian goes by for their prompts, and `say` speaks them in their own provider voice.
   const [roster] = useState(() => new Roster())

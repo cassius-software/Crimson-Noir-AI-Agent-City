@@ -541,6 +541,7 @@ test('the card\'s undo and saved looks: every change of the look is a step, take
   assert.ok(card.includes('if (asking === slot) keep(slot)\n    else setAsking(slot)'))
   const app = read('../App.tsx')
   assert.match(app, /<Customizer\n(?:\s+\w+=\{[^\n]*\}\n)*\s+saved=\{savedLooks\}\n/)
+  assert.match(app, /if \(e\.key === SAVED_LOOKS_KEY \|\| e\.key === null\) savedLooks\.refresh\(\) \}\n\s+window\.addEventListener\('storage', onStorage\)/, 'what another tab keeps is read')
   assert.equal(app.match(/new SavedLooks\(/g)?.length, 1, 'one store: the console\'s and the card\'s')
 })
 
