@@ -18,10 +18,13 @@
  * region plan box uses them, and screens the taglines. The homes' workstations (homeSeats, what engine.ts lists for the
  * team runner) are listed in reading order only in owned homes and never in a network room, with rows that are a
  * TeamRoom, a doorstep that can be walked to, a standing point inside the lot facing the screen, and kinds no desk of
- * the dispatcher knows; and staffFigures draws only the agents who stand there now, in their dress.
+ * the dispatcher knows; and staffFigures draws only the agents who stand there now, in their dress. The pieces a look
+ * meets (homeUses, what engine.ts homeUse picks from) are every piece an owned home draws, with a use or without, each
+ * in its look box at its own floor's height, and none in a network room or of a show home; offerAt gives the use of the
+ * nearest one the head's look ray meets, whichever way the doorway faces, and nothing from behind a piece without one.
  * What breaks if it is removed? A home could draw the street floor, a piece of a line not owned, a show home over the
  * owner's own layout, furniture in a network room that does not know it, more boxes than the mesh holds, or solids
- * the realm refuses, and only a browser would show it.
+ * the realm refuses, or E could use a piece the player is not looking at, and only a browser would show it.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -41,16 +44,18 @@ import {
   DEFAULT_FINISH, FINISHES, FLOORS, GLASS, HOME_STAGING, OVERLAY, SHAPES, SHAPE_IDS, SKY_STAGING, WALLS, canPlace, finishDefault, floorOverlay, footprint, renderBoxes,
   solidBox, wallPanels, type Piece, type RoomBox,
 } from '../02_Define_The_Rules/homeLayout.ts'
+import { USE, lineUse } from '../02_Define_The_Rules/homeUse.ts'
 import { regionPlacement } from '../01_Initialize_World/region/placement.ts'
 import { freshHomes, layoutOf, withHome, type HomeRecord } from '../05_Observe_Environment/homeStore.ts'
 import { onRoad } from '../03_Spawn_Agents/skills.ts'
 import { deskAt } from '../06_Make_Decisions/dispatch.ts'
 import type { TeamRoom } from '../08_Swarm/team.ts'
+import { EYE_HEIGHT, aimRay, type AimRay } from './head.ts'
 import { itemById } from './storeCatalog.ts'
 import { REAL_PLACES } from '../../tools/world/real-places.mjs'
 import {
-  CITY_LINES, CURSOR, EYE, FINISH_STYLE, HOME_BOXES, floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, staffFigures, worldBoxOf, type Draft,
-  type HomeSeat, type StaffPost,
+  CITY_LINES, CURSOR, EYE, FINISH_STYLE, HOME_BOXES, floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, homeUses, offerAt, staffFigures, worldBoxOf,
+  type Draft, type HomeSeat, type StaffPost,
 } from './homeView.ts'
 
 // Vite's `?raw` import, for Node (shadowShaders.test.ts's hook): world.ts and regionWorld.ts reach WGSL that way.
@@ -587,6 +592,105 @@ test('homeSeats: a workstation upstairs is named for the sky floor and stands at
   assert.deepEqual(homeSeats(PAGE_HOMES, record, 1 << 6, ALL_LINES, [], { room: false, base: 0 }), [])
   // The sky floors' show homes: no workstation, and both stage piece by piece.
   for (const staged of SKY_STAGING) assert.equal(staged.filter((p) => p.id === 168).length, 0)
+})
+
+/** The room a look is tried in: the brownstone with a bed, a plant before it, a sofa and a bookcase, all along its back wall but the plant. */
+const LOOKED: readonly Piece[] = [P(169, 12, 16), P(177, 13, 20), P(163, 4, 16), P(164, 20, 16)]
+
+/**
+ * A piece's look box written out: its collider in the city (homeSolids) raised by `ground`, USE.grow wider on each side,
+ * from the room's floor `floor` to the collider's top or USE.top over the ground, whichever is higher.
+ */
+const lookBoxBy = (h: Home, p: Piece, floor: number, ground: number): number[] => {
+  const [x0, , z0, x1, y1, z1] = homeSolids(h, [p], ground)
+  return [x0 - USE.grow, floor, z0 - USE.grow, x1 + USE.grow, Math.max(y1, ground + USE.top), z1 + USE.grow]
+}
+
+test('homeUses lists every piece the owned homes draw, in the order they are drawn, each with its look box in the city, its use and what the page is told of it', () => {
+  const loft = [P(163, 1, 23, 3), P(174, 20, 24)]
+  const record = recordOf([loft, LOOKED])
+  for (const [home, layout] of [[0, loft], [1, LOOKED]] as const) assert.deepEqual(homePlaced(home, record, 0b11, ALL_LINES), layout, `home ${home}: every piece fits`)
+  const list = homeUses(CITY_HOMES, record, 0b11, ALL_LINES, { room: false, base: 0 })
+  assert.deepEqual(list.map((p) => [p.room, p.id, p.c, p.r, p.use]), [
+    [0, 163, 1, 23, 'rest'], [0, 174, 20, 24, null],
+    [1, 169, 12, 16, 'rest'], [1, 177, 13, 20, null], [1, 163, 4, 16, 'rest'], [1, 164, 20, 16, 'lessons'],
+  ], 'the lamp and the plant have no use, and are listed: they hide what stands behind them')
+  const drawn = [...loft, ...LOOKED]
+  drawn.forEach((p, i) => {
+    const at = list[i]
+    near(at.box, lookBoxBy(CITY_HOMES[at.room], p, 0, 0), `room ${at.room}'s line ${p.id}`)
+    assert.deepEqual(at.offer, at.use === null ? null : { room: at.room, id: p.id, kind: at.use, c: p.c, r: p.r }, 'what the engine hands the page, or nothing')
+  })
+  // Read-only all the way down, and the same again for the same homes, record and owned deeds and lines.
+  for (const x of [list, ...list, ...list.map((p) => p.box), ...list.map((p) => p.offer)]) assert.ok(Object.isFrozen(x))
+  assert.deepEqual(homeUses(CITY_HOMES, record, 0b11, ALL_LINES, { room: false, base: 0 }), list)
+})
+
+test('homeUses lists nothing in a network room, of a show home, of a line not owned or of a piece that does not fit', () => {
+  const record = recordOf([null, LOOKED])
+  const ids = (deeds: number, lines: number, room = false, r = record) => homeUses(CITY_HOMES, r, deeds, lines, { room, base: 0 }).map((p) => p.id)
+  assert.deepEqual(ids(0b10, ALL_LINES), [169, 177, 163, 164])
+  assert.deepEqual(ids(0b10, ALL_LINES, true), [], 'none in a network room, whose realm keeps every piece off')
+  // Every show home stages something with a use; on sale it offers none of it, and owned it has left.
+  for (const staged of [...HOME_STAGING, ...SKY_STAGING]) assert.ok(staged.some((p) => lineUse(p.id) !== null))
+  assert.deepEqual(ids(0, ALL_LINES), [], 'not owned')
+  assert.deepEqual(ids(0, ALL_LINES, false, freshHomes()), [])
+  assert.deepEqual(ids(ALL_DEEDS, ALL_LINES, false, freshHomes()), [], 'owned, each its own (empty) layout')
+  assert.deepEqual(ids(0b10, bit(164) | bit(177)), [177, 164], 'a line not owned does not stand')
+  assert.deepEqual(ids(0b10, ALL_LINES, false, recordOf([null, [P(169, 12, 3), P(163, 4, 16)]])), [163], 'the brownstone has no row 3: the bed is not placed there')
+})
+
+test('homeUses: a sky floor\'s pieces follow the halls\' with the deed\'s bit, at its floor\'s height; a region\'s halls stand on its paved floor', () => {
+  const pent = CITY_HOMES[3], y = pent.sky!.y
+  const hall = P(163, 4, 8), up = P(163, 13, 9)
+  assert.equal(canPlace(3, [], hall), 'ok')
+  assert.equal(canPlace(7, [], up), 'ok')
+  const record = withHome(withHome(freshHomes(), 7, layoutOf(1, 0, [up], [])), 3, layoutOf(1, 1, [hall], []))
+  const list = homeUses(CITY_HOMES, record, 1 << 3, ALL_LINES, { room: false, base: 0 })
+  assert.deepEqual(list.map((p) => p.offer), [{ room: 3, id: 163, kind: 'rest', c: 4, r: 8 }, { room: 7, id: 163, kind: 'rest', c: 13, r: 9 }], 'the room is the sky floor\'s own')
+  near(list[0].box, lookBoxBy(pent, hall, 0, 0), 'in the hall')
+  near(list[1].box, lookBoxBy(pent, up, y, y), 'on the sky floor')
+  assert.equal(list[1].box[1], y)
+  assert.deepEqual(homeUses(CITY_HOMES, record, ALL_DEEDS & ~(1 << 3), ALL_LINES, { room: false, base: 0 }), [], 'the sky floor goes with its own deed alone')
+  // A region paves its halls' floors SURFACE.sidewalk up and draws the pieces through them from the ground: the box
+  // starts on the paving and its top is where the piece's is. A sky floor stands at its own height either way.
+  const region = homeUses(CITY_HOMES, record, 1 << 3, ALL_LINES, { room: false, base: SURFACE.sidewalk })
+  near(region[0].box, lookBoxBy(pent, hall, SURFACE.sidewalk, 0), 'in a region\'s hall')
+  assert.deepEqual(region[1].box, list[1].box)
+})
+
+test('offerAt: the head\'s look is offered the use of the nearest piece it meets, across the room and whichever way the doorway faces; a piece without a use hides the one behind it', () => {
+  const [bed, plant, sofa, bookcase] = LOOKED
+  const ray: AimRay = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: -1 }
+  for (const side of SIDES) {
+    const h = homeOn(1, side)
+    const pieces = homeUses([h], recordOf([null, LOOKED]), 0b10, ALL_LINES, { room: false, base: 0 })
+    /** The offer to a head standing at (u, v) of the room and turned to the point (tu, tv) of it, `ty` up: the pose the engine's rig holds, through aimRay. */
+    const offer = (u: number, v: number, tu: number, tv: number, ty: number) => {
+      const eye = toWorld(h, u, v), at = toWorld(h, tu, tv)
+      const dx = at.x - eye.x, dz = at.z - eye.z
+      return offerAt(pieces, aimRay({ x: eye.x, y: EYE_HEIGHT, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(ty - EYE_HEIGHT, Math.hypot(dx, dz)) }, ray))
+    }
+    const lookAt = (u: number, v: number, p: Piece) => {
+      const [u0, v0, u1, v1, , top] = solidBox(p)!
+      return offer(u, v, (u0 + u1) / 2, (v0 + v1) / 2, top / 2)
+    }
+    assert.deepEqual(lookAt(8, 5, bookcase), { room: 1, id: 164, kind: 'lessons', c: 20, r: 16 }, `side ${side}`)
+    assert.deepEqual(lookAt(12, 4, sofa), { room: 1, id: 163, kind: 'rest', c: 4, r: 16 }, `side ${side}: 16 m away, by the doorway`)
+    // Straight behind the plant the bed is hidden, and the plant has no use to offer; a few steps aside it is in view.
+    const across = -GRID_HALF + (plant.c + 0.5) * CELL
+    assert.equal(lookAt(8, across, bed), null, `side ${side}: the plant is in front`)
+    assert.equal(lookAt(8, across, plant), null)
+    assert.deepEqual(lookAt(8, -6, bed), { room: 1, id: 169, kind: 'rest', c: 12, r: 16 }, `side ${side}`)
+    // The piece's own frozen offer, the same object at every look.
+    assert.equal(lookAt(8, -6, bed), pieces[0].offer)
+    // Toward the foot of the back wall behind the bed the look comes down into the bed's box (USE.top tall); a little
+    // higher it passes over it, and meets nothing. Out through the doorway there is nothing either.
+    assert.equal(offer(8, -6, 0, -2.4, USE.top - 0.1), pieces[0].offer, `side ${side}`)
+    assert.equal(offer(8, -6, 0, -2.4, USE.top + 0.1), null, `side ${side}: just over the bed`)
+    assert.equal(offer(8, 0, 20, 0, EYE_HEIGHT), null, `side ${side}: out through the doorway`)
+    assert.equal(offerAt([], ray), null)
+  }
 })
 
 test('a sky floor\'s draft and solids: the ghost and the marker at its height, inside its plan; the solids raised and taken by its frame', () => {

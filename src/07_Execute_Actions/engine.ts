@@ -30,9 +30,9 @@
  * never bodies in the physics realm; the room's chat and pings become captions, a peer's voice a placed voice.
  * The progression stays the host's too: player 1's own deeds (a car boarded with the door key; the clock, ghost and
  * rain keys) are handed to App through onDeed, and a check App reports back is cued by checkCue as a head-locked chime
- * and, with haptics on, a short tap on the pad or the phone. The engine imports no keeper and keeps no record.
- * So is the homes' furnishing: App hands in its record and what is owned (setFurnishings); the engine draws it
- * (homeView.ts), sends the realm only solids that changed, never in a network room, and poses the draft camera.
+ * and, with haptics on, a short tap on the pad or the phone. The engine imports no keeper and keeps no record. So is
+ * the homes' furnishing: App hands in its record and what is owned (setFurnishings); the engine draws it (homeView.ts),
+ * sends the realm only changed solids, never in a network room, poses the draft camera and names a piece's use (onUse).
  * App.tsx owns the requestAnimationFrame loop and calls frame(). Beside that loop, a PerformanceObserver on the
  * browser's `longtask` entries (longTasks.ts) writes one silent console line per main-thread stall over 50 ms,
  * with the heap and the live worker count, so a micro-stutter leaves evidence; where the API is missing it is a no-op.
@@ -92,7 +92,10 @@ import {
 } from '../05_Observe_Environment/governor.ts'
 import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, type CarTuning, type VehicleKind } from './car.ts'
 import { itemById } from './storeCatalog.ts'
-import { floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, roomName, staffFigures, type Draft, type FloorWhere, type HomeSeat, type StaffPost } from './homeView.ts'
+import {
+  floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, homeUses, offerAt, roomName, staffFigures,
+  type Draft, type FloorWhere, type HomeSeat, type HomeUse, type LookPiece, type StaffPost,
+} from './homeView.ts'
 import { FleetView } from './fleetView.ts'
 import { BuiltCars } from './builtCar.ts'
 import type { Build } from './carBuild.ts'
@@ -735,6 +738,13 @@ export class Engine {
   private seatsFrom: readonly unknown[] = []
   private seats: readonly HomeSeat[] = Object.freeze([])
   /**
+   * The pieces a look meets in the rooms the player owns (homeView.ts homeUses), one list a room, as last built, and
+   * what they were built from. That is kept field by field and written over, so that a look between changes allocates
+   * nothing (lookPiecesIn); a null record is no list yet, before the first look in a room the player owns.
+   */
+  private readonly lookPiecesFrom: { record: HomeRecord | null; deeds: number; lines: number; shared: boolean } = { record: null, deeds: 0, lines: 0, shared: false }
+  private lookPieces: readonly (readonly LookPiece[])[] = []
+  /**
    * Per room (the halls by property index, then the sky floors), the solids last sent to the realm ('home') as text: ''
    * for none (the realm starts with no set), null when the realm's copy is not known. A network room refuses the
    * command, even one queued just before the room began, so joining forgets them all and leaving sends every room afresh.
@@ -891,7 +901,10 @@ export class Engine {
    * their prompt. Read-only: nothing of it goes back to the crowd.
    */
   private readonly people = new PersonReadings()
-  /** The ping: the head's look ray, the last thing it met, the board of marks standing, and a point to project them. */
+  /**
+   * The ping: the head's look ray (homeUse's too: each writes it before reading it), the last thing it met, the
+   * board of marks standing, and a point to project them.
+   */
   private readonly ray: AimRay = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: -1 }
   private readonly lastPick: Pick = { kind: 'point', index: -1, x: 0, y: 0, z: 0, distance: 0 }
   private readonly pings = new PingBoard()
@@ -959,9 +972,16 @@ export class Engine {
   onPadUi: ((ui: number) => void) | null = null
   /**
    * The host's: a home's doorstep card asked for (E or B on foot inside home `home`, its property index, with no car in
-   * reach to take the E). Null: nothing opens.
+   * reach and no piece's use at hand to take the E). Null: nothing opens.
    */
   onHome: ((home: number) => void) | null = null
+  /**
+   * The host's: a piece of the player's own furniture used (useHome: E on foot in a home they own with the look on a
+   * piece that has a use and no car in reach, or the prompt's own tap). It is told what the piece is for and which
+   * piece it is; what that opens is the page's alone, and nothing of it reaches the realm. Null: the E goes on to the
+   * doorstep card.
+   */
+  onUse: ((use: HomeUse) => void) | null = null
   /**
    * The host's progression hand-off (App.tsx: the page's keeper earns the skill): called with the skill a deed of the
    * player's own earns, from a key frame() takes or a car door the player opened (received()). Null: the city earns
@@ -2302,6 +2322,42 @@ export class Engine {
   }
 
   /**
+   * The use of the piece the player looks at in a home of their own (homeView.ts HomeUse), or null for none. The head's
+   * look ray (head.ts aimRay, as a ping takes it) meets that room's pieces and the nearest one is picked, from wherever
+   * in the room the player stands, because a use never asks for a walk; a piece without a use hides the one behind it.
+   * The room is the one the last frame's head stood in (homeHere), so the look and the room are of one moment.
+   *
+   * Null at the wheel, in a network room (whose realm keeps every piece off), under a headset (the prompt is the
+   * page's, and nothing in the headset would show it), with the doorstep card open, while the home is furnished, with a
+   * shop's catalogue open, while the host suspends the game's input (the console or a card is up, and a pad's edges
+   * queue even then), once the city has stopped, and in a room whose deed the player does not own.
+   *
+   * Cheap enough to read every frame: outside every home it is one comparison, and inside one it allocates nothing. The
+   * pieces are a kept list (lookPiecesIn) and the answer is the piece's own frozen offer, so the same object comes back
+   * while the look rests on that piece and nothing about the home changes.
+   */
+  get homeUse(): HomeUse | null {
+    const room = this.homeHere
+    if (room < 0 || this.halted || this.disposed || this.netRoom || this.sim.state.driving >= 0 || this.rig.headset) return null
+    if (this.homeCard !== null || this.furnishHome !== null || this.showroom !== null || this.input.suspended) return null
+    if (((this.homeDeeds >>> deedOf(room)) & 1) !== 1) return null
+    return offerAt(this.lookPiecesIn(room), aimRay(this.rig.pose, this.ray))
+  }
+
+  /**
+   * Uses the piece the player looks at (homeUse) through the host (onUse), which is told the use and does the rest.
+   * Nothing is sent to the realm and the engine keeps nothing of it. `interact` is the E key's (and the pad's south
+   * button's) ask: openHome's rule, so a car in reach keeps the press for its door. Returns whether it did; with no use
+   * at hand it does not, and the E goes on to the doorstep card.
+   */
+  useHome(interact = false): boolean {
+    const at = this.sim.state.avatar, use = this.homeUse
+    if (!use || !this.onUse || (interact && this.nearestCar(at.x, at.z, ENTER_RANGE) >= 0)) return false
+    this.onUse(use)
+    return true
+  }
+
+  /**
    * The room whose home the avatar stands in, (x, z) with the feet at `feetY`: the hall's property index, or its sky
    * floor's room (7 or 8) once the feet are over half the floor's height (nothing in a hall stands that high, and a
    * floor is at least 60 m up); −1 outside every home.
@@ -2579,6 +2635,22 @@ export class Engine {
       this.seats = homeSeats(this.homes, this.homeRecord, this.homeDeeds, this.homeLines, this.homeStaff, { room: this.netRoom, base: this.homeBase })
     }
     return this.seats
+  }
+
+  /**
+   * Room `room`'s pieces as a look meets them (homeView.ts homeUses), none in a room whose deed is not owned. The lists
+   * are built again only when the furnishing (by identity), the owned deeds, the owned lines or the network room
+   * changed: a committed edit or a purchase does that, a frame never does. One list a room, because a look reaches past
+   * a room's walls and must not meet the next home's furniture.
+   */
+  private lookPiecesIn(room: number): readonly LookPiece[] {
+    const from = this.lookPiecesFrom
+    if (from.record !== this.homeRecord || from.deeds !== this.homeDeeds || from.lines !== this.homeLines || from.shared !== this.netRoom) {
+      from.record = this.homeRecord; from.deeds = this.homeDeeds; from.lines = this.homeLines; from.shared = this.netRoom
+      const all = homeUses(this.homes, this.homeRecord, this.homeDeeds, this.homeLines, { room: this.netRoom, base: this.homeBase })
+      this.lookPieces = Array.from({ length: ROOM_COUNT }, (_, k) => all.filter((p) => p.room === k))
+    }
+    return this.lookPieces[room]
   }
 
   /**
@@ -3322,9 +3394,10 @@ export class Engine {
     // the clock, ghost and rain keys earn Optics and cinema. The setters behind them stay silent, because the console,
     // scripts and agents' acts share them and the console earns for its own commands.
     // Inside a shop on foot, E opens its catalogue unless a car is in reach to take it (storefronts.ts); B opens it
-    // whether or not a car is near. Inside a home (properties.ts), E and B open its doorstep card the same way. Only a
-    // press that went to the door is stamped.
-    if (input.take('interact') && !this.browse(true) && !this.openHome(true)) { this.doorPressedAt = performance.now(); this.interact() }
+    // whether or not a car is near. Inside a home (properties.ts), E and B open its doorstep card the same way, except
+    // that in a home of the player's own an E with the look on a piece that has a use goes to that use first (useHome).
+    // B always has the card. Only a press that went to the door is stamped.
+    if (input.take('interact') && !this.browse(true) && !this.useHome(true) && !this.openHome(true)) { this.doorPressedAt = performance.now(); this.interact() }
     // At the wheel B asks for the Garage (nothing else answers it there); the press is taken here, so the line below
     // finds none.
     if (driving >= 0 && input.take('browse')) this.openGarage()
@@ -4083,6 +4156,7 @@ export class Engine {
     const kernel = this.kernelStats()
     const pings = this.pingMarks()
     const beacon = this.beaconMark()
+    const use = this.homeUse
     const fps = mean > 0 ? 1000 / mean : 0
     const clock = formatClock(this.hours)
     const speedKmh = Math.abs(speed) * 3.6
@@ -4147,6 +4221,8 @@ export class Engine {
         ...(this.shopHere >= 0 && { shop: { index: this.shopHere, kind: this.shops[this.shopHere].kind, name: this.shops[this.shopHere].name, showroom: this.showroom !== null } }),
         // The home the avatar stands in (properties.ts), for the HUD's chip and the card; absent outside every home.
         ...(this.homeHere >= 0 && { home: this.homeView(this.homeHere) }),
+        // The use of the piece they look at in a home of their own (homeUse), for the prompt; absent with none at hand.
+        ...(use && { use }),
         // The car at the wheel, for the HUD's Garage chip and the card; absent on foot.
         ...(st.driving >= 0 && { car: { index: st.driving, kind: kindOf(this.sim.meta.kind[st.driving]).id, built: this.built.buildOf(st.driving) !== null, stopped: Math.abs(speedKmh) < GARAGE_ORBIT.stopped * 3.6, showroom: this.carShow !== null } }),
         ownedHomes: this.ownedHomes,

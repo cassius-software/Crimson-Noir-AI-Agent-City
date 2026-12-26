@@ -94,19 +94,23 @@ export interface UseTarget { readonly box: UseBox; readonly use: UseKind | null 
 /** A look: from (ox, oy, oz) along (dx, dy, dz), in the world. The direction need not be a unit one. */
 export interface UseRay { readonly ox: number; readonly oy: number; readonly oz: number; readonly dx: number; readonly dy: number; readonly dz: number }
 
-/** The slab test's running interval, m along the ray (module scratch, so pickUse allocates nothing). */
-let near = 0, far = 0
+/**
+ * The slab test's running interval, m along the ray: [where it enters, where it leaves]. It is module scratch, so that
+ * pickUse allocates nothing, and a typed array, because a number is written into one in place; a module variable would
+ * make a new object of every fraction written to it, some ninety a look in a full room.
+ */
+const span = new Float64Array(2)
 
-/** Narrows [near, far] to where o + t · d lies between lo and hi; the interval is empty once near > far. */
+/** Narrows `span` to where o + t · d lies between lo and hi; it is empty once its first number passes its second. */
 function slab(o: number, d: number, lo: number, hi: number): void {
   if (d === 0) {
     // Along the faces: the ray stays between them all the way, or never comes between them.
-    if (o < lo || o > hi) near = Infinity
+    if (o < lo || o > hi) span[0] = Infinity
     return
   }
   const a = (lo - o) / d, b = (hi - o) / d
-  near = Math.max(near, Math.min(a, b))
-  far = Math.min(far, Math.max(a, b))
+  span[0] = Math.max(span[0], Math.min(a, b))
+  span[1] = Math.min(span[1], Math.max(a, b))
 }
 
 /** Whether `b` is a box a ray can be tested against: six finite numbers, no low corner past its high one. */
@@ -125,23 +129,24 @@ function sound(b: UseBox): boolean {
  */
 export function pickUse(boxes: readonly UseTarget[], ray: UseRay): number {
   const { ox, oy, oz } = ray
-  // The direction is scaled by its largest part before its length is taken, so no finite direction overflows.
+  // The direction is scaled by its largest part before its length is taken, so no finite direction overflows (and a
+  // plain square root will do: Math.hypot makes an array of what it is given).
   const most = Math.max(Math.abs(ray.dx), Math.abs(ray.dy), Math.abs(ray.dz))
   if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(oz) || !Number.isFinite(most) || most === 0) return -1
   const sx = ray.dx / most, sy = ray.dy / most, sz = ray.dz / most
-  const length = Math.hypot(sx, sy, sz)
+  const length = Math.sqrt(sx * sx + sy * sy + sz * sz)
   const dx = sx / length, dy = sy / length, dz = sz / length
   let best = -1, nearest = Infinity
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i].box
     if (!sound(b)) continue
-    near = 0
-    far = USE.reach
+    span[0] = 0
+    span[1] = USE.reach
     slab(ox, dx, b[0], b[3])
     slab(oy, dy, b[1], b[4])
     slab(oz, dz, b[2], b[5])
-    // The direction is a unit one here, so `near` is the distance to where the ray enters, m.
-    if (near <= far && near < nearest) { best = i; nearest = near }
+    // The direction is a unit one here, so span[0] is the distance to where the ray enters, m.
+    if (span[0] <= span[1] && span[0] < nearest) { best = i; nearest = span[0] }
   }
   return best
 }
