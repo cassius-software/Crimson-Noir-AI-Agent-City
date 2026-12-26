@@ -19,6 +19,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
+import { EN } from '../lang/en/index.ts'
+import { setLang, stateFor, tr } from '../lang/store.ts'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 const APP = read('../App.tsx')
@@ -89,8 +91,8 @@ test('the card: an alertdialog with data-act over the console and under the reco
   assert.match(read('./terminal/Terminal.tsx'), /\.r0-root\{position:absolute;top:0;left:0;right:0;z-index:9999;/, 'over the console')
   assert.match(RECOVERY, /className="ui-zoom fixed inset-0 z-\[10001\] /, 'under the recovery card')
   // Refuse first in DOM order (a pad's south face button presses the first button when none is focused), both min-h-11.
-  const buttons = [...CARD.matchAll(/<button [\s\S]*?>(Refuse|Allow)<\/button>/g)]
-  assert.deepEqual(buttons.map((m) => m[1]), ['Refuse', 'Allow'])
+  const buttons = [...CARD.matchAll(/<button [\s\S]*?>\{tr\('act\.(refuse|allow)'\)\}<\/button>/g)]
+  assert.deepEqual(buttons.map((m) => m[1]), ['refuse', 'allow'])
   for (const m of buttons) {
     assert.match(m[0], /className=\{`\$\{BUTTON\} /, `${m[1]} wears BUTTON`)
     assert.match(m[0], /disabled=\{decided\}/, `${m[1]} is dead after the first press`)
@@ -111,36 +113,36 @@ test('the card: an alertdialog with data-act over the console and under the reco
   const code = CARD.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
   assert.doesNotMatch(code, /Escape|\bEsc\b/, 'Esc is the console\'s: the card has no Escape handler')
   assert.match(CARD, /usePadNav\(root\)/)
-  assert.match(CARD, /\{termOpen \? HINT_CONSOLE : HINT_KEYS\}/)
+  assert.match(CARD, /\{termOpen \? tr\('act\.hintConsole', \{ yes: 'y', no: 'n' \}\) : tr\('act\.hintKeys', \{ yes: 'Y', no: 'N' \}\)\}/, 'the console\'s lines and the keys\' names stay as typed')
   // The safe-area padding is RecoveryCard's, to the character.
   const padding = (src: string) => src.match(/const SAFE_PADDING = \{\n\s+padding: '([^']+)',\n\} as const/)?.[1]
   assert.ok(padding(CARD))
   assert.equal(padding(CARD), padding(RECOVERY))
   // The card knows the proposal's type, the pad reader and the editable-target rule: no engine, bridge value or renderer.
   const imports = [...CARD.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gm)].map((m) => m[1])
-  assert.deepEqual(imports, ['react', '../04_Connect_Hardware/input.ts', './operator.ts', './padNav.ts'])
+  assert.deepEqual(imports, ['react', '../04_Connect_Hardware/input.ts', '../lang/store.ts', '../lang/useLang.ts', './operator.ts', './padNav.ts'])
   assert.match(CARD, /^import type \{ PendingAct \} from '\.\/operator\.ts'$/m, 'a type only')
   assert.doesNotMatch(code, /engine\.ts|three\/|bridge\.ts|acts\.ts|actions\.ts/, 'the card runs nothing: no engine, no keeper, no catalogue')
 })
 
 test('content: everything the card, the HUD line and the toasts show passes 14A, with no exclamation mark and no syntax', () => {
-  const word = (name: string) => {
-    const v = CARD.match(new RegExp(`^const ${name} = '([^']*)'$`, 'm'))?.[1]
-    assert.ok(v, name)
-    return v
-  }
+  setLang(stateFor('en', 'default'))
   const who = 'Mara (agent 17, Design)', sentence = 'set the light haze to 4'
+  // The card's words are the catalogs' (lang/en/act.ts), each held word for word here in English.
   const shown = [
-    word('HEADING'), word('PROMISE'), word('HINT_KEYS'), word('HINT_CONSOLE'),
-    `${who} proposes:`, 'Refuse', 'Allow',
-    `(the model asked for 9; the most it goes is 4)`, `(the model asked for 0.1; the least it goes is 0.25)`,
+    tr('act.heading'), tr('act.promise'), tr('act.hintKeys', { yes: 'Y', no: 'N' }), tr('act.hintConsole', { yes: 'y', no: 'n' }),
+    tr('act.proposes', { who }), tr('act.refuse'), tr('act.allow'),
+    tr('act.clamped', { asked: '9', got: '4', way: 'most' }), tr('act.clamped', { asked: '0.1', got: '0.25', way: 'least' }),
     `Waiting for your OK: ${who} proposes: ${sentence}`,
     `${who} proposes: ${sentence} (Y allows, N refuses)`, 'done: the light haze is 4', 'failed: that car is being driven',
   ]
-  assert.equal(word('HEADING'), 'City action')
-  assert.equal(word('PROMISE'), 'Nothing changes until you allow it. It runs only while they stay with you.')
-  assert.equal(word('HINT_KEYS'), 'Y allows · N refuses · the south face button presses')
-  assert.equal(word('HINT_CONSOLE'), 'Type y or n in the console')
+  assert.deepEqual(shown.slice(0, 9), [
+    'City action', 'Nothing changes until you allow it. It runs only while they stay with you.',
+    'Y allows · N refuses · the south face button presses', 'Type y or n in the console',
+    `${who} proposes:`, 'Refuse', 'Allow',
+    '(the model asked for 9; the most it goes is 4)', '(the model asked for 0.1; the least it goes is 0.25)',
+  ])
+  assert.equal(Object.keys(EN.act).length, 8, 'every line of the card is held above')
   for (const text of shown) {
     assert.deepEqual(screen(text), { admissible: true }, text)
     assert.doesNotMatch(text, BANNED, text)
@@ -150,10 +152,10 @@ test('content: everything the card, the HUD line and the toasts show passes 14A,
   // The note's words come from the clamp note and the canonical value (`clamped from 9` on `light haze 4`), never the model's.
   const note = between(CARD, 'function noteWords(act: PendingAct): string | null {', '\n}\n')
   assert.match(note, /act\.note\.match\(\/\^clamped from \(-\?\\d\+\(\?:\\\.\\d\+\)\?\)\$\/\)/)
-  assert.match(note, /`\(the model asked for \$\{asked\}; the \$\{asked > got \? 'most' : 'least'\} it goes is \$\{got\}\)`/)
+  assert.match(note, /tr\('act\.clamped', \{ asked: num\(asked, 'exact'\), got: num\(got, 'exact'\), way: asked > got \? 'most' : 'least' \}\)/, 'every digit the numbers have')
   assert.match(note, /return `\(\$\{act\.note\}\)`/, 'any other note as it came')
   // The card shows the city's own words for the proposal and who proposes it, nothing else of the answer.
-  assert.match(CARD, /\{act\.who\} proposes:/)
+  assert.match(CARD, /\{tr\('act\.proposes', \{ who: act\.who \}\)\}/)
   assert.match(CARD, /<span className="font-semibold text-white">\{act\.sentence\}<\/span>/)
   assert.doesNotMatch(CARD, /act\.canonical\}|act\.verb\}|\.text\b/, 'the sentence, not the line')
   assert.doesNotMatch(CARD, /!['"]/, 'no exclamation mark in a literal')

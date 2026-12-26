@@ -6,7 +6,15 @@
  * What breaks if it is removed? Portuguese (Brazil) would not be offered.
  */
 import type { Catalog } from '../catalog.ts'
+import { act } from './act.ts'
+import { controls } from './controls.ts'
+import { home } from './home.ts'
+import { hud } from './hud.ts'
 import { lang } from './lang.ts'
+import { looks } from './looks.ts'
 import { menu } from './menu.ts'
+import { shop } from './shop.ts'
+import { sloane } from './sloane.ts'
+import { wardrobe } from './wardrobe.ts'
 
-export const PT_BR = { lang, menu } as const satisfies Catalog
+export const PT_BR = { act, controls, home, hud, lang, looks, menu, shop, sloane, wardrobe } as const satisfies Catalog

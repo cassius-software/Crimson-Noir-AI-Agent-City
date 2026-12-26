@@ -15,6 +15,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import ts from 'typescript'
+import { EN } from '../lang/en/index.ts'
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
 const APP = read('../App.tsx')
@@ -275,7 +276,8 @@ test('the first and the last column of the HUD panel\'s row of three are their s
   // The classes this row had, each written in two pieces: the stylesheet is built from every class a file holds whole.
   for (const old of ['grid-cols-[1.6fr_1fr' + '_1fr]', 'grid-cols-[1.6fr_1fr' + '_minmax(max-content,1fr)]']) assert.ok(!HUD.includes(old), `no row of ${old}`)
   const row = HUD.slice(from, HUD.indexOf('{/* With the cinema camera', from))
-  const labels = [...row.matchAll(/<div className=\{`text-\[11px\] \$\{muted\}`\}>([^<{]+)<\/div>/g)].map((m) => m[1])
+  // The labels are the language in use's (lang/en/hud.ts): English's are the widths measured above.
+  const labels = [...row.matchAll(/<div className=\{`text-\[11px\] \$\{muted\}`\}>\{tr\('hud\.([a-zA-Z]+)'\)\}<\/div>/g)].map((m) => EN.hud[m[1] as keyof typeof EN.hud])
   assert.deepEqual(labels, ['Quality', 'First Law', 'Sensor flips'], 'the texts at the edge are the first column\'s and the last\'s')
   // The quality's name is still the one that gives way where the whole row cannot fit.
   assert.ok(row.includes('<span className="truncate">{q.label}</span>'))

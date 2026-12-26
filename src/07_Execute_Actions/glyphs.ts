@@ -17,10 +17,14 @@
  * layout the south button reads 'B' and the west one 'Y'. Talk follows the player's hand (access.ts `pad`): a left hand
  * talks with the d-pad's up (gamepad.ts PadHand), so glyph() given that hand names the d-pad's up as the pad prints it,
  * and every talk hint (the label over the person, the HUD's Talk chip, the conversation's Done, the screen reader's
- * line and the all-controls list) names the button that works. The mic is not hand-aware yet.
+ * line and the all-controls list) names the button that works. The mic is not hand-aware yet. What each control does
+ * is the catalogs' (../lang/en/controls.ts), in the language in use when the hints are asked for; the glyphs are what
+ * the device prints, and stay as they are.
  */
 import type { GlyphFamily } from '../05_Observe_Environment/telemetry.ts'
 import { PAD, type PadHand } from '../04_Connect_Hardware/gamepad.ts'
+import type { controls } from '../lang/en/controls.ts'
+import { tr } from '../lang/store.ts'
 
 export type { GlyphFamily } from '../05_Observe_Environment/telemetry.ts'
 
@@ -137,32 +141,34 @@ export function padMenuWord(family: PadFamily, hand: PadHand): string {
   return `${padButtonName(family, PAD.select)} with ${padButtonName(family, hand === 'left' ? PAD.l1 : PAD.r1)} held`
 }
 
-type Row = readonly [ControlAction, string]
+/** What a control does, by its line in the catalogs (../lang/en/controls.ts). */
+type Word = keyof typeof controls
+type Row = readonly [ControlAction, Word]
 
 const FOOT_ALL: readonly Row[] = [
-  ['move', 'Walk'], ['look', 'Look around'], ['run', 'Run'], ['interact', 'Enter a car'], ['ping', 'Ping a spot or a person'],
-  ['talk', 'Talk to someone near'], ['mic', 'Microphone on · mute'], ['clock', 'Clock −1 h / +1 h'], ['console', 'Ring-0 console'],
-  ['hud', 'Hide the HUD'], ['ghost', 'Ghost view'],
+  ['move', 'walk'], ['look', 'look'], ['run', 'run'], ['interact', 'enterCar'], ['ping', 'ping'],
+  ['talk', 'talk'], ['mic', 'mic'], ['clock', 'clock'], ['console', 'console'],
+  ['hud', 'hud'], ['ghost', 'ghost'],
 ]
 const DRIVE_ALL: readonly Row[] = [
-  ['move', 'Steer'], ['throttle', 'Accelerate'], ['brake', 'Brake · reverse'], ['handbrake', 'Handbrake'],
-  ['reset', 'Right the car'], ['interact', 'Leave the car'], ['ping', 'Ping a spot or a person'], ['look', 'Look around'],
-  ['mic', 'Microphone on · mute'], ['clock', 'Clock −1 h / +1 h'], ['console', 'Ring-0 console'], ['hud', 'Hide the HUD'], ['ghost', 'Ghost view'],
+  ['move', 'steer'], ['throttle', 'accelerate'], ['brake', 'brake'], ['handbrake', 'handbrake'],
+  ['reset', 'rightCar'], ['interact', 'leaveCar'], ['ping', 'ping'], ['look', 'look'],
+  ['mic', 'mic'], ['clock', 'clock'], ['console', 'console'], ['hud', 'hud'], ['ghost', 'ghost'],
 ]
 /** The Concierge's three tips. Interact is prompted in context near a car, so the keyboard gets the
  *  console instead; touch explains where its car button appears. */
 const TIPS: Readonly<Record<'keyboard' | 'pad' | 'touch', { foot: readonly Row[]; drive: readonly Row[] }>> = {
   keyboard: {
-    foot: [['move', 'Walk'], ['look', 'Look around'], ['console', 'Ring-0 console']],
-    drive: [['throttle', 'Accelerate'], ['move', 'Steer'], ['interact', 'Leave the car']],
+    foot: [['move', 'walk'], ['look', 'look'], ['console', 'console']],
+    drive: [['throttle', 'accelerate'], ['move', 'steer'], ['interact', 'leaveCar']],
   },
   pad: {
-    foot: [['move', 'Walk'], ['look', 'Look around'], ['interact', 'Enter a car']],
-    drive: [['throttle', 'Accelerate'], ['brake', 'Brake · reverse'], ['interact', 'Leave the car']],
+    foot: [['move', 'walk'], ['look', 'look'], ['interact', 'enterCar']],
+    drive: [['throttle', 'accelerate'], ['brake', 'brake'], ['interact', 'leaveCar']],
   },
   touch: {
-    foot: [['move', 'Walk'], ['look', 'Look around'], ['interact', 'Appears near a car']],
-    drive: [['move', 'Steer and accelerate'], ['brake', 'Brake · reverse'], ['interact', 'Leave the car']],
+    foot: [['move', 'walk'], ['look', 'look'], ['interact', 'nearCar']],
+    drive: [['move', 'steerAccelerate'], ['brake', 'brake'], ['interact', 'leaveCar']],
   },
 }
 
@@ -179,10 +185,10 @@ export function modeGlyph(action: ControlAction, family: GlyphFamily, driving: b
   return (driving ? driveGlyph(action, family) : undefined) ?? glyph(action, family)
 }
 
-/** Touch's one row for everything its Menu holds: the four keyboard rows it stands for would push a landscape phone's
- *  card off the screen. A pad's menu gets one row too, which also names the on-screen keys it opens. */
-const TOUCH_MENU_LABEL = 'Microphone, clock, console, HUD, ghost view'
-const PAD_MENU_LABEL = 'Menu: console, HUD, ghost view, on-screen keys'
+/** What a control does, in the language in use (asked for as the hints are drawn, never at load). */
+function word(w: Word): string {
+  return tr(`controls.${w}` as const)
+}
 
 /**
  * Control hints for the current mode. 'tips' = the Concierge's three; 'all' = every control the family
@@ -193,18 +199,22 @@ export function controlHints(family: GlyphFamily, driving: boolean, scope: 'tips
   const group = family === 'keyboard' || family === 'touch' ? family : 'pad'
   let rows = scope === 'tips' ? TIPS[group][driving ? 'drive' : 'foot'] : driving ? DRIVE_ALL : FOOT_ALL
   if (scope === 'all' && driving && family === 'touch') {
-    rows = rows.filter(([a]) => a !== 'throttle').map(([a, l]) => (a === 'move' ? ['move', 'Steer and accelerate'] as const : [a, l] as const))
+    rows = rows.filter(([a]) => a !== 'throttle').map(([a, l]) => (a === 'move' ? ['move', 'steerAccelerate'] as const : [a, l] as const))
   }
   const out: Hint[] = []
-  for (const [action, label] of rows) {
+  // Touch's one row for everything its Menu holds: the four keyboard rows it stands for would push a landscape phone's
+  // card off the screen. A pad's menu gets one row too, which also names the on-screen keys it opens.
+  const touchMenu = word('touchMenu'), padMenu = word('padMenu')
+  for (const [action, w] of rows) {
+    const label = word(w)
     const g = modeGlyph(action, family, driving)
     if (!g) continue
     if (family === 'touch' && g === GLYPHS.touch.console) {
-      if (!out.some((h) => h.glyph === g)) out.push({ action, glyph: g, kind: glyphKind(action, family), label: TOUCH_MENU_LABEL })
+      if (!out.some((h) => h.glyph === g)) out.push({ action, glyph: g, kind: glyphKind(action, family), label: touchMenu })
       continue
     }
     if (isPadFamily(family) && (action === 'console' || action === 'hud' || action === 'ghost')) {
-      if (!out.some((h) => h.label === PAD_MENU_LABEL)) out.push({ action, glyph: hand === 'both' ? g : padMenuWord(family, hand), kind: glyphKind(action, family), label: PAD_MENU_LABEL })
+      if (!out.some((h) => h.label === padMenu)) out.push({ action, glyph: hand === 'both' ? g : padMenuWord(family, hand), kind: glyphKind(action, family), label: padMenu })
       continue
     }
     // A left hand talks with the d-pad's up (gamepad.ts PadHand), so its row names that button as the pad prints it.

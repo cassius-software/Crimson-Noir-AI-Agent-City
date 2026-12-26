@@ -181,7 +181,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
             <div id="onboarding-title" className="truncate text-[17px] font-semibold leading-[22px] text-noir-titanium-100">{CONCIERGE_NAME}</div>
             <div className="noir-label">your guide</div>
           </div>
-          <span className="ml-auto inline-block h-2 w-2 rounded-full bg-noir-crimson" aria-hidden="true" />
+          <span className="ms-auto inline-block h-2 w-2 rounded-full bg-noir-crimson" aria-hidden="true" />
         </header>
         <div className="noir-rule" aria-hidden="true" />
 
@@ -234,7 +234,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
             <div className="mt-1 text-[13px] leading-[18px] text-noir-titanium-300" aria-live="polite" data-onboarding-stage={stage ?? ''}>{progress}</div>
           </div>
         </footer>
-        <div className="text-right">
+        <div className="text-end">
           <button type="button" onClick={skip} className="inline-flex min-h-[var(--noir-hit)] items-center text-[13px] text-noir-titanium-300 underline-offset-2 hover:text-noir-titanium-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-onboarding-skip>
             I know my way around, skip this
           </button>

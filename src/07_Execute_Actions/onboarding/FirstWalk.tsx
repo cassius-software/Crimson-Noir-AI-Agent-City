@@ -279,7 +279,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
       data-walk-strip={card.stage}
       data-walk-unread={unread || undefined}
       data-walk-assist={assisting || undefined}
-      className="noir-glass pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 rounded-noir-panel px-3 py-1.5 text-left font-noir-text text-[12px] leading-4 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
+      className="noir-glass pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 rounded-noir-panel px-3 py-1.5 text-start font-noir-text text-[12px] leading-4 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
     >
       <span className={`inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson ${unread || assisting ? 'animate-pulse motion-reduce:animate-none' : ''}`} aria-hidden="true" />
       <span className="shrink-0 tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
@@ -360,7 +360,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
               <header className="flex items-center gap-2">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson" aria-hidden="true" />
                 <span className="noir-label">Your first walk</span>
-                <span className="ml-auto text-[12px] tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
+                <span className="ms-auto text-[12px] tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
               </header>
               <div className="flex gap-1" aria-hidden="true">
                 {Array.from({ length: card.count }, (_, i) => (
@@ -405,7 +405,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
 
           {!brief && ws > 0 && (
             <ol className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-noir-titanium-200" aria-label="Who, what, when, where and why" data-walk-ws={ws}>
-              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-l-2 border-noir-control-edge pl-2.5"><span className="font-semibold text-noir-titanium-100">{w.w}?</span> {w.answer}</li>)}
+              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-s-2 border-noir-control-edge ps-2.5"><span className="font-semibold text-noir-titanium-100">{w.w}?</span> {w.answer}</li>)}
             </ol>
           )}
 

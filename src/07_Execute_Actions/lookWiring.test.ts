@@ -24,6 +24,7 @@ import { LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_NONE, LOOK_PRESETS, LOOK
 import { tattoo, tattooZones } from '../03_Spawn_Agents/crowdTattoo.ts'
 import { TATTOO_BY_FAMILY, TATTOO_FAMILIES, TATTOO_FRAMES, TATTOO_LEG_ZONES, TATTOO_SLEEVE, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { LOOK_KEY, clearLook, loadLook, saveLook } from '../05_Observe_Environment/lookStore.ts'
+import { wardrobe as WORDS } from '../lang/en/wardrobe.ts'
 import { PROFILE_KEY, type ProfileStore } from '../05_Observe_Environment/profile.ts'
 
 // Vite's `?raw` import, for Node (crowdCompute.test.ts's hook): crowd.ts imports the crowd's WGSL that way.
@@ -431,6 +432,7 @@ test('app: the player\'s look is kept under its own key, worn on agent 0 from th
   // What the card prints (its string literals and JSX text) keeps the house's words.
   const printed = (card.match(/'[^'\n]*'|"[^"\n]*"|>[^<{]*</g) ?? []).join('\n')
   assert.doesNotMatch(printed, /\btarget\b|ragdoll|matrix/i)
+  assert.doesNotMatch(Object.values(WORDS).join('\n'), /\btarget\b|ragdoll|matrix/i, 'and so do its words in the catalog')
 })
 
 test('the card\'s Tattoos section: headed where the left hand\'s row was, the zones\' and the ink\'s plain rows gone; zone, design family, design and ink, every one a button radiogroup; tattoo.ts\'s tables only, never the shader\'s module', () => {
@@ -450,8 +452,10 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.ok(section.includes('{ink}'))
   // Three radiogroups of buttons, no select or field: switch scanning offers every button and presses it, and would
   // take a select for a typed field (scanning.ts).
-  for (const name of ['Tattoo zone', 'Design family', 'Design']) assert.ok(section.includes(`role="radiogroup" aria-label="${name}"`), name)
-  assert.ok(section.includes('role="group" aria-label="Tattoos"'))
+  for (const key of ['zoneGroup', 'family', 'design'] as const) assert.ok(section.includes(`role="radiogroup" aria-label={tr('wardrobe.${key}')}`), key)
+  assert.deepEqual([WORDS.zoneGroup, WORDS.family, WORDS.design], ['Tattoo zone', 'Design family', 'Design'])
+  assert.ok(section.includes(`role="group" aria-label={tr('wardrobe.tattoos')}`))
+  assert.equal(WORDS.tattoos, 'Tattoos')
   assert.doesNotMatch(section, /<select|<input|<option|onKeyDown/)
   assert.equal(section.match(/<button\b/g)?.length, 4, 'zone, none, family, design')
   assert.equal(section.match(/type="button"\s+role="radio"/g)?.length, 4, 'each a radio button')
@@ -459,10 +463,11 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.match(scanning, /selector: 'button:not\(\[disabled\]\), /, 'the scan offers every button')
   assert.match(scanning, /const TYPED = '[^']*, select'/, 'and focuses a select instead of pressing it')
   // A zone's pill: its label, its design and what covers it read out; a dot when it holds a design; the cover beside it.
-  assert.ok(section.includes("aria-label={`${z.label}, ${designName(worn[z.slot])}${cover ? `, ${cover}` : ''}`}"))
-  assert.ok(section.includes('const cover = tattooCover(worn, z.slot)'), 'look.ts tattooCover (look.test.ts holds its rules)')
-  assert.ok(section.includes('{inked && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
-  assert.ok(section.includes('{cover && <span className="ml-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
+  assert.ok(section.includes("aria-label={cover ? tr('wardrobe.zoneCovered', { zone: name, design: designName(worn[z.slot]), cover }) : tr('wardrobe.zoneLabel', { zone: name, design: designName(worn[z.slot]) })}"))
+  assert.deepEqual([WORDS.zoneLabel, WORDS.zoneCovered], ['{zone}, {design}', '{zone}, {design}, {cover}'])
+  assert.ok(section.includes('const said = tattooCover(worn, z.slot)\n            const cover = said === null ? null : coverWord(said)'), 'look.ts tattooCover (look.test.ts holds its rules), in the player\'s words (wardrobeWords.test.ts)')
+  assert.ok(section.includes('{inked && <span aria-hidden className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
+  assert.ok(section.includes('{cover && <span className="ms-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
   assert.ok(section.includes("const [zone, setZone] = useState<LookSlot>(() => CARD_ZONES.find((z) => worn[z.slot] > 0)?.slot ?? 'tattooHand')"), 'it starts on the first zone that holds a design')
   // None clears the zone; another family wears its first design at once; a design is worn as picked.
   assert.ok(section.includes('onClick={() => set(zone, 0)}'))
@@ -475,21 +480,25 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.equal(TATTOO_FAMILIES.length, 8)
   assert.ok(TATTOO_BY_FAMILY.every((ids) => ids.length === 8), 'at most eight zones, nine families with none and eight designs: never sixty-five pills')
   // The labels: each zone's pill is its slotLabel, the person's own side.
-  for (const z of TATTOO_ZONES) assert.ok(card.includes(`case '${z.slot}': return '${z.label}'`), z.slot)
+  const slotLine = (slot: string): string => (WORDS as Readonly<Record<string, string>>)[`slot${slot[0].toUpperCase()}${slot.slice(1)}`] ?? ''
+  assert.ok(section.includes('const name = slotWord(z.slot, worn.body as LookBody)'))
+  for (const z of TATTOO_ZONES) assert.equal(slotLine(z.slot), z.label, z.slot)
   assert.equal(TATTOO_ZONES.length, 8, 'every zone has its slot now')
-  assert.ok(card.includes("case 'tattooInk': return 'Ink'"))
-  assert.ok(card.includes("case 'sleeves': return 'Sleeves'"))
-  assert.ok(card.includes("case 'legwear': return 'Legs'"))
+  assert.equal(slotLine('tattooInk'), 'Ink')
+  assert.equal(slotLine('sleeves'), 'Sleeves')
+  assert.equal(slotLine('legwear'), 'Legs')
   // A coat keeps its sleeves down, so the sleeves' row is gone under one (look.ts tattooCover says the same in words).
   assert.ok(card.includes("if (slot === 'sleeves' && worn.layer === LAYER.coat) return null"))
   // Full-length trousers hide the legs, so the Legs row shows for the skirt suit and below cropped trousers and culottes.
   assert.ok(card.includes("if (slot === 'legwear' && worn.body !== 3 && worn.bottomCut !== TROUSER_CUT.cropped && worn.bottomCut !== TROUSER_CUT.culottes) return null"))
   // The captions promise what this wardrobe shows, no more: rolled sleeves for the forearms, bare or sheer legs for the rest.
-  assert.ok(section.includes("Shown on you in the city and in a shop's mirror. Forearms need rolled sleeves; the calf and the ankle bare or sheer legs."))
+  assert.ok(section.includes("{tr('wardrobe.tattoosNote')}"))
+  assert.equal(WORDS.tattoosNote, "Shown on you in the city and in a shop's mirror. Forearms need rolled sleeves; the calf and the ankle bare or sheer legs.")
   assert.doesNotMatch(card, /calves|thigh|knee tattoo/i, 'one calf, one ankle: no zone the wardrobe lacks')
   // The outline's skirt-suit legs follow the legwear (the neutral as hashed, as before).
   assert.ok(card.includes("out[SLOT.LEGWEAR] = look.body !== 3 ? out[SLOT.BOTTOM] : look.legwear === LEGWEAR.bare ? out[SLOT.SKIN] : look.legwear === LEGWEAR.sheer ? sheer(LEGWEAR_VEIL) : hose"))
-  assert.ok(card.includes('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both.'))
+  assert.ok(card.includes("{tr('wardrobe.figureNote', { height: heightWord(shape.height) })}"))
+  assert.ok(WORDS.figureNote.endsWith('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both.'))
   // The umbrella takes the cup's hand: under one the Cup row is gone (look.ts lookMask leaves a chosen cup off), and the
   // outline's box widens to an open canopy's reach, the plain box when nothing passes it.
   assert.ok(card.includes("if (slot === 'cup' && worn.umbrella !== 0) return null"))

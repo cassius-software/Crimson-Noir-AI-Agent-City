@@ -58,7 +58,7 @@ test('App: the team runner over the page\'s own parts, ticked from the frame loo
   assert.match(src, /if \(crew\) \{ s\.supplier\.lanes = crew\.lines\(\); s\.supplier\.team = crew\.line\(\) \}\n\s*if \(recruiter\) s\.supplier\.recruiting = hudLine\(/, 'the snapshot carries the lanes and the one line; the pinned activity line stays byte-identical')
   const hud = read('07_Execute_Actions/Hud.tsx')
   assert.match(hud, /const team = s\.supplier\.team \?\? ''/)
-  assert.match(hud, /\[dotted \? 'MIC · on-device' : '', rcLine, team\]\.filter\(Boolean\)\.join\(' · '\)/, 'the MIC chip reads the team line after the activity line (the MIC dot only without the host\'s microphone pill)')
+  assert.match(hud, /\[dotted \? tr\('hud\.micOnDevice'\) : '', rcLine, team\]\.filter\(Boolean\)\.join\(' · '\)/, 'the MIC chip reads the team line after the activity line (the MIC dot only without the host\'s microphone pill)')
   assert.match(src, /const lanes = team\.console\(\)/)
   assert.match(src, /goal: \(text: string\) => goalPlan\(text, \{ \.\.\.engineBridge, lanes \}\),\n\s*lanes,/, 'the console\'s goal and lanes share the one runner')
   assert.match(src, /if \(step\.control === 'dispatch' && step\.team && b\.lanes\) \{ b\.lanes\.dispatch\(step\.team\); return true \}/, 'the card dispatches through the bridge')
@@ -81,7 +81,8 @@ test('the Concierge rewords through a Voice and shows the team: no Mind, no .ans
   assert.match(card, /reword\.say\(root, ctl\.signal\)\.then\(\(text\) => \{ if \(!ctl\.signal\.aborted && text && text !== root\) setWorded\(\{ brief: b, text \}\) \}, \(\) => \{\}\)/)
   assert.match(card, /return \(\) => ctl\.abort\(\)/, 'a new brief or a card that goes ends the ask')
   assert.match(card, /worded\?\.brief === brief \? worded\.text : brief\.root/, 'the words belong to one brief (the brief itself, not its sentence: a later brief with the same root starts from the planner\'s words)')
-  assert.match(card, /data-team aria-label="The team at work"/)
+  assert.match(card, /data-team aria-label=\{tr\('sloane\.team'\)\}/)
+  assert.match(read('lang/en/sloane.ts'), /team: 'The team at work',/)
   assert.match(card, /lanes\.slice\(0, TEAM_ROWS\)/)
   // What is spoken stays the planner's sentence (spokenLine reads brief.root, never the rewording).
   assert.match(card, /case 'goal': return dialogue\.step \? dialogue\.step\.question : dialogue\.brief \? dialogue\.brief\.root/)
