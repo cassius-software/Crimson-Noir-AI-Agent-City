@@ -75,8 +75,30 @@ export const LOOK_PALETTE = Object.freeze({
   trims: Object.freeze([0x141414, 0xe8e2d6, 0x5e2530, 0x1c2c4c, 0xb59a72, 0x6e7278, 0x3f5e5a]),
   scarves: Object.freeze([0x6a1e2a, 0x1c2c4c, 0xd9c7a8, 0x2a2a2d, 0x8a6a48, 0x3a5f9a, 0x9c9a96]),
   headwear: Object.freeze([0x1c1c22, 0xe9e4da, 0x1f2a44, 0x6a1e2a, 0x3f5e5a, 0xb59a72, 0x5a5e66, 0xc77d4a]),
+  eyes: Object.freeze([0x1b110e, 0x391d01, 0x59442f, 0x104d74, 0x816234, 0x587560, 0x4a82a8, 0x7d8188, 0x938a64, 0xb9882c, 0x87a192, 0x75b1cb]),
+  dyes: Object.freeze([0xf1e7d2, 0xc5601a, 0x5f0d37, 0xdf9ec5, 0x573d7c, 0x4285c7, 0x257d71]),
+  lips: Object.freeze([0xe0909f, 0xe89c7c, 0xea6a50, 0xcc6680, 0x9c6a8e, 0xd61c7c, 0xbe1230, 0xb04a2c, 0x7a3020, 0x8c1c54, 0x5e1226, 0x52224e]),
+  shades: Object.freeze([0x1c1a1d, 0x4a2f25, 0xc06a32, 0x6b3358, 0x27407a, 0x3f5f3a, 0xb59ad6]),
+  blushes: Object.freeze([0xe88fa0, 0xf0946c, 0xd0506e, 0xe8553a, 0xa8244e]),
+  metals: Object.freeze([0xffdf97, 0xfdd7bf, 0xfcfaf6, 0xc2bcb3, 0x555559]),
 })
 export type PaletteName = keyof typeof LOOK_PALETTE
+
+/**
+ * The names of the palettes a person picks a colour from by name (the eyes, the dyes, the lip colours, the eye shades,
+ * the blushes, the studs' metals), in each palette's order: a colour word and a shade, never a maker's shade name. The
+ * eyes run dark to light, twelve colours kept apart by lightness first, so they still differ at a few pixels and for
+ * a viewer who does not tell red from green or blue from yellow (docs/research/character-options.md).
+ */
+export const LOOK_COLOUR_NAMES = Object.freeze({
+  eyes: Object.freeze(['black brown', 'dark brown', 'brown', 'deep blue', 'light brown', 'green', 'blue', 'grey', 'hazel', 'amber', 'grey green', 'light blue']),
+  dyes: Object.freeze(['platinum', 'copper', 'deep red', 'rose', 'violet', 'blue', 'teal']),
+  lips: Object.freeze(['soft pink', 'peach', 'coral', 'rose', 'mauve', 'bright pink', 'true red', 'terracotta', 'chestnut', 'berry', 'wine', 'plum']),
+  shades: Object.freeze(['black', 'dark brown', 'copper', 'plum', 'deep blue', 'forest green', 'lilac']),
+  blushes: Object.freeze(['soft pink', 'peach', 'rose', 'coral', 'berry']),
+  metals: Object.freeze(['yellow gold', 'rose gold', 'silver', 'titanium', 'black steel']),
+}) satisfies Partial<Record<PaletteName, readonly string[]>>
+export type NamedPalette = keyof typeof LOOK_COLOUR_NAMES
 
 /** The grey the shader mixes hair to for one person in ten and with age (crowd.ts `vec3(0.6, 0.6, 0.58)`), the ninth hair colour. */
 export const GREY_HAIR = 0x999994
@@ -95,8 +117,10 @@ export type LookFaceSlider = (typeof LOOK_FACE_SLIDERS)[number]
  */
 export const LOOK_SLOTS = [
   'body', ...LOOK_BODY_SLIDERS, ...LOOK_FACE_SLIDERS,
-  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'hairStyle', 'curl', 'hairColour', 'headwear', 'headwearColour',
-  'facialHair', 'hearing', 'prosthetic', 'prostheticFinish',
+  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark',
+  'iris', 'irisLeft', 'eyeMakeup', 'eyeShade', 'lipColour', 'lipFinish', 'blush', 'blushPlace',
+  'hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'headwear', 'headwearColour',
+  'facialHair', 'hearing', 'earStuds', 'noseStud', 'studMetal', 'prosthetic', 'prostheticFinish',
   'layer', 'cut', 'top', 'topWeave', 'trim', 'bottomCut', 'bottom', 'bottomWeave', 'shirt', 'footwear', 'shoes', 'shoeFinish', 'heel', 'tie', 'tieStyle', 'scarf', 'lapelPin',
   'eyewear', 'frames', 'headphones', 'watch', 'bag', 'bagStyle', 'cup', 'umbrella',
   'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR',
@@ -115,6 +139,8 @@ export const LOOK_GENOME_SLOTS = [
   'topWeave', 'bottomWeave', 'cut', 'bottomCut', 'footwear', 'frames', 'watch', 'lapelPin',
   'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR',
   'legwear', 'tattooCalf', 'tattooAnkleR', 'shoeFinish', 'tieStyle', 'bagStyle', 'umbrella', 'headphones', 'heel',
+  'highlight', 'highlightColour', 'iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace',
+  'mole', 'scar', 'scarTone', 'birthmark', 'earStuds', 'noseStud', 'studMetal',
 ] as const satisfies readonly LookSlot[]
 
 /** The slots a look had before the genome's later words (the thirty-two of the four words): every one is required. */
@@ -513,6 +539,44 @@ export const LEGWEAR = Object.freeze({ hashed: 0, bare: 1, sheer: 2, opaque: 3 }
 export const LEGWEAR_VEIL = 0.35
 
 /**
+ * A second colour in the hair (the cloth word's [5, 20, 3], its colour at [5, 23, 4]: any of the sixteen hair
+ * colours): none (0, as before), thin streaks or wide ones round the head, the two pieces that frame the face, one
+ * half of the head (the person's own left), the crown, or the ends of hair that has length (HAIR_LENGTH_PIECES; a
+ * crop has none to dip, and the card says so). Salon conventions, painted from the rest position (crowd.ts hairDye).
+ */
+export const HIGHLIGHT = Object.freeze({ none: 0, streaks: 1, wideStreaks: 2, frontPieces: 3, split: 4, crown: 5, ends: 6 })
+/** The hair pieces that hang or are gathered: what dipped ends colour. */
+export const HAIR_LENGTH_PIECES: readonly HairPiece[] = Object.freeze(['longHair', 'bob', 'bun', 'topBun', 'ponytail'])
+/** The hair colours past the eight natural ones and grey: the dyes' first option (the look word's hair colour is four bits: sixteen). */
+export const DYE_FROM = 9
+/** The natural colour a dyed head's brows and beard are drawn in (LOOK_PALETTE.hair's index): a dye is on the head's hair alone. */
+export const DYED_BROW = 1
+
+/**
+ * The lips' finish (the makeup word's [9, 12, 2]): satin (0: the lip's own sheen, as before), matte or gloss, on a
+ * lip colour or on the bare lip. The roughness each gives the lip's slot and how far a lip colour covers the lip
+ * under it (a gloss is the sheerest), from measured lipstick films (docs/research/character-options.md).
+ */
+export const LIP_FINISH = Object.freeze({ satin: 0, matte: 1, gloss: 2 })
+export const LIP_FINISH_ROUGHNESS: readonly number[] = Object.freeze([0.5, 0.8, 0.22])
+export const LIP_FINISH_COVER: readonly number[] = Object.freeze([0.9, 0.95, 0.8])
+
+/**
+ * Eye makeup (the makeup word's [9, 14, 3], its shade at [9, 17, 3]): none (0, as before), a soft wash over the lid,
+ * a line along the upper lashes, that line drawn out to a wing, or a smoky surround. One shade for all four.
+ */
+export const EYE_MAKEUP = Object.freeze({ none: 0, wash: 1, line: 2, wing: 3, smoky: 4 })
+/** Where blush sits (the makeup word's [9, 23, 2]): on the apple of the cheek, swept along the cheekbone, or across the nose and both cheeks. */
+export const BLUSH_PLACE = Object.freeze({ apple: 0, cheekbone: 1, across: 2 })
+/** A healed scar's tone (the marks word's [10, 8, 2]): by the skin (0: darker on light skin, paler on deep skin, as scars mostly heal), or chosen. Never red: a healed mark. */
+export const SCAR_TONE = Object.freeze({ bySkin: 0, pale: 1, dark: 2 })
+/** Ear studs (the marks word's [10, 13, 2]) and a nose stud ([10, 15, 2]), each side the person's own. */
+export const EAR_STUDS = Object.freeze({ none: 0, left: 1, right: 2, both: 3 })
+export const NOSE_STUD = Object.freeze({ none: 0, left: 1, right: 2 })
+/** A stud's sheen by its metal (LOOK_PALETTE.metals: yellow gold, rose gold, silver, titanium, black steel): a polished metal's roughness. */
+export const STUD_ROUGHNESS: readonly number[] = Object.freeze([0.25, 0.25, 0.25, 0.35, 0.4])
+
+/**
  * The catalogue: what each slot may hold. `stature` is the height slider (32 steps, 1.50 m to 2.05 m: five bits);
  * `sliderSteps` the other body sliders' and the face sliders' (four bits each) but the head's (`headSteps`, three
  * bits); `ageSteps` the age's (three bits); `undertone` the skin's cast; `vitiligo` where the skin's paler patches
@@ -576,6 +640,16 @@ export const WARDROBE = Object.freeze({
   tattooInk: Object.freeze(TATTOO_INKS.map((i) => i.name)),
   sleeves: Object.freeze(['full', 'rolled']),
   legwear: Object.freeze(['as hashed', 'bare', 'sheer', 'opaque']),
+  highlight: Object.freeze(['none', 'streaks', 'wide streaks', 'front pieces', 'split', 'crown', 'dipped ends']),
+  lipFinish: Object.freeze(['satin', 'matte', 'gloss']),
+  eyeMakeup: Object.freeze(['none', 'soft wash', 'upper line', 'winged line', 'smoky']),
+  blushPlace: Object.freeze(['cheek apple', 'cheekbone', 'nose and cheeks']),
+  mole: Object.freeze(['none', 'left upper lip', 'right upper lip', 'left cheek', 'right cheek', 'left cheekbone', 'right cheekbone', 'chin']),
+  scar: Object.freeze(['none', 'left brow', 'right brow', 'forehead', 'nose bridge', 'left cheek', 'right cheek', 'upper lip', 'chin']),
+  scarTone: Object.freeze(['by skin', 'pale', 'dark']),
+  birthmark: Object.freeze(['none', 'brown jaw patch', 'brown forehead patch', 'wine cheek patch', 'wine brow patch', 'blue grey temple patch', 'dark cheek patch']),
+  earStuds: Object.freeze(['none', 'left', 'right', 'both']),
+  noseStud: Object.freeze(['none', 'left', 'right']),
   outfits: Object.freeze([
     Object.freeze({ top: 'suits', bottom: 'suits', matching: true, shirt: 'shirts', shoes: 'menShoes' }),
     Object.freeze({ top: 'blazers', bottom: 'chinos', matching: false, shirt: 'casualShirts', shoes: 'casualShoes' }),
@@ -606,8 +680,8 @@ export const LONG_HAIR_BIT = 2 + LOOK_PIECE_BIT.longHair
  * style's high bits, the curl, the headwear and its cloth, the facial hair, the hearing devices, a prosthetic limb and
  * its finish; bits 30 and 31 are spare. Word 5 is the cloth word: the top's weave and the bottom's at four bits each,
  * then the outer layer's cut at four, then the lower garment's cut at four, then the sleeves at two (0 full, as
- * before; 1 rolled to the elbow), then the legs at two (0 as hashed, as before; bare, sheer, opaque); bits 20 to 31
- * are spare. Word 6 is the
+ * before; 1 rolled to the elbow), then the legs at two (0 as hashed, as before; bare, sheer, opaque), then the hair's
+ * highlight at three (0 none, as before) and its colour at four; bits 27 to 31 are spare. Word 6 is the
  * accessory word, paint on the meshes the body already has: the shoe's style at five bits (twelve of thirty-two, room
  * to grow), the glasses' frame finish at four, the watch at three, the lapel pin at three; then, from bit 21, the
  * shoe's finish at two, the tie's style at three and the bag's at three; and three pieces, not paint, at bits 15, 17
@@ -617,7 +691,13 @@ export const LONG_HAIR_BIT = 2 + LOOK_PIECE_BIT.longHair
  * in no chosen look as word 7 with that bit alone set, the street flag that draws their tattoos from their seed, so
  * no worn look may set it and unpackGenome refuses one that does (LOOK_STREET_FLAG). Word 8 is the second tattoo
  * word: the left forearm's design and the right's at seven bits each, shown below sleeves rolled to the elbow, then
- * the left calf's and the right ankle's, shown on bare or sheer legs; bits 28 to 31 are spare. Words 9 to 15 (LOOK_WORDS) are spare, and unpackGenome requires every spare bit of the words from 4 on to be zero, so
+ * the left calf's and the right ankle's, shown on bare or sheer legs; bits 28 to 31 are spare. Word 9 is the makeup
+ * word: the eye colour at four bits (0 as hashed, as before; 1 to 12 LOOK_PALETTE.eyes) and the person's left eye's at
+ * four (0 matching), the lip colour at four (0 none) and its finish at two, the eye makeup at three and its shade at
+ * three, the blush at three and its place at two; bits 25 to 31 are spare. Word 10 is the marks word: a mole's place
+ * at four bits, a scar's at four and its tone at two, a birthmark at three, the ear studs at two, the nose stud at two
+ * and the studs' metal at three (each 0 none, as before); bits 20 to 31 are spare. Words 11 to 15 (LOOK_WORDS) are
+ * spare, and unpackGenome requires every spare bit of the words from 4 on to be zero, so
  * a reader older than a field refuses a look that sets it rather than drop it. Every width is pinned to hold its
  * slot's largest option count (with its high bits, for a slot that has them).
  */
@@ -688,6 +768,23 @@ export const LOOK_FIELD: Readonly<Record<LookSlot, readonly [word: number, shift
   tattooForearmR: [8, 7, 7],
   tattooCalf: [8, 14, 7],
   tattooAnkleR: [8, 21, 7],
+  highlight: [5, 20, 3],
+  highlightColour: [5, 23, 4],
+  iris: [9, 0, 4],
+  irisLeft: [9, 4, 4],
+  lipColour: [9, 8, 4],
+  lipFinish: [9, 12, 2],
+  eyeMakeup: [9, 14, 3],
+  eyeShade: [9, 17, 3],
+  blush: [9, 20, 3],
+  blushPlace: [9, 23, 2],
+  mole: [10, 0, 4],
+  scar: [10, 4, 4],
+  scarTone: [10, 8, 2],
+  birthmark: [10, 10, 3],
+  earStuds: [10, 13, 2],
+  noseStud: [10, 15, 2],
+  studMetal: [10, 17, 3],
 })
 
 /**
@@ -785,6 +882,8 @@ const womanBody = (body: LookBody): boolean => body >= 2
 const hex6 = (n: number) => `#${n.toString(16).padStart(6, '0')}`
 const swatches = (list: readonly number[]): LookOption[] => list.map((hex) => ({ name: hex6(hex), hex }))
 const named = (names: readonly string[]): LookOption[] => names.map((name) => ({ name, hex: null }))
+/** A named palette's options: each colour under its name (LOOK_COLOUR_NAMES), its swatch beside it. */
+const tones = (palette: NamedPalette): LookOption[] => LOOK_PALETTE[palette].map((hex, i) => ({ name: LOOK_COLOUR_NAMES[palette][i], hex }))
 const steps = (n: number): LookOption[] => Array.from({ length: n }, (_, i) => ({ name: `${i + 1}`, hex: null }))
 const isSlider = (slot: string): slot is LookSlider => (LOOK_BODY_SLIDERS as readonly string[]).includes(slot)
 const isFaceSlider = (slot: string): slot is LookFaceSlider => (LOOK_FACE_SLIDERS as readonly string[]).includes(slot)
@@ -834,7 +933,25 @@ export function lookOptions(body: LookBody, slot: LookSlot, layer: number = LAYE
     case 'topWeave': return named(WARDROBE.weave)
     // Option 0 follows the top where the trousers are its cloth (a matching outfit's), and is plain on the rest.
     case 'bottomWeave': return [{ name: outfit.matching ? 'matching' : 'plain', hex: null }, ...named(WARDROBE.weave.slice(1))]
-    case 'hairColour': return [...swatches(LOOK_PALETTE.hair), { name: 'grey', hex: GREY_HAIR }]
+    // The eight natural colours and grey keep their numbers; the dyes follow (DYE_FROM), and a highlight is any of them.
+    case 'hairColour': case 'highlightColour': return [...swatches(LOOK_PALETTE.hair), { name: 'grey', hex: GREY_HAIR }, ...tones('dyes')]
+    case 'highlight': return named(WARDROBE.highlight)
+    // The makeup word's slots and the marks word's: one list for every body, each 0 the face as it was before them.
+    case 'iris': return [{ name: 'as hashed', hex: null }, ...tones('eyes')]
+    case 'irisLeft': return [{ name: 'matching', hex: null }, ...tones('eyes')]
+    case 'lipColour': return [{ name: 'none', hex: null }, ...tones('lips')]
+    case 'lipFinish': return named(WARDROBE.lipFinish)
+    case 'eyeMakeup': return named(WARDROBE.eyeMakeup)
+    case 'eyeShade': return tones('shades')
+    case 'blush': return [{ name: 'none', hex: null }, ...tones('blushes')]
+    case 'blushPlace': return named(WARDROBE.blushPlace)
+    case 'mole': return named(WARDROBE.mole)
+    case 'scar': return named(WARDROBE.scar)
+    case 'scarTone': return named(WARDROBE.scarTone)
+    case 'birthmark': return named(WARDROBE.birthmark)
+    case 'earStuds': return named(WARDROBE.earStuds)
+    case 'noseStud': return named(WARDROBE.noseStud)
+    case 'studMetal': return tones('metals')
     case 'layer': return named(WARDROBE.layer)
     case 'cut': return named(WARDROBE.cut)
     case 'bottomCut': return named(body === 3 ? WARDROBE.skirtCut : WARDROBE.trouserCut)
@@ -1402,6 +1519,27 @@ export function tattooCover(look: Look, slot: LookSlot): string | null {
 }
 
 /**
+ * The seeds the hash chains tell apart exactly: a link is `hash(float32(seed) + k × step)`, and past 2^24 a float32
+ * no longer holds every integer, so the links of a large seed (a profile's is any 32-bit number, a Randomise draw
+ * too) ran together: most such looks had one value on every face slider and one colour on every cloth.
+ */
+export const LOOK_SEED_EXACT = 2 ** 24
+/**
+ * A seed the chains can tell apart, for any 32-bit seed: one under LOOK_SEED_EXACT is itself (an agent's index draws
+ * what the street draws for it, as before); a larger one is mixed (a 32-bit finalizer, every bit of the seed moving
+ * the result) into twenty bits above its own two low bits, so its body is still `seed mod 4`.
+ */
+export function foldSeed(seed: number): number {
+  const s = seed >>> 0
+  if (s < LOOK_SEED_EXACT) return s
+  let x = s
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0
+  x = (x ^ (x >>> 16)) >>> 0
+  return ((x >>> 12) << 2 | (s & 3)) >>> 0
+}
+
+/**
  * The look the crowd's hash gives an agent of this index (any non-negative integer; a profile seed does as well):
  * body = index mod 4, pieces, the figure and the face from the vertex chain, colours, the age, the undertone, the
  * Monk tone, vitiligo and freckles from the fragment chain, exactly as crowd.ts chooses them, each slider rounded to its step. What the words cannot carry
@@ -1413,7 +1551,7 @@ export function tattooCover(look: Look, slot: LookSlot): string | null {
  * bare-legged (its leg rule); everyone else's legs stay the hash's (LEGWEAR.hashed).
  */
 export function lookFromSeed(seed: number): Look {
-  const s = Number.isFinite(seed) ? Math.abs(Math.trunc(seed)) % 4294967296 : 0
+  const s = foldSeed(Number.isFinite(seed) ? Math.abs(Math.trunc(seed)) % 4294967296 : 0)
   const body = (s % 4) as LookBody
   const woman = womanBody(body)
   const hp = (k: number) => shaderHash(f32(f32(s) + f32(k * LOOK_HASH.pieces)))
@@ -1541,6 +1679,11 @@ export function lookFromSeed(seed: number): Look {
     legwear: body === 3 && tattooCalf + tattooAnkleR > 0 ? LEGWEAR.bare : LEGWEAR.hashed,
     tattooCalf,
     tattooAnkleR,
+    // The street wears no second hair colour, no makeup, no chosen eye colour (the iris stays the hash's), no mole,
+    // scar or birthmark and no studs: those are a person's own choices, each 0 here as before they existed.
+    highlight: HIGHLIGHT.none, highlightColour: 0,
+    iris: 0, irisLeft: 0, lipColour: 0, lipFinish: LIP_FINISH.satin, eyeMakeup: EYE_MAKEUP.none, eyeShade: 0, blush: 0, blushPlace: BLUSH_PLACE.apple,
+    mole: 0, scar: 0, scarTone: SCAR_TONE.bySkin, birthmark: 0, earStuds: EAR_STUDS.none, noseStud: NOSE_STUD.none, studMetal: 0,
   }
   return Object.freeze(look)
 }
@@ -1987,13 +2130,117 @@ export function describeLook(look: Look): string[] {
   return lines
 }
 
+// --- Sections ---------------------------------------------------------------------------------------------------
+
+/**
+ * The card's sections: every slot in exactly one, in the order the card shows them (skin first: the row people look
+ * for first and most often cannot find in a character editor). Hearing devices and a prosthetic limb sit among the
+ * ordinary rows, not in a section of their own. `shuffle` says whether the section may be shuffled (shuffleSection):
+ * the skin and the build never are, since a random draw of a person's skin or body is not a choice of theirs.
+ */
+export interface LookSection {
+  readonly name: string
+  readonly slots: readonly LookSlot[]
+  readonly shuffle: boolean
+}
+export const LOOK_SECTIONS: readonly LookSection[] = Object.freeze(([
+  { name: 'skin', shuffle: false, slots: ['skin', 'undertone', 'age', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark'] },
+  { name: 'hair', shuffle: true, slots: ['hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'facialHair', 'headwear', 'headwearColour'] },
+  { name: 'face', shuffle: true, slots: [...LOOK_FACE_SLIDERS, 'iris', 'irisLeft'] },
+  { name: 'makeup', shuffle: true, slots: ['lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace'] },
+  { name: 'build', shuffle: false, slots: ['body', ...LOOK_BODY_SLIDERS, 'prosthetic', 'prostheticFinish'] },
+  { name: 'clothes', shuffle: true, slots: ['layer', 'cut', 'top', 'topWeave', 'trim', 'bottomCut', 'bottom', 'bottomWeave', 'shirt', 'sleeves', 'legwear', 'footwear', 'shoes', 'shoeFinish', 'heel', 'tie', 'tieStyle', 'scarf', 'lapelPin'] },
+  { name: 'accessories', shuffle: true, slots: ['eyewear', 'frames', 'hearing', 'headphones', 'earStuds', 'noseStud', 'studMetal', 'watch', 'bag', 'bagStyle', 'cup', 'umbrella'] },
+  { name: 'tattoos', shuffle: true, slots: ['tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooForearm', 'tattooForearmR', 'tattooCalf', 'tattooAnkleR', 'tattooInk'] },
+] as LookSection[]).map((x) => Object.freeze({ ...x, slots: Object.freeze([...x.slots]) })))
+
+/** A section by its name, case ignored (null if there is none). */
+export function lookSection(name: string): LookSection | null {
+  const n = name.toLowerCase()
+  return LOOK_SECTIONS.find((x) => x.name === n) ?? null
+}
+
+/**
+ * The rows a shuffle never moves, whatever section they are in: the ones that say who a person is, not what they wear
+ * today (the body and its sliders, the skin and everything on it, a limb, hearing devices, headwear, facial hair).
+ */
+export const LOOK_SHUFFLE_KEEPS: ReadonlySet<LookSlot> = new Set<LookSlot>([
+  ...LOOK_SECTIONS.filter((x) => !x.shuffle).flatMap((x) => x.slots), 'headwear', 'facialHair', 'hearing',
+])
+/**
+ * The rows that only say how another row is worn, and the rows they follow: each shows on the card only while one of
+ * its parents is on (a shade with no eye makeup, a metal with no stud, would be a row that changes nothing).
+ */
+export const LOOK_SLOT_PARENTS: Readonly<Partial<Record<LookSlot, readonly LookSlot[]>>> = Object.freeze({
+  highlightColour: ['highlight'], eyeShade: ['eyeMakeup'], blushPlace: ['blush'], scarTone: ['scar'], studMetal: ['earStuds', 'noseStud'],
+})
+/** Whether a row changes what is seen on `look`: false for a follower (LOOK_SLOT_PARENTS) whose parents are all off. */
+export function lookSlotActive(look: Look, slot: LookSlot): boolean {
+  const parents = LOOK_SLOT_PARENTS[slot]
+  return parents === undefined || parents.some((p) => look[p] !== 0)
+}
+
+/** How often a shuffle leaves an optional row empty: half the time, a tattoo zone three times in four (eight zones). */
+const SHUFFLE_NONE = Object.freeze({ row: 0.5, tattoo: 0.75 })
+/** One shuffle in fifty gives the left eye a colour of its own. */
+const SHUFFLE_ODD_EYE = 0.02
+/** The rows whose first option is "nothing worn here": a shuffle leaves them empty SHUFFLE_NONE of the time. */
+const SHUFFLE_OPTIONAL: ReadonlySet<LookSlot> = new Set<LookSlot>([
+  'highlight', 'lipColour', 'eyeMakeup', 'blush', 'scarf', 'lapelPin', 'heel', 'headphones', 'earStuds', 'noseStud', 'watch', 'umbrella',
+])
+
+/** A small generator (mulberry32) for the shuffles: the same seed gives the same draws on every machine. */
+const draws = (seed: number): (() => number) => {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/**
+ * `look` with one section's rows drawn again from `seed` (pure: the same look, section and seed give the same look),
+ * or null for a section that is not shuffled or a look outside the wardrobe. Every other section stays as it is, and
+ * so do the kept rows (LOOK_SHUFFLE_KEEPS). An optional row is left empty half the time; the eye colour is always one
+ * of the twelve and the left eye matches it but one time in fifty. The result always differs from `look` (the draw is
+ * repeated from the next seed until it does), so pressing the button is never a press that did nothing.
+ */
+export function shuffleSection(look: Look, section: string, seed: number): Look | null {
+  const sec = lookSection(section)
+  if (sec === null || !sec.shuffle || validateLook(look) === null || !Number.isFinite(seed)) return null
+  const body = look.body as LookBody
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const next = draws((Math.trunc(seed) + attempt) >>> 0)
+    const out: Record<LookSlot, number> = { ...look }
+    for (const slot of sec.slots) {
+      if (LOOK_SHUFFLE_KEEPS.has(slot)) continue
+      const n = lookOptions(body, slot, out.layer).length
+      const r = next()
+      const pick = next()
+      if (slot === 'iris') out[slot] = 1 + Math.min(n - 2, Math.floor(pick * (n - 1)))
+      else if (slot === 'irisLeft') out[slot] = r < SHUFFLE_ODD_EYE ? 1 + Math.min(n - 2, Math.floor(pick * (n - 1))) : 0
+      else if (isTattooZone(slot) || SHUFFLE_OPTIONAL.has(slot)) out[slot] = r < (isTattooZone(slot) ? SHUFFLE_NONE.tattoo : SHUFFLE_NONE.row) ? 0 : 1 + Math.min(n - 2, Math.floor(pick * (n - 1)))
+      else out[slot] = Math.min(n - 1, Math.floor(pick * n))
+    }
+    // A left eye drawn the colour of the right is matching, said the one way.
+    if (out.irisLeft === out.iris) out.irisLeft = 0
+    const valid = validateLook(out)
+    if (valid !== null && LOOK_SLOTS.some((slot) => valid[slot] !== look[slot])) return valid
+  }
+  return null
+}
+
 // --- The console's changes --------------------------------------------------------------------------------------
 
 /**
  * One change to a look, as the console's `look` command asks it (terminal/bridge.ts LookBridge): a slot set to an
  * option (its 1-based number as describeLook prints it, or its name), a preset by name, a build by name (LOOK_BUILDS:
  * its four body sliders), a face shape by name (LOOK_FACE_SHAPES), a garment by name (LOOK_GARMENTS: the outer layer,
- * its cut and its weave; LOOK_LOWER_GARMENTS: the lower cut and the bottom's weave), a look code, a look drawn from a seed, or the seed's own look again.
+ * its cut and its weave; LOOK_LOWER_GARMENTS: the lower cut and the bottom's weave), a look code, a look drawn from a
+ * seed, one section drawn again from a seed (shuffleSection), or the seed's own look again.
  */
 export type LookChange =
   | { readonly kind: 'slot'; readonly slot: string; readonly value: string }
@@ -2003,6 +2250,7 @@ export type LookChange =
   | { readonly kind: 'garment'; readonly name: string }
   | { readonly kind: 'code'; readonly code: string }
   | { readonly kind: 'random'; readonly seed: number }
+  | { readonly kind: 'shuffle'; readonly section: string; readonly seed: number }
   | { readonly kind: 'reset' }
 
 /** What a change gives: the look after it, or why it was refused (never a look outside the wardrobe). */
@@ -2022,6 +2270,13 @@ export function changeLook(look: Look, change: LookChange, seed: number): LookCh
   switch (change.kind) {
     case 'reset': return changed(lookFromSeed(seed), 'no look for that seed')
     case 'random': return Number.isFinite(change.seed) ? changed(lookFromSeed(change.seed), 'no look for that seed') : refused('the seed must be a number')
+    case 'shuffle': {
+      const sec = lookSection(change.section)
+      const able = LOOK_SECTIONS.filter((x) => x.shuffle).map((x) => x.name).join(', ')
+      if (sec === null) return refused(`no section named '${change.section}': ${able}`)
+      if (!sec.shuffle) return refused(`the ${sec.name} is never shuffled: it is yours to choose (${able})`)
+      return changed(shuffleSection(look, sec.name, change.seed), 'the seed must be a number')
+    }
     case 'code': return changed(parseLookCode(change.code), `not a look code: '${change.code}' (twenty-eight symbols, XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX, and a tail when the look has one)`)
     case 'build': {
       const next = withBuild(look, change.name)
