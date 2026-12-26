@@ -17,6 +17,24 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The Garage's builds drive: a Performance section of ten slots, and a dyno that reads the physics' own
+  equations.** An intake, an exhaust system, an engine build, forced induction, a power map, the final drive, the
+  tyre compound, brakes, suspension and weight, 29 options bought once like every other part (600 cr at level 2 to
+  14,000 cr at level 11), each worth a number argued from the engine and vehicle-dynamics literature and cited
+  where it is set (`carPerf.ts`; MANUAL "Performance parts and the dyno"). The car at your wheel takes its kept
+  build's record in the physics worker: power and pull, tyre friction, mass, spring rate with dampers to match, and
+  brakes; its engine force is held to what each driven wheel's load can carry, its brake force follows the load
+  forward and stops at the tyres' limit, and it runs out of revs at its redline in top gear (so, as they come, the
+  coach, the box truck, the forklift, the guided vehicle and the courier robot at your wheel now top out near 120,
+  123, 62, 58 and 49 km/h instead of the 180 km/h ceiling). The record is checked against fixed ranges in the
+  worker, is taken off when you leave the car, and is never applied in a network room or to the city's traffic. The
+  section opens with a dyno: the power curve against the car as it came, with 0 to 100 km/h, the quarter mile, top
+  speed, the stop from 100 km/h, cornering grip and the launch; a test drives the real car in the real physics
+  beside the sheet (times within 3 %). The exhaust system is heard on the car's pipe, and the console's `car`
+  prints the sheet as one line. Checked in the physics by test and in Chromium on a software GPU; nobody has driven
+  a built car on a real GPU or a phone yet. Not in this piece: shifting gears yourself, turbo lag and forced
+  induction's own sound, tyre wear, wing downforce.
+
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it

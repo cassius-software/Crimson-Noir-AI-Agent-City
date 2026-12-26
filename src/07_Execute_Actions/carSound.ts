@@ -429,10 +429,11 @@ export const PIPES: readonly Pipe[] = Object.freeze([
 
 /**
  * The Garage's exhaust systems behind those tips (carBuild.ts `exhaustSystem`: factory, sport, straight-through,
- * race), as what each does to the pipe it feeds. A silencer is an insertion loss, and a straight-through absorptive
- * one loses least, above all at the high frequencies a chambered one reflects (Munjal, Acoustics of Ducts and
- * Mufflers, 2nd ed., 2014, chapters 3 and 6): so each step is louder and brighter, lifts the pipe's resonances a
- * little, and leaves more unburnt fuel to crackle on a lifted throttle.
+ * race), as what each does to the pipe it feeds. A silencer is an acoustic low-pass filter, rated by its insertion
+ * loss: the level at the tail with it against the level with a plain pipe in its place (Munjal, Acoustics of Ducts
+ * and Mufflers, 2nd ed., 2014, sections 2.10 and 3.6 for the measure, 2.19 to 2.21 for chambers as low-pass
+ * filters). Fewer and freer chambers lose less and cut off higher: so each step is louder and brighter, lifts the
+ * pipe's resonances a little, and leaves more unburnt fuel to crackle on a lifted throttle.
  */
 export const PIPE_SYSTEMS: readonly Omit<Pipe, 'at'>[] = Object.freeze([
   { gain: 1, bright: 1, ring: 0, pops: 1 },
