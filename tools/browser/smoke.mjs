@@ -4650,7 +4650,18 @@ const SCENARIOS = {
       const b5 = await show()
       const dressed = await p.waitFor(`!!document.querySelector('[data-customizer]') && !document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false)
       check(dressed && (await stage()) === 'style', `walk: "${b5}" opens the wardrobe card and the walk's card steps aside`, `wardrobe ${dressed}, stage ${await stage()}`)
+      // The card's own work, once in a real browser: a section opens and folds the one before it, its shuffle changes the
+      // look worn, and Undo brings the first one back, read from the code at the card's foot.
+      const look = () => p.eval(`document.querySelector('[data-customizer] [data-look-code]')?.textContent ?? ''`)
+      const worn = await look()
+      await p.eval(`document.querySelector('[data-customizer] [data-section-head="makeup"]')?.click()`)
+      const unfolded = await p.waitFor(`[...document.querySelectorAll('[data-customizer] [data-section-head][aria-expanded="true"]')].map((h) => h.dataset.sectionHead).join() === 'makeup'`, 5_000).then(() => true, () => false)
       await p.shot('walk-wardrobe')
+      await p.eval(`document.querySelector('[data-customizer] [data-section="makeup"] [data-action="shuffle"]')?.click()`)
+      const drawn = await p.waitFor(`document.querySelector('[data-customizer] [data-look-code]')?.textContent !== ${JSON.stringify(worn)}`, 5_000).then(look, () => null)
+      await p.eval(`document.querySelector('[data-customizer] [data-action="undo"]')?.click()`)
+      const undone = await p.waitFor(`document.querySelector('[data-customizer] [data-look-code]')?.textContent === ${JSON.stringify(worn)}`, 5_000).then(() => true, () => false)
+      check(worn !== '' && unfolded && drawn !== null && undone, 'walk: in the wardrobe one section opens at a time, a shuffle changes the look and Undo brings it back', `code ${worn || 'none'}, one open ${unfolded}, shuffled to ${drawn}, undone ${undone}`)
       await p.eval(`document.querySelector('[data-customizer] [data-action="done"]')?.click()`)
       const away = await past('style', 10_000)
       check(away && await p.waitFor(`!document.querySelector('[data-customizer]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false),
