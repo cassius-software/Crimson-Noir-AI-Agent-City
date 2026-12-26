@@ -2578,7 +2578,9 @@ maximised stood scrolled up at an older line until the next Enter.
   card's words ("Silk tie: sold at Verrin & Vale Tailors, Midtown Avenue, for 120 cr (level 1); buy it there to wear
   it"), and a preset, a code, `random` or `reset` is worn with what the shops still hold put back, the first line
   saying what ("worn without what the shops still hold: …").
-- `car` shows the build of the car at the wheel (on foot, the executive sedan's), one line per section and its code;
+- `car` shows the build of the car at the wheel (on foot, the executive sedan's), one line per section, its dyno
+  sheet in one line (`dyno 90 kW · 0 to 100 in 8.3 s · quarter mile 16.3 s · stops in 45.8 m · 1.00 g · top
+  180 km/h`) and its code;
   `car show <body style>` another body style's, and `car style <body style>` works on that one until `car style auto`
   hands the choice back to the car at the wheel. `car parts` lists the slots that body has with what each is set to,
   and `car parts <slot>` one slot's options with their level and price. `car <slot> <n|name>` sets one slot
@@ -5726,7 +5728,7 @@ the card is open the city's own camera circles the car (a drag, the arrow keys o
 rises over the roof when a wall leaves it no room beside the car), and every choice is worn by the car at once. The
 console's `car` edits the same builds (see Ring-0 console).
 
-- **A build** (`carBuild.ts`) is thirty-eight slots in six sections, every name the city's own and none a maker's:
+- **A build** (`carBuild.ts`) is forty-eight slots in seven sections, every name the city's own and none a maker's:
   - **Paint:** forty-seven colours or the factory's; eight finishes (gloss, metallic, pearl, candy, satin, matte,
     chrome, colour shift); a second colour laid as one of six two-tones (roof, lower body, bonnet and boot, a nose or a
     tail fade, the upper half); four trims; eight kinds of glass, five of them mirrors; eight cabin linings.
@@ -5741,12 +5743,17 @@ console's `car` edits the same builds (see Ring-0 console).
     underglow in fifteen colours with four modes (steady, breathing, pulse, chase), and a cabin light.
   - **Vinyl:** two layers, each one of nineteen designs (stripes, sweeps, a checker band, flames, fades, a circuit
     trace, chevrons, a roundel and more) in any colour and four finishes.
+  - **Performance:** ten slots that change how the car drives, not how it looks: an intake, an exhaust system, an
+    engine build, forced induction, a power map, the final drive, the tyre compound, brakes, suspension and weight
+    (see Performance parts and the dyno below).
 - **What fits what.** A body style takes what its family can carry (`carBuild.ts` `BODY_FAMILY`, `optionsFor`): the
   sedan and the coupe a saloon's kit (splitters, canards, diffusers, bonnet scoops and vents, every wing); the SUV and
   the van a wagon's (a bull bar, a skid plate, running boards, roof rails, a cargo box, a light bar, a roof spoiler or
   a roof wing); the utility rig and the box truck a hauler's (a bull bar, a step bar, running boards, a light bar,
   stacks); the pod and the coach a lip, a valance and a sill (the coach a roof spoiler too); the courier robot, the
-  guided vehicle and the forklift paint, wheels, lights and vinyl only. The card shows a body only the slots and
+  guided vehicle and the forklift paint, wheels, lights and vinyl only. A body driven by a motor (the pod, the
+  courier robot, the guided vehicle, the forklift) takes no intake, exhaust system, engine build or forced
+  induction; every body takes the other six Performance slots. The card shows a body only the slots and
   options it has, and an option carried over from another body is fitted back (`fitBuild`). The card's arrows step
   through the body styles; one that is not the car at the wheel is drawn from the side (`carBlueprint.ts`).
 - **One build a body style, kept on this machine** (`05_Observe_Environment/garageStore.ts`, this browser's
@@ -5754,8 +5761,8 @@ console's `car` edits the same builds (see Ring-0 console).
   for its body style, and a car you leave keeps it where it stands until you take another of its kind. The other
   cars of the city are as they came.
 - **The workshop's price list** (`carShop.ts`): every colour is free, and so is the car as it came. Every other
-  option, 189 of them, is a licence bought once with civic credits, from 150 cr (level 1) to 12,000 cr (the
-  colour-shift finish, level 10), the level asked rising to 11; once bought it fits every car that can carry it. An
+  option, 218 of them (29 in the Performance section), is a licence bought once with civic credits, from 150 cr
+  (level 1) to 14,000 cr (the stroker engine build, level 11); once bought it fits every car that can carry it. An
   option you do not own is **tried on**: the car wears it while the card is open, nothing is saved, and it stands in
   the card's Waiting list with its level and price, where **Buy** (or **Buy all**) takes it through the one purse
   every shop uses (see The operator's progression) and keeps it. Closing the card puts a try-on away. The purchases
@@ -5769,10 +5776,11 @@ console's `car` edits the same builds (see Ring-0 console).
   two-tone laid on the body's own regions, the glass, the lamps and the lining. Its wheel arches are open, with a
   dark well behind each wheel, so the rim, the tyre wall and the caliper show. The kit (`carKit.ts`) is plain
   prisms fitted to each body's own outline: nothing reaches into a wheel's arch, under the road at the lowest
-  stance, or past the reach of the dissolve (`carKit.test.ts`). The car as it came draws nothing extra. A build
-  changes how a car looks and nothing about how it drives: the chassis, its mass and the First Law's stopping
-  envelope are the kind's own.
-- **On a small screen** the card is a sheet along the bottom, at most 58% of the screen's height, and the car stands
+  stance, or past the reach of the dissolve (`carKit.test.ts`). The car as it came draws nothing extra. The first
+  six sections change how a car looks and nothing about how it drives; the Performance section changes how it
+  drives and nothing about how it looks.
+- **On a small screen** the card is a sheet along the bottom, at most 58% of the screen's height (90% while the
+  Performance section shows its dyno), and the car stands
   in the room above it: on a phone held upright the camera stands back until the whole car fits that room
   (`engine.ts` `garageFit`). With a pad the d-pad walks the card, the shoulder buttons change section, and the east
   button or the menu button closes it.
@@ -5783,12 +5791,93 @@ console's `car` edits the same builds (see Ring-0 console).
 
 What is checked: the build's packing, codes and fitting (`carBuild.test.ts`), the kit's shapes on every body
 (`carKit.test.ts`), the price list and its purchases through the progression keeper (`carShop.test.ts`), the saved
-garage (`garageStore.test.ts`), the console's command (`carConsole.test.ts`), the side drawing (`carBlueprint.test.ts`),
+garage (`garageStore.test.ts`), the console's command and its dyno line (`carConsole.test.ts`), the side drawing (`carBlueprint.test.ts`),
 the built car's meshes and uniforms (`builtCar.test.ts`), the wiring of the key, the chip, the Menu and the card
 (`garageWiring.test.ts`), and that every built-car material builds to WGSL in the main and the shadow pass with every
 view variable set before a branch reads it (`shadowShaders.test.ts`). In a browser the card and five built bodies
 (the sedan, the coupe, the SUV, the van and the utility rig) were looked at on a software WebGPU adapter in the
 cloud, at desktop sizes and at a phone's size held upright and on its side; no real GPU, phone or pad has drawn it yet.
+
+### Performance parts and the dyno
+
+The Garage's seventh section, **Performance**, is where a build changes the drive. Each part is a number argued
+from the engineering literature and handed to the same physics that drives every car, so a part is worth what the
+equations say and not what a label promises. The tables are in `07_Execute_Actions/carPerf.ts` (`PERF_PARTS`).
+
+| Slot | Options after the factory's | What it does |
+| --- | --- | --- |
+| Intake | panel filter, cold air intake, individual throttle bodies | power +2, +4, +7 %; pull +1, +2, +3 % |
+| Exhaust system | sport, straight-through, race | power +2, +4, +6 %; pull +1, +2, +3 %; louder and brighter each step |
+| Engine build | ported head and cams, forged internals, stroker build | power +6, +10, +16 %; pull +3, +6, +14 % |
+| Forced induction | turbocharger kit, twin turbocharger kit, supercharger kit | power ×1.30, ×1.42, ×1.28; pull ×1.15, ×1.24, ×1.28 |
+| Power map | street, sport, race | +3, +5, +7 % on an engine at one atmosphere, 2.2 times that with forced induction; +5, +10, +15 % on a motor |
+| Final drive | short ratio, long ratio | short: pull ×1.12, top speed in gear ÷1.12; long: pull ×0.9, top speed ÷0.9 |
+| Tyre compound | sport, semi-slick, slick | grip ×1.08, ×1.2, ×1.35 |
+| Brakes | sport pads, big brake kit, race brakes | brake force ×1.1, ×1.2, ×1.3, as far as the tyres can hold |
+| Suspension | sport springs, coilovers, race coilovers | ride frequency 2.0, 2.3, 2.7 Hz against the factory's 1.74 Hz, dampers to match |
+| Weight | stripped cabin, light panels, race shell | mass −4, −8, −13 % |
+
+"Pull" is the drive force at the wheels at low speed, before the power limit takes over. Parts multiply: the
+executive sedan with every part at its last step, two turbochargers and the short ratio makes 194 kW at the wheels
+against the factory's 90 kW.
+
+- **Where the numbers come from.** An engine's power is its air flow times what the fuel gives (Heywood, *Internal
+  Combustion Engine Fundamentals*, 2nd ed., 2018, section 2.9): an intake, an exhaust and a ported head act on how
+  well the cylinders fill, a longer stroke on the displaced volume, and forced induction on the density of the air
+  (a compressor at a pressure ratio of 1.5, cooled back to 50 °C, gives air 1.38 times as dense, and the turbine's
+  back pressure or the supercharger's own drive takes some of it back). A turbocharger wakes late, so it adds less
+  pull than power; a supercharger is driven from idle and adds both alike. The peak friction of a road tyre on dry
+  asphalt is 0.8 to 1.0 and a racing tyre's reaches 1.8 (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, table
+  1.2; *Bosch Automotive Handbook*, 9th ed., 2014). One stop from road speed is limited by the tyres, not the
+  brakes (Limpert, *Brake Design and Safety*, 3rd ed., 2011, chapter 7). A road car rides at 1.0 to 1.5 Hz, a
+  sports or race car without wings at 1.5 to 2.5 Hz, one with downforce at 2.0 to 3.0 Hz and over (Milliken and
+  Milliken, *Race Car Vehicle Dynamics*, 1995, chapter 16). The road-load equation the dyno integrates is
+  Gillespie's (*Fundamentals of Vehicle Dynamics*, 1992, chapter 2).
+- **In the physics** (`carRig.ts` `fitPerf`, `drivetrain`; `car.ts` `CarPerf`). The car's record scales its power
+  and its pull, its tyres' friction, its mass, its springs (stiffer springs sit the car a little higher at rest, so
+  the rest length is shortened to keep the ride height; the dampers keep their damping ratio over the stiffer
+  spring and gain a little with each step) and its brakes. Three things come with the record that a car of the fleet does not have. The engine's
+  force at each driven wheel is held to what that wheel's own load can carry, so a car with more power than grip
+  leaves the line at the tyres' limit, not at the engine's. The brake force follows the load as it moves forward
+  under braking, front wheels more and rear wheels less, and it is capped where the tyres let go: better brakes
+  shorten a stop only as far as the compound allows (the factory brakes give 8 m/s² under a touring tyre's 9.8, so
+  race brakes alone take the sedan's stop from 100 km/h from 45.8 m to 37.7 m, and slicks alone leave it at 45.8 m
+  until the brakes can use them). And the engine
+  runs out of revs: above 96 % of the speed its redline makes in top gear the force falls away to nothing at that
+  speed, which a short final drive brings down and a long one raises.
+- **Whose car.** Only the car at your wheel, and only from the build you **kept**: a part tried on in the card
+  changes the dyno's sheet and not the car until it is bought. The record goes to the physics worker when you take
+  a car and when a kept build changes (`engine.ts` `sendCarPerf`, `simCore.ts` `carPerf`), is checked there
+  against fixed ranges whatever was sent (`car.ts` `PERF_RANGE`), and is taken off when you leave the car. Those
+  ranges let brakes and grip only rise above the factory's, never fall under it. In a network room every car is as
+  it came, so the room's replay of each driver stays exact. The city's own traffic is as it came too. The Ring-0
+  speed ceiling (180 km/h) holds for every build, and the First Law's stop is asked of a built car as of any other.
+- **The top speed in gear is new for every car you drive.** With the record comes the redline: a car at your wheel
+  no longer runs to the ceiling where its gearing stops sooner. As they come, the transit coach tops out near
+  120 km/h, the box truck near 123, the forklift near 62, the guided vehicle near 58 and the courier robot near
+  49; the other six bodies reach the 180 km/h ceiling first.
+- **The dyno** (`carDyno.ts`, `DynoPanel.tsx`). The Performance section opens with a sheet for the build on show:
+  the power at the wheels over road speed, drawn against the car as it came, and its figures: peak power, mass and
+  power to weight, 0 to 100 km/h, the quarter mile with its speed at the line, the top speed and what sets it (the
+  gearing or the city's ceiling), the stop from 100 km/h (or from the top speed of a body that never reaches
+  100), cornering grip and the launch with what limits it (the tyres or the engine). Pointing at the curve reads
+  one speed: power, force at the road, gear and revs. The sheet is not a table of promises: it integrates the same
+  equations the physics steps, and a test drives the real car in the real physics beside it (0 to 100 within 3 %,
+  the quarter mile and its speed within 2 %, the stop within 3 %). As it comes the executive sedan reads 90 kW,
+  0 to 100 in 8.3 s, the quarter mile in 16.3 s at 144 km/h and a stop in 45.8 m; with everything fitted, 194 kW,
+  3.4 s, 11.6 s at the 180 km/h ceiling, 35.5 m and 1.35 g. The console's `car` prints the same sheet as one line.
+- **What it is not.** The engine is still one curve of force and power with a rev limit, not a gearbox you shift:
+  gears are heard and shown on the dyno but do not change the pull. A turbocharger does not lag in the drive and
+  forced induction is not heard yet (the exhaust system is: see Car sound). Tyres do not wear or heat. There is no
+  wing downforce, so the body kit's spoilers stay looks. Nobody has driven a built car on a real GPU, a phone or a
+  wheel yet: the drive was checked in the physics by test and in a browser on a software GPU. A saved garage
+  edited by hand on your own machine is taken at its word for the parts it names, as your saved credits are.
+
+What is checked: every part's worth, their product, the ranges and the electric bodies (`carPerf.test.ts`), the
+fitted rig in the real physics, with a car as it came the same to the bit before a record is set and after it is
+taken off (`carPerfRig.test.ts`), the sheet against a real drive (`carDyno.test.ts`), the chart's scales and the
+sheet's rows (`carDynoChart.test.ts`), that the record reaches only the car at the operator's wheel, never in a
+room, and leaves with the driver (`simCore.test.ts`), and the page's wiring (`garageWiring.test.ts`).
 
 ### Car sound
 
@@ -5855,6 +5944,13 @@ is no sample of any real car in the city.
   heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone.
 - **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
   brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
+  The **exhaust system** behind the tips (`PIPE_SYSTEMS`: sport, straight-through, race) works on whichever pipe
+  it feeds: a silencer is an acoustic low-pass filter rated by its insertion loss (Munjal, *Acoustics of Ducts and
+  Mufflers*, 2nd ed., 2014, sections 2.10 and 3.6), and fewer, freer chambers lose less and cut off higher, so each
+  step is louder (×1.08, ×1.18, ×1.3), brighter, rings a little more and crackles more on a lifted throttle. No
+  combination is louder than the loudest tips alone, which is the room the mix was balanced for; behind those tips
+  a freer system is heard as brightness and crackle. In the Garage a change of system revs the engine once, as a
+  change of tips does.
 - **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
   Chrome for twenty-nine scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
   switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block, a coupe revved and
@@ -5865,7 +5961,7 @@ is no sample of any real car in the city.
   and a build's exhaust is heard only on the car you take.
 
 What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal, emitter places, the starter, the
-crackle, the door and the air let go (`carSound.test.ts`, 23 tests), that a voice takes its car's powertrain,
+crackle, the door and the air let go (`carSound.test.ts`, 24 tests), that a voice takes its car's powertrain,
 places the exhaust, follows the throttle, revs in the Garage, starts and stops with its car, crackles at the tips,
 sighs, hisses, closes up behind a building, is answered by its street and fades whole before it changes car
 (`audio.test.ts`), and that the shadow's index stops exactly the lines a search of every building stops, deepens

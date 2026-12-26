@@ -1693,7 +1693,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Out of the car (a teleport, the console's own moves) or into a headset (the card is not drawn there, and the
   // game's input must not stay suspended), the card goes.
   const garageGone = hud !== null && (hud.customer.car === undefined || hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')
-  useEffect(() => { if (garageOpen && garageGone) closeGarage() }, [garageOpen, garageGone, closeGarage])
+  // The HUD's picture can trail the wheel on a slow machine: a card opened in that gap (B pressed as the door shuts)
+  // stays until the engine too says nobody is at a wheel.
+  const garageLeft = hud !== null && garageGone && (hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar' || !engine?.garageCar())
+  useEffect(() => { if (garageOpen && garageLeft) closeGarage() }, [garageOpen, garageLeft, closeGarage])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

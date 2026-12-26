@@ -17,7 +17,7 @@ import type { ShopLot } from '../01_Initialize_World/storefronts.ts'
 import type { HomeLot } from '../01_Initialize_World/properties.ts'
 import type { KernelStats } from '../05_Observe_Environment/telemetry.ts'
 import type { CrowdSimStats } from '../03_Spawn_Agents/crowdSensor.ts'
-import type { CarTuning, DriveMode } from './car.ts'
+import type { CarPerf, CarTuning, DriveMode } from './car.ts'
 import type { TrackKind } from '../06_Make_Decisions/tracks.ts'
 import type { BalanceState } from '../03_Spawn_Agents/ragdoll.ts'
 import type { Manifest } from '../04_Connect_Hardware/jointState.ts'
@@ -263,6 +263,13 @@ export type SimCommand =
   | { c: 'recover'; i: number; x?: number; z?: number; heading?: number }
   | { c: 'intent'; i: number; throttle: number; brake: number; steer: number }
   | { c: 'tune'; key: keyof CarTuning; value: number }
+  /**
+   * What the operator's build makes of the car at their wheel (car.ts CarPerf, from carPerf.ts perfOf), or null for
+   * the car as it came. The realm clamps it into PERF_RANGE and gives it to the car player 1 drives; on foot, and in a
+   * network room (whose authority replays the car as it came), it does nothing. The car is the fleet's own again when
+   * player 1 leaves it.
+   */
+  | { c: 'carPerf'; perf: CarPerf | null }
   | { c: 'blind'; on: boolean; ttlMs?: number }
   /**
    * Rain mode (01_Initialize_World/matrixMode.ts) for the crowd: on, the pedestrians keep only the static world's
@@ -489,6 +496,8 @@ export interface StepState {
   kernel: KernelStats
   physics: SimPhysicsStats
   tuning: CarTuning
+  /** What the car at the operator's wheel has of their build (car.ts CarPerf, the realm's clamped copy); null on foot and for a car as it came. */
+  perf: CarPerf | null
   /** Brake the wheels received / max, whether the L2 limiter withheld throttle, and a First-Law or full-brake edge. */
   haptics: { trigger: number; limited: boolean; thump: boolean }
   events: SimEvent[]

@@ -15,7 +15,7 @@
  * What breaks if it is removed? The fleet has no cars, and the room's authority could not replay one.
  */
 import { RAPIER } from './physics.ts'
-import { CAR, chassisBox, kindFromDraw, kindOf, RIDE_HEIGHT, WHEELS, type CarTuning, type DriveMode } from './car.ts'
+import { CAR, chassisBox, kindFromDraw, kindOf, revLimit, RIDE_HEIGHT, WHEELS, type CarPerf, type CarTuning, type DriveMode } from './car.ts'
 import { CITY, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { crossesGlass, insideRoom, penetrates, ROOM, toLocal, type Workplace } from '../01_Initialize_World/interiors.ts'
 
@@ -57,6 +57,11 @@ export interface CarRig {
   suv: boolean
   /** kg */
   mass: number
+  /**
+   * What the operator's build makes of this car (car.ts CarPerf, fitPerf below); null for a car as the fleet made it,
+   * which is every car but the one at the operator's wheel, and every car a network room replays.
+   */
+  perf: CarPerf | null
 }
 
 /** What reaches the wheels for a substep: the vetted throttle (−1..1), service brake (0..KERNEL.maxBrake, m/s²) and steer (rad). */
@@ -76,13 +81,23 @@ export function ackermann(steer: number, side: 1 | -1): number {
   return Math.atan((CAR.wheelbase * t) / (CAR.wheelbase - side * (CAR.track / 2) * t))
 }
 
+/**
+ * The fleet's own springs and dampers. The vehicle controller multiplies both by the chassis mass, so they are a
+ * stiffness per kilogram (s⁻²) and a damping per kilogram (s⁻¹), per wheel: the chassis rides at √(4·stiffness)/2π =
+ * 1.74 Hz whatever it weighs, and stands g/(4·stiffness) = 82 mm into its springs.
+ */
+export const SPRING = Object.freeze({ stiffness: 30, compression: 2.3, relaxation: 3.2 })
+
+/** How high a settled chassis's centre of mass stands over the road, m: what moves load between the axles under drive and brakes. */
+export const comHeight = (suv: boolean): number => RIDE_HEIGHT + chassisBox(suv).y
+
 /** Fits the four raycast wheels to a vehicle controller, with the tyre grip `grip` × CAR.frictionSlip. */
 function fitWheels(controller: RAPIER.DynamicRayCastVehicleController, grip: number): void {
   for (const [wx, wz] of WHEELS) controller.addWheel({ x: wx, y: 0, z: wz }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: -1 }, CAR.suspension, CAR.wheelRadius)
   for (let i = 0; i < 4; i++) {
-    controller.setWheelSuspensionStiffness(i, 30)
-    controller.setWheelSuspensionCompression(i, 2.3)
-    controller.setWheelSuspensionRelaxation(i, 3.2)
+    controller.setWheelSuspensionStiffness(i, SPRING.stiffness)
+    controller.setWheelSuspensionCompression(i, SPRING.compression)
+    controller.setWheelSuspensionRelaxation(i, SPRING.relaxation)
     controller.setWheelMaxSuspensionForce(i, 40000)
     controller.setWheelFrictionSlip(i, CAR.frictionSlip * grip)
     controller.setWheelSideFrictionStiffness(i, 1.0)
@@ -111,7 +126,37 @@ export function buildCarRig(world: RAPIER.World, x: number, z: number, heading: 
   )
   const controller = world.createVehicleController(body)
   fitWheels(controller, grip)
-  return { body, collider, controller, suv, mass }
+  return { body, collider, controller, suv, mass, perf: null }
+}
+
+/**
+ * Gives car `rig` what a build makes of it (`perf`, already inside car.ts PERF_RANGE), or with null makes it the
+ * fleet's own again; `grip` is the fleet's tyre tuning, as in buildCarRig. Its mass (the chassis collider's, so the
+ * inertia goes with it), its tyres' friction, and its springs and dampers: a spring `stiffness` times as stiff with
+ * dampers that hold their damping ratio over it (their coefficient grows with the stiffness's root) times `damping`.
+ * A stiffer spring is also a shorter one, by what it no longer gives under the car's own weight, so the car stands
+ * exactly where it stood. The power, the gearing and the brakes are read from `rig.perf` every substep (drivetrain).
+ */
+export function fitPerf(rig: CarRig, perf: CarPerf | null, grip = 1): void {
+  rig.perf = perf
+  const mass = (rig.suv ? CAR.suvMass : CAR.mass) * (perf ? perf.mass : 1)
+  if (mass !== rig.mass) {
+    rig.collider.setMass(mass)
+    // The springs carry the chassis by its mass (the controller reads it before the world's next step would).
+    rig.body.recomputeMassPropertiesFromColliders()
+    rig.mass = mass
+  }
+  const s = perf ? perf.stiffness : 1
+  const d = perf ? Math.sqrt(s) * perf.damping : 1
+  const rest = perf ? CAR.suspension - (GRAVITY / (4 * SPRING.stiffness)) * (1 - 1 / s) : CAR.suspension
+  const c = rig.controller
+  for (let i = 0; i < 4; i++) {
+    c.setWheelSuspensionStiffness(i, SPRING.stiffness * s)
+    c.setWheelSuspensionCompression(i, SPRING.compression * d)
+    c.setWheelSuspensionRelaxation(i, SPRING.relaxation * d)
+    c.setWheelSuspensionRestLength(i, rest)
+    c.setWheelFrictionSlip(i, CAR.frictionSlip * grip * (perf ? perf.grip : 1))
+  }
 }
 
 /** A car's full rigid-body state as plain numbers (what crosses between the page and the room). */
@@ -257,25 +302,59 @@ function roadLoads(rig: CarRig, cmd: WheelCommand, mode: DriveMode, tuning: CarT
   return rolling
 }
 
-/** Engine force (capped by power at speed), brakes and Ackermann steering for this substep. */
+/**
+ * Engine force (capped by power at speed), brakes and Ackermann steering for this substep. A car with a build's
+ * numbers (rig.perf) has its own peak force and power, drives up to the speed its gearing runs out at (car.ts
+ * revLimit), and is held to what a tyre can do where the controller's wheel is not: the controller counts a wheel's
+ * drive or brake impulse at half against its friction limit, so along the car a wheel there holds twice the friction
+ * coefficient times its load. A built car's driven wheel is given no more than the coefficient times the load its
+ * spring carried a substep ago (so its tyres decide how much of a big engine reaches the road, and the load that
+ * moves to the rear under way is counted), and its brakes no more than the coefficient times g. Neither bound is
+ * reached by a car as the fleet made it, whose substep is the first branch of each, unchanged to the bit.
+ */
 function drivetrain(rig: CarRig, cmd: WheelCommand, handbrake: boolean, h: number, speed: number, tuning: CarTuning): void {
   const c = rig.controller
+  const p = rig.perf
   const peak = CAR.engine * (rig.suv ? 1.25 : 1)
   const power = rig.suv ? CAR.suvPower : CAR.power
-  const perWheel = Math.min(peak, power / 2 / Math.max(1, Math.abs(speed))) * tuning.power
+  const perWheel = p === null
+    ? Math.min(peak, power / 2 / Math.max(1, Math.abs(speed))) * tuning.power
+    : Math.min(peak * p.force, (power * p.power) / 2 / Math.max(1, Math.abs(speed))) * tuning.power * revLimit(Math.abs(speed), p.topSpeed)
   // Negative engine force drives toward chassis +x (calibrated). A wheel with engine force ignores its brake, so the
   // handbrake, or any service brake (brake overrides throttle), cuts the drive.
   const engineForce = handbrake || cmd.brake > 0 ? 0 : -cmd.throttle * perWheel
-  c.setWheelEngineForce(2, engineForce)
-  c.setWheelEngineForce(3, engineForce)
+  if (p === null) {
+    c.setWheelEngineForce(2, engineForce)
+    c.setWheelEngineForce(3, engineForce)
+  } else {
+    const mu = CAR.frictionSlip * tuning.grip * p.grip
+    for (let w = 2; w < 4; w++) {
+      const hold = mu * (c.wheelSuspensionForce(w) ?? 0)
+      c.setWheelEngineForce(w, Math.max(-hold, Math.min(hold, engineForce)))
+    }
+  }
   // Rapier's wheel brake is the largest impulse the wheel may apply per step: decel·m·h over four wheels.
   const unit = rig.mass * h
-  const service = (Math.min(KERNEL.maxBrake, Math.max(0, cmd.brake)) * unit * tuning.brake) / 4
-  const rear = service + (handbrake ? (CAR.handbrake * unit * tuning.brake) / 2 : 0)
-  c.setWheelBrake(0, service)
-  c.setWheelBrake(1, service)
-  c.setWheelBrake(2, rear)
-  c.setWheelBrake(3, rear)
+  const pedal = Math.min(KERNEL.maxBrake, Math.max(0, cmd.brake))
+  const decel = p === null ? pedal : Math.max(pedal, Math.min(pedal * p.brake, GRAVITY * CAR.frictionSlip * tuning.grip * p.grip))
+  const service = (decel * unit * tuning.brake) / 4
+  if (p === null) {
+    const rear = service + (handbrake ? (CAR.handbrake * unit * tuning.brake) / 2 : 0)
+    c.setWheelBrake(0, service)
+    c.setWheelBrake(1, service)
+    c.setWheelBrake(2, rear)
+    c.setWheelBrake(3, rear)
+  } else {
+    // Braking moves decel·h/L of the weight onto the leading axle. A built car's brakes are shared out as its load is
+    // (the ideal distribution: Limpert, Brake Design and Safety, chapter 7), so stronger brakes never ask the
+    // unloaded axle for more than its tyres hold; the four wheels' sum is the same decel·m·h.
+    const lean = Math.sign(speed) * Math.min(0.9, (2 * decel * tuning.brake * comHeight(rig.suv)) / (GRAVITY * CAR.wheelbase))
+    const hand = handbrake ? (CAR.handbrake * unit * tuning.brake) / 2 : 0
+    c.setWheelBrake(0, service * (1 + lean))
+    c.setWheelBrake(1, service * (1 + lean))
+    c.setWheelBrake(2, service * (1 - lean) + hand)
+    c.setWheelBrake(3, service * (1 - lean) + hand)
+  }
   c.setWheelSteering(0, ackermann(cmd.steer, -1))
   c.setWheelSteering(1, ackermann(cmd.steer, 1))
 }

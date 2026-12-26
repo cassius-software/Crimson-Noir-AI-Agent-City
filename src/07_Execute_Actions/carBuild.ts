@@ -15,13 +15,15 @@
  * nowhere. Nothing here names a maker, a model or a product of anyone else's: every option is called by what it is.
  * Pure: no DOM, no storage, no three.js; the page draws a build (builtCar.ts over carKit.ts's shapes), the garage
  * keeps it (05_Observe_Environment/garageStore.ts), the workshop prices it (carShop.ts) and the console sets it.
- * It changes nothing a car does: a build is paint, light and bodywork, and the chassis class, its mass, its power and
- * its stopping envelope stay car.ts's.
+ * Paint, light and bodywork change nothing a car does. The last group does: the Performance slots (intake, exhaust
+ * system, engine build, forced induction, power map, final drive, tyre compound, brakes, suspension, weight) are read
+ * by carPerf.ts, which turns them into what the physics gives the car at the operator's wheel; the chassis class and
+ * the stopping envelope every other car is held to stay car.ts's.
  * What breaks if it is removed? Every car is the one the fleet painted, and the garage has nothing to keep.
  */
 import { VEHICLE_KINDS, type VehicleKind } from './car.ts'
 
-/** The words of one packed build (the last three are spare and must be zero). */
+/** The words of one packed build (the last two are spare and must be zero). */
 export const BUILD_WORDS = 8
 
 /** A colour of the paint booth: what it is called and its sRGB hex. */
@@ -61,7 +63,7 @@ export const CABIN_GLOWS: readonly Paint[] = Object.freeze([
 const names = (list: readonly Paint[]): string[] => list.map((p) => p.name)
 
 /** The sections a card lists the slots under, in the order it shows them. */
-export const BUILD_GROUPS = Object.freeze(['Paint', 'Wheels', 'Stance', 'Body', 'Lights', 'Vinyl'] as const)
+export const BUILD_GROUPS = Object.freeze(['Paint', 'Wheels', 'Stance', 'Body', 'Lights', 'Vinyl', 'Performance'] as const)
 export type BuildGroup = (typeof BUILD_GROUPS)[number]
 
 interface SlotSpec {
@@ -130,6 +132,18 @@ export const BUILD_SLOTS = Object.freeze({
   vinyl2: slot(4, 13, 5, 'Vinyl', 'Second vinyl', ['none', 'twin stripes', 'centre stripe', 'offset stripe', 'side stripe', 'rocker stripe', 'side sweep', 'slash', 'checker band', 'flame lick', 'nose fade', 'hex fade', 'pinstripe', 'circuit trace', 'harlequin', 'chevrons', 'roundel', 'wing hashes', 'scallops', 'rain']),
   vinyl2Colour: slot(4, 18, 6, 'Vinyl', 'Second vinyl colour', ['contrast', ...names(PAINTS)], PAINTS),
   vinyl2Finish: slot(4, 24, 2, 'Vinyl', 'Second vinyl finish', ['gloss', 'matte', 'metallic', 'reflective']),
+  // Word 5: what the car does (carPerf.ts turns these into its power, its grip, its brakes, its mass and its springs).
+  // The only slots that change how a car drives and sounds; everything above is paint, light and bodywork.
+  intake: slot(5, 0, 2, 'Performance', 'Intake', ['factory', 'panel filter', 'cold air intake', 'individual throttle bodies']),
+  exhaustSystem: slot(5, 2, 2, 'Performance', 'Exhaust system', ['factory', 'sport exhaust', 'straight-through exhaust', 'race exhaust']),
+  engine: slot(5, 4, 2, 'Performance', 'Engine build', ['factory', 'ported head and cams', 'forged internals', 'stroker build']),
+  boost: slot(5, 6, 2, 'Performance', 'Forced induction', ['factory', 'turbocharger kit', 'twin turbocharger kit', 'supercharger kit']),
+  map: slot(5, 8, 2, 'Performance', 'Power map', ['factory', 'street map', 'sport map', 'race map']),
+  finalDrive: slot(5, 10, 2, 'Performance', 'Final drive', ['factory', 'short ratio', 'long ratio']),
+  compound: slot(5, 12, 2, 'Performance', 'Tyre compound', ['touring', 'sport', 'semi-slick', 'slick']),
+  brakes: slot(5, 14, 2, 'Performance', 'Brakes', ['factory', 'sport pads', 'big brake kit', 'race brakes']),
+  springs: slot(5, 16, 2, 'Performance', 'Suspension', ['factory', 'sport springs', 'coilovers', 'race coilovers']),
+  weight: slot(5, 18, 2, 'Performance', 'Weight', ['factory', 'stripped cabin', 'light panels', 'race shell']),
 } as const satisfies Record<string, SlotSpec>)
 
 export type BuildSlot = keyof typeof BUILD_SLOTS
@@ -184,9 +198,16 @@ const FAMILY_FITS: Readonly<Record<BodyFamily, FitTable>> = Object.freeze({
   // Paint, light and wheels only: there is no bonnet, boot or sill to bolt to, and its wheels stay where they turn.
   robot: { ...noKit(), partFinish: NONE, ride: NONE, camber: NONE, track: NONE },
 })
-/** What one kind takes besides its family's table: the coach's flat roof edge carries a spoiler. */
+/** The performance slots an engine that burns fuel takes and an electric motor does not: there is nothing to breathe through. */
+const BURNS = Object.freeze({ intake: NONE, exhaustSystem: NONE, engine: NONE, boost: NONE })
+/**
+ * What one kind takes besides its family's table: the coach's flat roof edge carries a spoiler, and the four electric
+ * kinds (carSound.ts KIND_POWERTRAIN: the pod and the three robots) take no intake, exhaust system, engine build or
+ * forced induction. Their power map, final drive, tyres, brakes, springs and weight are every car's.
+ */
 const KIND_FITS: Readonly<Partial<Record<VehicleKind['id'], FitTable>>> = Object.freeze({
   coach: { spoiler: [8] },
+  pod: BURNS, courier: BURNS, agv: BURNS, forklift: BURNS,
 })
 
 const KIND_IDS: ReadonlySet<string> = new Set(VEHICLE_KINDS.map((k) => k.id))

@@ -155,3 +155,58 @@ export function clampTuning(key: keyof CarTuning, value: number): number {
   const [lo, hi] = CAR_TUNE_RANGE[key]
   return Number.isFinite(value) ? Math.min(hi, Math.max(lo, value)) : 1
 }
+
+/**
+ * What a build's Performance slots make of one car (carPerf.ts perfOf): scale factors on its class's own numbers (1 is
+ * the car as it came) and the road speed its gearing runs out at. The physics gives it to the car at the operator's
+ * wheel and to no other (vehicles.ts Fleet.setPerf): traffic is never fitted, and a car handed back to traffic is the
+ * fleet's own again. Grip and brakes can only grow and mass only shrink (PERF_RANGE), so no part lengthens a stop past
+ * the envelope laws.ts assumes of every car, the operator's included.
+ */
+export interface CarPerf {
+  /** Peak power at the wheels. */
+  power: number
+  /** Drive force at the wheels below the speed the power limit takes over at: the engine's torque through its gearing. */
+  force: number
+  /** Tyre friction (≥ 1). */
+  grip: number
+  /** Service and hand brake strength (≥ 1). */
+  brake: number
+  /** Kerb mass (≤ 1). */
+  mass: number
+  /** Spring stiffness, and the damping ratio the dampers hold over the stiffer spring. */
+  stiffness: number
+  damping: number
+  /** The road speed at which the engine reaches its redline in top gear, m/s: the drive fades to nothing there. */
+  topSpeed: number
+}
+export const PERF_RANGE: Readonly<Record<keyof CarPerf, readonly [number, number]>> = Object.freeze({
+  power: [1, 2.25], force: [0.85, 2], grip: [1, 1.5], brake: [1, 1.5], mass: [0.8, 1], stiffness: [1, 3], damping: [1, 1.6], topSpeed: [5, 150],
+})
+/** The keys of a CarPerf, in the order a list of them is written. */
+export const PERF_KEYS: readonly (keyof CarPerf)[] = Object.freeze(Object.keys(PERF_RANGE) as (keyof CarPerf)[])
+/** A car nothing was done to, with gearing that never runs out below PERF_RANGE's fastest speed. */
+export const STOCK_PERF: Readonly<CarPerf> = Object.freeze({ power: 1, force: 1, grip: 1, brake: 1, mass: 1, stiffness: 1, damping: 1, topSpeed: PERF_RANGE.topSpeed[1] })
+
+/**
+ * Any value as a CarPerf inside PERF_RANGE: what the physics worker makes of a record the page sends before it is
+ * given to a car. A field that is missing or no finite number is STOCK_PERF's; anything that is no record at all is
+ * STOCK_PERF whole.
+ */
+export function clampPerf(value: unknown): CarPerf {
+  const rec = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const out = { ...STOCK_PERF }
+  for (const key of PERF_KEYS) {
+    const v = rec[key]
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue
+    const [lo, hi] = PERF_RANGE[key]
+    out[key] = Math.min(hi, Math.max(lo, v))
+  }
+  return out
+}
+
+/** The share of its drive a car keeps at `speed` (m/s) with gearing that runs out at `topSpeed`: whole below 96 % of it, none at it and past it (the rev limiter). */
+export function revLimit(speed: number, topSpeed: number): number {
+  const from = topSpeed * 0.96
+  return speed <= from ? 1 : speed >= topSpeed ? 0 : (topSpeed - speed) / (topSpeed - from)
+}

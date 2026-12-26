@@ -24,7 +24,7 @@ import {
 
 const KINDS = VEHICLE_KINDS.map((k) => k.id)
 
-test('every slot has its own bits in its word, wide enough for its options; no two overlap; the groups are the card\'s six', () => {
+test('every slot has its own bits in its word, wide enough for its options; no two overlap; the groups are the card\'s seven', () => {
   const taken = Array.from({ length: BUILD_WORDS }, () => 0)
   for (const s of BUILD_SLOT_NAMES) {
     const { at: [word, shift, bits], options, group, label } = BUILD_SLOTS[s]
@@ -38,8 +38,13 @@ test('every slot has its own bits in its word, wide enough for its options; no t
     assert.equal(new Set(options).size, options.length, `${s}: no option named twice`)
     assert.equal(optionCount(s), options.length)
   }
-  assert.equal(BUILD_SLOT_NAMES.length, 38)
-  assert.deepEqual([...BUILD_GROUPS], ['Paint', 'Wheels', 'Stance', 'Body', 'Lights', 'Vinyl'])
+  assert.equal(BUILD_SLOT_NAMES.length, 48)
+  assert.deepEqual([...BUILD_GROUPS], ['Paint', 'Wheels', 'Stance', 'Body', 'Lights', 'Vinyl', 'Performance'])
+  // The ten slots that change what a car does are one group, in one word of their own, two bits each.
+  const perf = BUILD_SLOT_NAMES.filter((s) => BUILD_SLOTS[s].group === 'Performance')
+  assert.deepEqual(perf, ['intake', 'exhaustSystem', 'engine', 'boost', 'map', 'finalDrive', 'compound', 'brakes', 'springs', 'weight'])
+  for (const s of perf) assert.deepEqual([BUILD_SLOTS[s].at[0], BUILD_SLOTS[s].at[2]], [5, 2], s)
+  for (const s of BUILD_SLOT_NAMES) if (BUILD_SLOTS[s].group !== 'Performance') assert.ok(BUILD_SLOTS[s].at[0] < 5, `${s}: bodywork stays out of the performance word`)
   // The palettes a slot draws its colours from: one name a colour, no colour twice, option 0 the slot's own word.
   for (const palette of [PAINTS, GLOWS, CABIN_GLOWS]) {
     assert.equal(new Set(palette.map((p) => p.name)).size, palette.length)

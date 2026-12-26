@@ -70,6 +70,22 @@ test('the car the operator takes wears the build kept for its body style, or the
   assert.ok(engine.includes('private garage: Garage = EMPTY_GARAGE'), 'no builds until the host gives them')
 })
 
+test('the car at the wheel drives as its kept build is: told to the realm on taking it, on a change of the garage and on leaving a room', () => {
+  const send = between(engine, 'private sendCarPerf(kind: number): void {', '\n  }')
+  assert.ok(send.includes('if (this.netRoom || this.halted || this.disposed) return'), 'never in a network room: its authority replays the car as it came')
+  // The kept build, never the one tried on: a part is driven once it is bought.
+  assert.ok(send.includes("this.sim.send({ c: 'carPerf', perf: perfOf(this.garage[id] ?? null, id) })"))
+  assert.ok(!send.includes('tryBuild') && !send.includes('buildFor'))
+  before(engine, 'this.built.dress(ev.index, this.buildFor(kindOf(ev.kind).id))', 'this.sendCarPerf(ev.kind)', 'dressed, then driven as built')
+  const set = between(engine, '  setGarage(garage: Garage', '\n  }\n')
+  assert.ok(set.includes('if (st.driving >= 0) this.sendCarPerf(kinds[st.driving])'))
+  const letGo = between(engine, 'private netLetGo(why: string): void {', '\n  }\n')
+  before(letGo, "this.sim.send({ c: 'room', on: false }, true)", 'this.sendCarPerf(this.sim.meta.kind[this.sim.state.driving])', 'the room is left before the build is given back')
+  before(letGo, 'this.netRoom = false', 'this.sendCarPerf(', 'and the page knows it is out')
+  assert.equal(count(engine, 'this.sendCarPerf('), 3)
+  assert.equal(count(engine, "c: 'carPerf'"), 1, 'one sender')
+})
+
 test('B at the wheel asks for the Garage before the shops\' browse is asked; it opens only at the wheel of a car that stands still', () => {
   assert.ok(engine.includes("if (driving >= 0 && input.take('browse')) this.openGarage()"))
   assert.match(flat(engine), /if \(driving >= 0 && input\.take\('browse'\)\) this\.openGarage\(\) if \(input\.take\('browse'\) && !this\.browse\(\)\) this\.openHome\(\)/, 'the press is taken at the wheel before the shops and homes see it')
@@ -144,7 +160,9 @@ test('App keeps the garage, hands it and the try-on to the engine, and holds the
   assert.ok(held.includes('engine?.setCarShow(garageOpen)'))
   // On foot or in a headset the card is put away.
   assert.ok(app.includes("const garageGone = hud !== null && (hud.customer.car === undefined || hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')"))
-  assert.ok(app.includes('useEffect(() => { if (garageOpen && garageGone) closeGarage() }, [garageOpen, garageGone, closeGarage])'))
+  // Not on the HUD's word alone where it only says "no car": its picture can trail the wheel, so the engine is asked too.
+  assert.ok(app.includes("const garageLeft = hud !== null && garageGone && (hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar' || !engine?.garageCar())"))
+  assert.ok(app.includes('useEffect(() => { if (garageOpen && garageLeft) closeGarage() }, [garageOpen, garageLeft, closeGarage])'))
   // The card itself, under the boot veil, the console and the lock as the other cards are.
   const card = between(app, '<GarageCard', '/>')
   assert.ok(card.includes('visible={garageOpen && veilDone && !termOpen && locked === null}'))

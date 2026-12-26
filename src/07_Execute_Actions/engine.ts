@@ -96,6 +96,8 @@ import { floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSol
 import { FleetView } from './fleetView.ts'
 import { BuiltCars } from './builtCar.ts'
 import type { Build } from './carBuild.ts'
+import { perfOf } from './carPerf.ts'
+import { pipeIndexOf } from './carSound.ts'
 import { EMPTY_GARAGE, type Garage } from '../05_Observe_Environment/garageStore.ts'
 import { CraftView } from './craftView.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
@@ -2027,6 +2029,8 @@ export class Engine {
     // Out of the room the homes' pieces come back: drawn again, and every home's solids sent behind the room's end (the
     // realm keeps a set it already had, so sending it again changes nothing).
     if (inRoom) { this.redrawHomes(); this.sendHomes() }
+    // Out of the room the car at the wheel is the operator's build again (the room drove it as it came).
+    if (inRoom && this.sim.state.driving >= 0) this.sendCarPerf(this.sim.meta.kind[this.sim.state.driving])
     this.netPeers = NO_PEERS
     this.netMove = null
     this.netFix = 0
@@ -2160,6 +2164,18 @@ export class Engine {
   }
 
   /**
+   * Tells the realm what the kept build makes of the car at the operator's wheel (carPerf.ts perfOf: its power, gearing,
+   * tyres, brakes, mass and springs), so the car drives as it is built. The kept build only: a part tried on in the
+   * Garage card is looked at, not driven, until it is bought. Never in a network room, whose authority replays every
+   * car as it came. `kind` is the car's kind index.
+   */
+  private sendCarPerf(kind: number): void {
+    if (this.netRoom || this.halted || this.disposed) return
+    const id = kindOf(kind).id
+    this.sim.send({ c: 'carPerf', perf: perfOf(this.garage[id] ?? null, id) })
+  }
+
+  /**
    * The operator's builds from now on (garageStore.ts Garage: one a body style), and the build tried on in the Garage
    * card, if any (worn in the kept one's place, never saved). The car at the wheel and every car that already wears a
    * build put theirs on at once; a body style whose build is stock, or has none, is the fleet's own again.
@@ -2176,6 +2192,8 @@ export class Engine {
       if (worn >= 0 && worn !== car) this.built.dress(worn, null)
       this.built.dress(car, this.buildFor(kindOf(kinds[car]).id))
     }
+    // The car at the wheel drives as its kept build is, from this step on.
+    if (st.driving >= 0) this.sendCarPerf(kinds[st.driving])
     // Drawn at once, whatever the realm's next state: the fleet's own meshes first, then the built cars over them.
     this.view.sync(st.poses)
     this.built.sync(st.poses)
@@ -2815,6 +2833,8 @@ export class Engine {
         this.input.yaw = yawFacing(ev.heading)
         // The car the operator takes wears their build for its body style from here on (builtCar.ts).
         this.built.dress(ev.index, this.buildFor(kindOf(ev.kind).id))
+        // And drives as that build is (the realm made it the fleet's own when it was last left).
+        this.sendCarPerf(ev.kind)
         const g = (a: Parameters<typeof glyph>[0]) => modeGlyph(a, this.glyphs, true)
         // Touch names its buttons in words, so "Handbrake handbrake" would read twice: it says what each one does.
         this.toast(kindOf(ev.kind).name, this.glyphs === 'touch'
@@ -3792,6 +3812,8 @@ export class Engine {
       // exhaust its build wears (a car the fleet draws has the factory pipe).
       c.kind = kinds[i]; c.throttle = p[o + POSE.throttle]; c.vx = p[o + POSE.vx]; c.vz = p[o + POSE.vz]; c.handbrake = false
       c.pipe = this.built.buildOf(i)?.exhaust ?? 0
+      // And the exhaust system behind those tips, heard as soon as it is worn (carSound.ts pipeIndexOf).
+      c.pipe = pipeIndexOf(c.pipe, this.built.buildOf(i)?.exhaustSystem ?? 0)
       // A parked car has nobody at its wheel and its engine is off; taking it starts it.
       c.running = p[o + POSE.mode] !== PARKED
       // How far behind the buildings it is from this head (acoustics.ts shadowOf), asked of a car near enough to be

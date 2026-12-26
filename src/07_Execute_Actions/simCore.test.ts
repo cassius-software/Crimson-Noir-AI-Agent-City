@@ -1839,3 +1839,38 @@ test("parity with the network room: a home's furniture is off in a room, where p
   assert.ok(Math.abs(roomOf(h, st.avatar).u - (4 + PRESSED)) < 0.01, `on again after the room: u ${roomOf(h, st.avatar).u.toFixed(3)}`)
   assert.equal(sim.halted, false, sim.panic ?? '')
 })
+
+test('a build\'s numbers go to the car at the operator\'s wheel, clamped, and come off when they leave it or a room begins', async () => {
+  const { step } = await core(true)
+  const built = { power: 1.8, force: 1.5, grip: 1.2, brake: 1.2, mass: 0.92, stiffness: 1.75, damping: 1.19, topSpeed: 64 }
+  // On foot there is no car to give them to: nothing happens, and nothing is refused (the page sends them by itself).
+  let s = step({ cmds: [{ c: 'carPerf', perf: built }] })
+  assert.equal(s.perf, null)
+  const refused = s.rejected
+  seat(step, 0)
+  s = step({ cmds: [{ c: 'carPerf', perf: built }] })
+  assert.deepEqual(s.perf, built)
+  plain(s)
+  // Whatever the page sends is clamped where the car is: grip and brakes never under the fleet's, mass never over.
+  s = step({ cmds: [{ c: 'carPerf', perf: { power: 50, grip: 0.1, brake: 0, mass: 4, topSpeed: Number.NaN } as never }] })
+  assert.deepEqual(s.perf, { power: 2.25, force: 1, grip: 1, brake: 1, mass: 1, stiffness: 1, damping: 1, topSpeed: 150 })
+  s = step({ cmds: [{ c: 'carPerf', perf: built }] })
+  // null takes them off; so does leaving the car, and the car taken again is the fleet's own.
+  assert.equal(step({ cmds: [{ c: 'carPerf', perf: null }] }).perf, null)
+  step({ cmds: [{ c: 'carPerf', perf: built }] })
+  s = step({ cmds: [{ c: 'interact' }] })
+  assert.equal(s.driving, -1)
+  assert.equal(s.perf, null)
+  s = step({ cmds: [{ c: 'interact' }] })
+  assert.equal(s.driving, 0)
+  assert.equal(s.perf, null, 'taken again: as it came until the page says otherwise')
+  // A network room replays every car as it came: its start takes the numbers off, and none are given inside it.
+  s = step({ cmds: [{ c: 'carPerf', perf: built }] })
+  assert.deepEqual(s.perf, built)
+  s = step({ cmds: [{ c: 'room', on: true }] })
+  assert.equal(s.perf, null)
+  s = step({ cmds: [{ c: 'carPerf', perf: built }] })
+  assert.equal(s.perf, null)
+  s = step({ cmds: [{ c: 'room', on: false }] })
+  assert.equal(s.rejected, refused, 'none of it was a refused command')
+})

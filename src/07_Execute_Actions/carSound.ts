@@ -427,8 +427,39 @@ export const PIPES: readonly Pipe[] = Object.freeze([
   { gain: 1.35, bright: 1.4, ring: 4, pops: 1, at: 'stack' },
 ].map((p) => Object.freeze(p) as Pipe))
 
-/** The pipe of exhaust option `option` (the factory's for a number that is no option). */
-export const pipeOf = (option: number): Pipe => PIPES[Number.isInteger(option) && option >= 0 && option < PIPES.length ? option : 0]
+/**
+ * The Garage's exhaust systems behind those tips (carBuild.ts `exhaustSystem`: factory, sport, straight-through,
+ * race), as what each does to the pipe it feeds. A silencer is an acoustic low-pass filter, rated by its insertion
+ * loss: the level at the tail with it against the level with a plain pipe in its place (Munjal, Acoustics of Ducts
+ * and Mufflers, 2nd ed., 2014, sections 2.10 and 3.6 for the measure, 2.19 to 2.21 for chambers as low-pass
+ * filters). Fewer and freer chambers lose less and cut off higher: so each step is louder and brighter, lifts the
+ * pipe's resonances a little, and leaves more unburnt fuel to crackle on a lifted throttle.
+ */
+export const PIPE_SYSTEMS: readonly Omit<Pipe, 'at'>[] = Object.freeze([
+  { gain: 1, bright: 1, ring: 0, pops: 1 },
+  { gain: 1.08, bright: 1.1, ring: 0.5, pops: 1.4 },
+  { gain: 1.18, bright: 1.22, ring: 1, pops: 2 },
+  { gain: 1.3, bright: 1.38, ring: 1.5, pops: 2.8 },
+].map((p) => Object.freeze(p)))
+/** No pipe is louder than the loudest tips alone: what the mix leaves room for (audio.ts TRAIN.pipe). */
+const LOUDEST_PIPE = Math.max(...PIPES.map((p) => p.gain))
+/** Every system behind every tip, system by system: index tip + PIPES.length × system. The factory system's are PIPES' own. */
+const SYSTEM_PIPES: readonly Pipe[] = Object.freeze(PIPE_SYSTEMS.flatMap((s, i) => PIPES.map((p) => (i === 0 ? p : Object.freeze({
+  gain: Math.min(LOUDEST_PIPE, p.gain * s.gain), bright: p.bright * s.bright, ring: p.ring + s.ring, pops: p.pops * s.pops, at: p.at,
+})))))
+
+/** The number of the pipe a build's exhaust tips (`tip`) on its exhaust system (`system`) make; a number that is no option counts as the factory's. */
+export function pipeIndexOf(tip: number, system: number): number {
+  const t = Number.isInteger(tip) && tip >= 0 && tip < PIPES.length ? tip : 0
+  const s = Number.isInteger(system) && system >= 0 && system < PIPE_SYSTEMS.length ? system : 0
+  return t + PIPES.length * s
+}
+
+/**
+ * The pipe of number `option`: an exhaust tips option alone (0 to 6, the factory system behind it), or pipeIndexOf's
+ * number for tips on a system. The factory's for a number that is neither.
+ */
+export const pipeOf = (option: number): Pipe => SYSTEM_PIPES[Number.isInteger(option) && option >= 0 && option < SYSTEM_PIPES.length ? option : 0]
 
 /**
  * How many crackles a lifted throttle sets off: none unless the engine was pulling above 2,400 rpm and the pedal
