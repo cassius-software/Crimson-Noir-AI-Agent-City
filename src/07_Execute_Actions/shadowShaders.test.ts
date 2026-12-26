@@ -53,6 +53,7 @@ const { regionPlacement } = await import('../01_Initialize_World/region/placemen
 const { validatePack } = await import('../01_Initialize_World/region/pack.ts')
 const { CrowdView } = await import('../03_Spawn_Agents/crowd.ts')
 const { FleetView } = await import('./fleetView.ts')
+const { BurnView } = await import('./burnView.ts')
 const { BuiltCars } = await import('./builtCar.ts')
 const { BUILD_PRESETS, fitBuild } = await import('./carBuild.ts')
 const { CraftView } = await import('./craftView.ts')
@@ -265,9 +266,11 @@ const drawKey = (m: Mesh): string =>
 /**
  * The draws that do not take rain mode: the sky (SkyMesh, three's own), and the network room's ghosts, which only a
  * network room draws and which are only ever seen in rain mode as the dim figures they are (netView.ts); and the posted
- * agents, plain figures the page alone draws (staffView.ts), kept plain as those ghosts are.
+ * agents, plain figures the page alone draws (staffView.ts), kept plain as those ghosts are; and a nitrous burn's
+ * flames and their light on the road (burnView.ts), which the engine does not draw in rain mode at all.
  */
-const NO_RAIN_MODE = (name: string): boolean => name === 'Mesh' || name === 'NetPeople' || name === 'NetCars' || name === 'StaffPerson' || name === 'Rain' || BUILT_GLOW.test(name)
+const NO_RAIN_MODE = (name: string): boolean =>
+  name === 'Mesh' || name === 'NetPeople' || name === 'NetCars' || name === 'StaffPerson' || name === 'NitrousFlames' || name === 'NitrousGlow' || name === 'Rain' || BUILT_GLOW.test(name)
 /** A built car's underglow (builtCar.ts): light on the road, which rain mode puts out; it is no surface to draw the code on. */
 const BUILT_GLOW = /^Built:\w+:glow$/
 
@@ -372,6 +375,8 @@ test('the procedural city, its crowd, fleet, rigs and network ghosts: every mate
   const crowd = new CrowdView(CROWD_DEFAULT.full, world.matrixMode.globalState)
   const kinds = VEHICLE_KINDS.map((_k, i) => i)
   const fleet = new FleetView(kinds, kinds.map(() => 0x808080), world.night, world.matrixMode.globalState)
+  // A nitrous burn's flames and their light on the road (burnView.ts), as the page adds them beside the fleet.
+  const burn = new BurnView(world.night)
   const rigs = new RigView(2, world.matrixMode.globalState)
   const net = new NetView()
   // The scheduled craft and the loop's structure, over the realm's own network (the page builds it from the same boxes).
@@ -385,7 +390,7 @@ test('the procedural city, its crowd, fleet, rigs and network ghosts: every mate
   const builtCars = new BuiltCars(fleet, kinds.map(() => 0x808080), world.night, world.matrixMode.globalState)
   const show = BUILD_PRESETS.find((p) => p.id === 'show')!.build
   kinds.forEach((_k, i) => assert.equal(builtCars.dress(i, fitBuild(show, VEHICLE_KINDS[i].id)), true, `${VEHICLE_KINDS[i].id} is dressed`))
-  world.scene.add(...crowd.meshes, ...fleet.bodies, fleet.wheels, ...rigs.meshes, net.people, net.cars, ...craft.meshes, staff.group, builtCars.group)
+  world.scene.add(...crowd.meshes, ...fleet.bodies, fleet.wheels, ...burn.meshes, ...rigs.meshes, net.people, net.cars, ...craft.meshes, staff.group, builtCars.group)
   const built = buildScene('city', renderer, world.scene, world.camera)
   const shadowed = new Set(built.filter((b) => b.pass === 'shadow').map((b) => b.name))
   for (const kind of VEHICLE_KINDS) {
@@ -403,6 +408,8 @@ test('the procedural city, its crowd, fleet, rigs and network ghosts: every mate
   // slots fit one), a draw of its own beside the buildings' instanced attributes, indoors under the slab, no shadow.
   assert.ok(mains.has('HomeFurniture') && !shadowed.has('HomeFurniture'), 'city: HomeFurniture is drawn and casts no shadow')
   assert.ok(mains.has('StaffPerson') && !shadowed.has('StaffPerson'), 'city: a posted agent is drawn and casts no shadow')
+  // Light casts no shadow: the flames and their pool are drawn, never in the sun's pass.
+  for (const name of ['NitrousFlames', 'NitrousGlow']) assert.ok(mains.has(name) && !shadowed.has(name), `city: ${name} is drawn and casts no shadow`)
   // The crowd: four bodies at two levels of detail, a material each; the rigs' thirteen parts share one.
   assert.equal([...shadowed].filter((n) => n.startsWith('People.')).length, crowd.meshes.length, 'city: every body of the crowd was built for the shadow pass')
   // The near bodies' main fragments were built, so each was held to NEAR_TARGET on the way (buildScene's check).

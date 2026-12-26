@@ -98,11 +98,11 @@
         },
         "keys": {
           "state": "ci",
-          "note": "Every change. In Linux Chrome injected keys and the mouse press each of the 15 control actions, each effect read back; the look both captured and as a drag.",
+          "note": "Every change. In Linux Chrome injected keys and the mouse press each of the 16 control actions, each effect read back; the look both captured and as a drag.",
           "needs": "A, S, D and the arrow keys on foot, the [ key and steering at the wheel; then a real keyboard and mouse.",
           "proofs": [
             {
-              "what": "The controls scenario presses each of the 15 control actions with a key or the mouse, each with a check of its own on what it did; this line fails when one is missing from those that passed.",
+              "what": "The controls scenario presses each of the 16 control actions with a key or the mouse, each with a check of its own on what it did; this line fails when one is missing from those that passed.",
               "file": "tools/browser/smoke.mjs",
               "text": "every control action was pressed",
               "via": "ci-browser"
@@ -148,11 +148,11 @@
         },
         "pad": {
           "state": "partial",
-          "note": "A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it each of the 15 control actions is pressed and its effect read.",
+          "note": "A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it each of the 16 control actions is pressed and its effect read.",
           "needs": "A virtual pad device under a headed Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised.",
           "proofs": [
             {
-              "what": "With a script pad the controls scenario presses each of the 15 control actions: both sticks and their clicks, the d-pad, the face buttons, a shoulder, both triggers and the pad's menu.",
+              "what": "With a script pad the controls scenario presses each of the 16 control actions: both sticks and their clicks, the d-pad, the face buttons, a shoulder, both triggers and the pad's menu.",
               "file": "tools/browser/smoke.mjs",
               "text": "every control action was pressed",
               "via": "ci-browser"
@@ -652,11 +652,11 @@
         },
         "touch": {
           "state": "partial",
-          "note": "Under the Android profile, held upright, injected touches tap, hold or drag each of the 15 control actions and each effect is read back. No Android system.",
+          "note": "Under the Android profile, held upright, injected touches tap, hold or drag each of the 16 control actions and each effect is read back. No Android system.",
           "needs": "An Android emulator or a real phone: Chrome on Linux with an Android user agent is not Android's own touch handling.",
           "proofs": [
             {
-              "what": "Under the Android profile, held upright, the controls scenario taps, holds or drags each of the 15 control actions, each with a check of its own. The same line serves the iPhone profile.",
+              "what": "Under the Android profile, held upright, the controls scenario taps, holds or drags each of the 16 control actions, each with a check of its own. The same line serves the iPhone profile.",
               "file": "tools/browser/smoke.mjs",
               "text": "every control action was pressed",
               "via": "ci-browser"
@@ -897,11 +897,11 @@
         },
         "touch": {
           "state": "partial",
-          "note": "Stand-in: Chrome as an iPhone, injected touches. Each of the 15 control actions is tapped, held or dragged and its effect read. Not Safari's touch handling.",
+          "note": "Stand-in: Chrome as an iPhone, injected touches. Each of the 16 control actions is tapped, held or dragged and its effect read. Not Safari's touch handling.",
           "needs": "Safari's own touch handling on a real iPhone: no city runs in the Simulator, so no check can touch it there.",
           "proofs": [
             {
-              "what": "Under the iPhone profile, lying down, the controls scenario taps, holds or drags each of the 15 control actions, each with a check of its own. The same line serves the Android profile.",
+              "what": "Under the iPhone profile, lying down, the controls scenario taps, holds or drags each of the 16 control actions, each with a check of its own. The same line serves the Android profile.",
               "file": "tools/browser/smoke.mjs",
               "text": "every control action was pressed",
               "via": "ci-browser"

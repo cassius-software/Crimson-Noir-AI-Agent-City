@@ -15,7 +15,7 @@
  * What breaks if it is removed? The fleet has no cars, and the room's authority could not replay one.
  */
 import { RAPIER } from './physics.ts'
-import { CAR, chassisBox, kindFromDraw, kindOf, RIDE_HEIGHT, WHEELS, type CarTuning, type DriveMode } from './car.ts'
+import { CAR, chassisBox, kindFromDraw, kindOf, NITROUS, RIDE_HEIGHT, WHEELS, type CarTuning, type DriveMode } from './car.ts'
 import { CITY, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { crossesGlass, insideRoom, penetrates, ROOM, toLocal, type Workplace } from '../01_Initialize_World/interiors.ts'
 
@@ -57,6 +57,15 @@ export interface CarRig {
   suv: boolean
   /** kg */
   mass: number
+  /**
+   * The nitrous tank, 0 (empty) to 1 (full), whether it burns this substep, and for how many seconds a running burn
+   * has had no throttle under it (car.ts NITROUS). Only nitrousStep writes them. A car is built with a full tank and
+   * nothing burning, so a car rebuilt (rebuildCarRig: a door or a correction in a network room) has a full tank on the
+   * page and in the room alike.
+   */
+  nitrous: number
+  burning: boolean
+  lull: number
 }
 
 /** What reaches the wheels for a substep: the vetted throttle (−1..1), service brake (0..KERNEL.maxBrake, m/s²) and steer (rad). */
@@ -111,7 +120,7 @@ export function buildCarRig(world: RAPIER.World, x: number, z: number, heading: 
   )
   const controller = world.createVehicleController(body)
   fitWheels(controller, grip)
-  return { body, collider, controller, suv, mass }
+  return { body, collider, controller, suv, mass, nitrous: 1, burning: false, lull: 0 }
 }
 
 /** A car's full rigid-body state as plain numbers (what crosses between the page and the room). */
@@ -257,11 +266,41 @@ function roadLoads(rig: CarRig, cmd: WheelCommand, mode: DriveMode, tuning: CarT
   return rolling
 }
 
-/** Engine force (capped by power at speed), brakes and Ackermann steering for this substep. */
-function drivetrain(rig: CarRig, cmd: WheelCommand, handbrake: boolean, h: number, speed: number, tuning: CarTuning): void {
+/**
+ * The nitrous for one substep of `h` seconds (car.ts NITROUS): whether the tank burns, and the tank after it. It burns
+ * while the valve is open (`valve`: the driver holds it) on a car that is driving forward under its own throttle (a
+ * player's car, the throttle open forward, no brake of either kind on, the car not rolling backwards), from a tank
+ * that is not empty; a burn that was not already running lights only on NITROUS.ready of a tank or more. A burn that
+ * is running outlasts a throttle closed for up to NITROUS.lull seconds (valve still open, no brake, no reverse): the
+ * kernel's limiter closes the throttle for a substep or two at a time at the velocity cap, and a burn that went out
+ * and lit again with it would stutter. Through a lull the tank goes on emptying and the wheels get what the throttle
+ * gives them, which is nothing. Burning, the tank empties in NITROUS.burn seconds; otherwise it fills in
+ * NITROUS.refill. Plain arithmetic on the rig's own three fields and the command, so the room's authority, replaying
+ * the same substeps with the same valve, has the same tank to the bit. A step that is not a positive finite number,
+ * or a tank that is not a number, burns nothing and leaves the tank as it was (empty, for one that is not a number).
+ */
+export function nitrousStep(rig: CarRig, valve: boolean, cmd: WheelCommand, handbrake: boolean, mode: DriveMode, speed: number, h: number): boolean {
+  let tank = rig.nitrous
+  if (!(tank >= 0)) tank = 0
+  else if (tank > 1) tank = 1
+  const ticking = Number.isFinite(h) && h > 0
+  const open = valve === true && mode === 'player' && !(cmd.brake > 0) && !handbrake && speed > -0.5
+  const pulling = open && cmd.throttle > 0
+  const lull = pulling || !ticking ? 0 : (rig.lull >= 0 ? rig.lull : 0) + h
+  const held = pulling ? rig.burning || tank >= NITROUS.ready : rig.burning && open && cmd.throttle === 0 && lull <= NITROUS.lull
+  const burning = ticking && tank > 0 && held
+  if (ticking) tank = burning ? Math.max(0, tank - h / NITROUS.burn) : Math.min(1, tank + h / NITROUS.refill)
+  rig.nitrous = tank
+  rig.burning = burning
+  rig.lull = burning ? lull : 0
+  return burning
+}
+
+/** Engine force (capped by power at speed, both raised while the nitrous burns), brakes and Ackermann steering for this substep. */
+function drivetrain(rig: CarRig, cmd: WheelCommand, handbrake: boolean, h: number, speed: number, tuning: CarTuning, burning: boolean): void {
   const c = rig.controller
-  const peak = CAR.engine * (rig.suv ? 1.25 : 1)
-  const power = rig.suv ? CAR.suvPower : CAR.power
+  const peak = CAR.engine * (rig.suv ? 1.25 : 1) * (burning ? NITROUS.force : 1)
+  const power = (rig.suv ? CAR.suvPower : CAR.power) * (burning ? NITROUS.power : 1)
   const perWheel = Math.min(peak, power / 2 / Math.max(1, Math.abs(speed))) * tuning.power
   // Negative engine force drives toward chassis +x (calibrated). A wheel with engine force ignores its brake, so the
   // handbrake, or any service brake (brake overrides throttle), cuts the drive.
@@ -281,11 +320,13 @@ function drivetrain(rig: CarRig, cmd: WheelCommand, handbrake: boolean, h: numbe
 }
 
 /**
- * One fixed substep of a car ahead of the world step: drivetrain, brakes, steering and road loads, then the raycast
- * wheels (which skip people and other chassis). The world step that follows integrates it.
+ * One fixed substep of a car ahead of the world step: the nitrous (`nitrous`: its valve is held open; nitrousStep says
+ * whether it burns), drivetrain, brakes, steering and road loads, then the raycast wheels (which skip people and other
+ * chassis). The world step that follows integrates it.
  */
-export function carSubstep(rig: CarRig, cmd: WheelCommand, handbrake: boolean, mode: DriveMode, tuning: CarTuning, h: number): void {
-  drivetrain(rig, cmd, handbrake, h, roadLoads(rig, cmd, mode, tuning), tuning)
+export function carSubstep(rig: CarRig, cmd: WheelCommand, handbrake: boolean, mode: DriveMode, tuning: CarTuning, h: number, nitrous = false): void {
+  const speed = roadLoads(rig, cmd, mode, tuning)
+  drivetrain(rig, cmd, handbrake, h, speed, tuning, nitrousStep(rig, nitrous, cmd, handbrake, mode, speed, h))
   rig.controller.updateVehicle(h, NOT_PEOPLE, WHEEL_RAY_GROUPS)
 }
 

@@ -47,12 +47,23 @@ function drawn(w: number, h: number, mode: 'foot' | 'car', nearVehicle = true, s
     bottom -= tallest + 12
   }
   if (mode === 'car') {
-    const brake = short ? 72 : 84, hand = short ? 64 : 72
-    row([['Handbrake', 'hold', hand, hand], ['Brake', 'hold', brake, brake]], portrait && narrow ? 'col' : false)
-    if (portrait) {
-      row([['Reset', 'tap', 88, 48], ['Exit car', 'tap', 96, 48]], narrow ? false : 'col')
+    // The Nitrous button stands in one of three places (TouchControls.tsx NITROUS_AT): held upright under 480 px across
+    // it is 48 px beside Exit car, or beside Ping under 376 px; anywhere else it leads the brakes' row, 72 px, 64 on a
+    // short screen and 48 on a short screen under 640 px across, where the row's gaps are 8 px and, under 600 px, the
+    // handbrake is 48 px too.
+    const pills = portrait && w < 480
+    const brake = short ? 72 : 84, hand = short ? (w < 600 ? 48 : 64) : 72, nitrous = short ? (w < 640 ? 48 : 64) : 72
+    const brakes: [string, ControlRect['kind'], number, number][] = [['Handbrake', 'hold', hand, hand], ['Brake', 'hold', brake, brake]]
+    row(pills ? brakes : [['Nitrous', 'hold', nitrous, nitrous], ...brakes], portrait && narrow ? 'col' : false, short && w < 640 ? 8 : 12)
+    const small: [string, ControlRect['kind'], number, number] = ['Nitrous', 'hold', 48, 48]
+    if (portrait && narrow) {
+      row([['Reset', 'tap', 88, 48], ['Exit car', 'tap', 88, 48]], false)
+      row([['Menu', 'menu', 48, 48], ['Ping', 'tap', 88, 48], small], false, 8)
+    } else if (portrait) {
+      row(pills ? [['Exit car', 'tap', 88, 48], small] : [['Exit car', 'tap', 88, 48]], false)
+      row([['Reset', 'tap', 88, 48]], false)
       row([['Menu', 'menu', 48, 48], ['Ping', 'tap', 88, 48]], false)
-    } else row([['Menu', 'menu', 48, 48], ['Ping', 'tap', 88, 48], ['Reset', 'tap', 88, 48], ['Exit car', 'tap', 96, 48]], false, w < 600 ? 8 : 12)
+    } else row([['Menu', 'menu', 48, 48], ['Ping', 'tap', 88, 48], ['Reset', 'tap', 88, 48], ['Exit car', 'tap', 88, 48]], false, w < 600 ? 8 : 12)
   } else {
     row([['Ping', 'tap', 76, 76], ['Run', 'tap', 76, 76]], portrait && narrow ? 'col' : false)
     row(nearVehicle ? [['Menu', 'menu', 48, 48], ['Enter car', 'tap', 104, 48]] : [['Menu', 'menu', 48, 48]], portrait && narrow ? 'col-reverse' : false)
@@ -63,6 +74,17 @@ function drawn(w: number, h: number, mode: 'foot' | 'car', nearVehicle = true, s
 /** The browser smoke test's views: six phone and tablet sizes both ways up, and two landscape views under browser bars. */
 const SIZES = [[874, 402], [667, 375], [956, 440], [568, 320], [640, 360], [1180, 820]]
 const VIEWS = [...SIZES.flatMap(([long, short]) => [[long, short], [short, long]]), [667, 325], [752, 280]]
+/**
+ * Sizes between and beside those, where a breakpoint of the Nitrous button's falls or a browser's bars cut the page:
+ * a 360 dp phone lying down under its navigation bar (592) and on either side of 600 and 640 px, upright phones of
+ * 384 to 430 px in a browser (the page is shorter than the screen), a 360 px page of 552, and both sides of 480. (From
+ * 376 to 383 px across, which no phone measures, the handbrake stood up to 8 px into the stick's zone before this
+ * button came, and still does: those widths are not drawn here.)
+ */
+const MORE_VIEWS = [[592, 360], [599, 340], [600, 340], [639, 350], [620, 350], [700, 330], [390, 664], [393, 659], [412, 700], [430, 740], [384, 640], [375, 640], [360, 552], [479, 800], [480, 800]]
+/** The speedometer's chip on a short screen at the wheel: 108 px wide at the foot's centre, 59 px tall, 12 px up (Hud.tsx FOOT_CENTRE; measured in the page). */
+const speedometer = (w: number, h: number): ControlRect => rect('speedometer', 'look', w / 2 - 54, h - 12 - 59, 108, 59)
+const apart = (a: ControlRect, b: ControlRect) => Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h))
 
 test('the overlay as drawn is valid on foot and at the wheel at every phone and tablet size of the smoke test', () => {
   for (const [w, h] of VIEWS) {
@@ -77,7 +99,52 @@ test('the overlay as drawn is valid on foot and at the wheel at every phone and 
   const safe = { left: 59, right: 59, bottom: 21 }
   for (const mode of ['foot', 'car'] as const) assert.deepEqual(validateTouchLayout(drawn(874, 402, mode, true, safe), viewport(874, 402, safe)).problems, [], mode)
   // Drawn without them where the browser reports them, the brakes sit in the band and under the home indicator.
-  assert.deepEqual(validateTouchLayout(drawn(874, 402, 'car'), viewport(874, 402, safe)).problems.map((p) => p.split(':')[0]).sort(), ['Brake', 'Brake', 'Exit car', 'Handbrake', 'stick base'])
+  assert.deepEqual(validateTouchLayout(drawn(874, 402, 'car'), viewport(874, 402, safe)).problems.map((p) => p.split(':')[0]).sort(), ['Brake', 'Brake', 'Exit car', 'Handbrake', 'Nitrous', 'stick base'])
+})
+
+test('at the wheel the Nitrous button is drawn once at every size, clear of the stick, the brakes and the speedometer, and moves nothing that stood without it', () => {
+  for (const [w, h] of [...VIEWS, ...MORE_VIEWS]) {
+    const at = `${w}x${h}`
+    const car = drawn(w, h, 'car')
+    const v = validateTouchLayout(car, viewport(w, h))
+    assert.deepEqual(v.problems, [], at)
+    assert.equal(car.filter((c) => c.name === 'Nitrous').length, 1, at)
+    const nitrous = car.find((c) => c.name === 'Nitrous')!, stick = car.find((c) => c.name === 'stick')!
+    assert.ok(apart(nitrous, stick) >= 8, `${at}: ${apart(nitrous, stick)} px from the stick's zone`)
+    // A short screen has the speedometer between the thumbs: every button keeps 8 px from it.
+    if (h < 500) for (const c of car) if (c.kind !== 'look' && c.kind !== 'stick') assert.ok(apart(c, speedometer(w, h)) >= 8, `${at}: ${c.name} ${apart(c, speedometer(w, h))} px from the speedometer`)
+    // Held upright on a phone, the cluster measures what it measured without the button (Sloane's chip stands on its
+    // top edge, the HUD's strip above the stick ends at its left edge; TouchControls.tsx publishes both): 168 by 264 px,
+    // the brakes' row wide, and under 376 px across 288 px tall and 200 wide, 12 px more than the row of Reset and Exit
+    // car, the widest before.
+    if (h > w && w < 480) {
+      const b = car.filter((c) => c.kind === 'tap' || c.kind === 'hold' || c.kind === 'menu')
+      const left = Math.min(...b.map((c) => c.x)), top = Math.min(...b.map((c) => c.y))
+      assert.deepEqual({ wide: w - TOUCH.insetX - left, tall: h - TOUCH.insetY - top }, w < 376 ? { wide: 200, tall: 288 } : { wide: 168, tall: 264 }, at)
+    }
+  }
+  // The row of three as first drawn (72, 72 and 84 px, 12 px apart) is what this guards against: over the stick's zone
+  // on a phone held upright, and over the speedometer on a 568 px phone lying down.
+  const upright = [rect('stick', 'stick', 8, 874 - 192, 184, 184), rect('Nitrous', 'hold', 126, 786, 72, 72), rect('Handbrake', 'hold', 210, 786, 72, 72), rect('Brake', 'hold', 294, 774, 84, 84)]
+  assert.deepEqual(validateTouchLayout(upright, viewport(402, 874)).problems, ['stick over Nitrous'])
+  assert.ok(apart(rect('Nitrous', 'hold', 320, 240, 64, 64), speedometer(568, 320)) < 0)
+})
+
+test('wiring: the Nitrous button is written at its three places with the sizes and breakpoints the drawing above uses', () => {
+  const src = readFileSync(new URL('./TouchControls.tsx', import.meta.url), 'utf8')
+  assert.equal(src.match(/<HoldButton label="Nitrous"/g)?.length, 3)
+  for (const place of ['ping', 'exit', 'row']) assert.match(src, new RegExp(`<HoldButton label="Nitrous" size=\\{NITROUS_AT\\.${place}\\} button="nitrous" input=\\{input\\} />`), place)
+  assert.match(src, /row: 'flex size-\[72px\] text-\[11px\] portrait:max-\[480px\]:hidden \[@media\(max-height:499px\)_and_\(min-width:640px\)\]:size-16 \[@media\(max-height:499px\)_and_\(max-width:639\.98px\)\]:size-12 /)
+  assert.match(src, /exit: 'hidden size-12 text-\[10px\] portrait:min-\[376px\]:max-\[480px\]:flex',/)
+  assert.match(src, /ping: 'hidden size-12 text-\[10px\] portrait:max-\[376px\]:flex',/)
+  assert.match(src, /handbrake: 'flex size-\[72px\] text-\[11px\] \[@media\(max-height:499px\)_and_\(min-width:600px\)\]:size-16 \[@media\(max-height:499px\)_and_\(max-width:599\.98px\)\]:size-12 /)
+  assert.match(src, /const BRAKE_ROW_TIGHT = '\[@media\(max-height:499px\)_and_\(max-width:639\.98px\)\]:gap-2'/)
+  assert.match(src, /<div className="flex items-center gap-3 portrait:max-\[376px\]:gap-2 landscape:max-\[600px\]:gap-2">/, 'beside Ping the row closes up to 8 px')
+  // Beside Ping the Menu button stands further left than a sheet is wide (96 to 144 px on a 320 px phone): the sheet
+  // opened above it keeps 8 px from the screen's left edge rather than line up with the button's right.
+  assert.match(src, /right: unzoom\(Math\.max\(8, Math\.min\(window\.innerWidth - at\.right, window\.innerWidth - 8 - SHEET_W \* zoom\)\)\),/)
+  // Every place lets go of the same held button, and a mode change or a lost focus lets it go for all three.
+  assert.equal(src.match(/input\.setTouchButton\('nitrous', false\)/g)?.length, 2)
 })
 
 test('every rule is caught on its own, in words', () => {

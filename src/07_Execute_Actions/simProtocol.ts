@@ -240,8 +240,11 @@ export interface SimMeta {
  */
 export interface FootControls { x: number; z: number; heading: number }
 
-/** In a car: raw controls, each clamped by the worker. steer −1..1 (positive = left), fwd and back 0..1. */
-export interface DriveControls { steer: number; fwd: number; back: number; handbrake: boolean }
+/**
+ * In a car: raw controls, each clamped by the worker. steer −1..1 (positive = left), fwd and back 0..1. `nitrous`: the
+ * nitrous valve held open (car.ts NITROUS); absent is shut.
+ */
+export interface DriveControls { steer: number; fwd: number; back: number; handbrake: boolean; nitrous?: boolean }
 
 /** One extra player's frame of controls (players 1..3): the same foot and drive the operator sends, clamped the same. */
 export interface PlayerControls { foot: FootControls; drive: DriveControls }
@@ -400,8 +403,18 @@ export function doorOf(events: readonly SimEvent[]): Door | undefined {
   return door
 }
 
-/** The command player 1's car ran this step (the bouncer's vetted throttle, brake and steer, and the handbrake). */
-export interface WheelsState { throttle: number; brake: number; steer: number; handbrake: boolean }
+/**
+ * The command player 1's car ran this step (the bouncer's vetted throttle, brake and steer, the handbrake, and the
+ * nitrous valve as the Fleet let it through: open only for a person seated at the wheel).
+ */
+export interface WheelsState { throttle: number; brake: number; steer: number; handbrake: boolean; nitrous: boolean }
+
+/**
+ * A driven car's nitrous as a step left it (car.ts NITROUS): the tank, 0 (empty) to 1 (full), and whether it burns.
+ * Only a car with a person at its wheel can burn (vehicles.ts drive), so the page hears of the driven cars' alone, and
+ * the pose buffer keeps its stride.
+ */
+export interface NitrousState { tank: number; burning: boolean }
 
 export type SimEvent =
   /**
@@ -486,6 +499,8 @@ export interface StepState {
   avatars: AvatarState[]
   /** Per player, the index of the car they drive, or −1 on foot. */
   drivings: number[]
+  /** Per player, the nitrous of the car they drive (null on foot). */
+  nitrous: (NitrousState | null)[]
   kernel: KernelStats
   physics: SimPhysicsStats
   tuning: CarTuning

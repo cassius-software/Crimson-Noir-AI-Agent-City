@@ -4,7 +4,7 @@
 /**
  * Why does this file exist? It is the one mapping from a player's merged intent (head yaw, the analog frame,
  * held keys) to what the physics realm accepts: on foot a desired walking velocity in the world and the way
- * the body faces, at the wheel steer, throttle, brake and the handbrake. It is the frame loop's control
+ * the body faces, at the wheel steer, throttle, brake, the handbrake and the nitrous valve. It is the frame loop's control
  * block as a pure function, so the engine can run it once per seat and a table of intents proves the numbers
  * in Node: keyboard diagonals are normalised, a half-pushed stick walks at half speed, Shift or the run latch
  * runs, left stick Y drives as well as the triggers, and nothing non-finite ever reaches the realm.
@@ -61,7 +61,8 @@ const held = (intent: ControlSource, move: keyof typeof CONTROL_ALT_KEYS): boole
  * run latch (either Shift), WALK otherwise. `heading` is the way the body faces: the view's yaw turned about, wrapped to [−π, π].
  * At the wheel: steer = A − D + stick steer, clamped to ±1; fwd = 1 with W, else the larger of the throttle and
  * the forward stick; back = 1 with S, else the larger of the brake and the backward stick; handbrake = Space or
- * the pad's handbrake.
+ * the pad's handbrake; nitrous = either Shift (the key that runs on foot) or the frame's nitrous (the pad's left
+ * shoulder, the touch button). On foot the valve is shut whatever is held.
  */
 export function readControls(intent: ControlSource, driving: boolean, foot: FootControls, drive: DriveControls): void {
   const a = intent.analog
@@ -76,6 +77,7 @@ export function readControls(intent: ControlSource, driving: boolean, foot: Foot
   drive.fwd = 0
   drive.back = 0
   drive.handbrake = false
+  drive.nitrous = false
   const moveX = num(a.moveX), moveY = num(a.moveY)
   if (!driving) {
     let mx = 0, mz = 0
@@ -98,5 +100,6 @@ export function readControls(intent: ControlSource, driving: boolean, foot: Foot
     drive.fwd = held(intent, 'forward') ? 1 : Math.max(num(a.throttle), moveY > 0 ? moveY : 0)
     drive.back = held(intent, 'back') ? 1 : Math.max(num(a.brake), moveY < 0 ? -moveY : 0)
     drive.handbrake = intent.down(CONTROL_KEYS.handbrake) || a.handbrake === true
+    drive.nitrous = held(intent, 'run') || a.nitrous === true
   }
 }

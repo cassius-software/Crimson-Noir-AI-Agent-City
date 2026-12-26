@@ -129,7 +129,8 @@ test('every overlay root carries the zoom class, every card the blur utility the
   }
   assert.ok(all.filter((o) => o.zoom).length >= 10, `the sweep reads the zoomed roots: ${all.filter((o) => o.zoom).length}`)
   assert.match(TOUCH, /const unzoom = \(px: number\): string => `calc\(\$\{px\}px \/ var\(--ui-zoom, 1\)\)`/)
-  assert.equal(TOUCH.match(/(?:right|bottom): unzoom\(Math\.max\(8, window\.inner(?:Width|Height) - at\.\w+(?: \+ 12)?\)\)/g)?.length, 4, 'the Menu sheet\'s place, in the window\'s pixels, divided by the zoom')
+  assert.equal(TOUCH.match(/(?:right|bottom): unzoom\(Math\.max\(8, window\.inner(?:Width|Height) - at\.\w+(?: \+ 12)?\)\)/g)?.length, 3, 'the Menu sheet\'s place, in the window\'s pixels, divided by the zoom')
+  assert.match(TOUCH, /right: unzoom\(Math\.max\(8, Math\.min\(window\.innerWidth - at\.right, window\.innerWidth - 8 - SHEET_W \* zoom\)\)\),/, 'above a button that stands far to the left, the sheet keeps inside the left edge, at the zoom\'s width')
   assert.equal(TOUCH.match(/maxHeight: `calc\(\(\$\{Math\.round\(at\.(?:bottom|top - 12)\)\}px - max\(12px, env\(safe-area-inset-top, 0px\)\)\) \/ var\(--ui-zoom, 1\)\)`/g)?.length, 2, 'and its height')
   assert.match(TOUCH, /const beside = at\.left - 12 - SHEET_W \* zoom >= 8/, 'and it is that much wider')
   for (const [name, src] of [['Hud', HUD], ['Concierge', CONCIERGE], ['ActCard', ACT], ['Customizer', WARDROBE], ['RecoveryCard', RECOVERY], ['StoreCard', STORE], ['HomeCard', HOME], ['the touch controls', TOUCH]] as const) {
@@ -154,12 +155,12 @@ test('every overlay root carries the zoom class, every card the blur utility the
 test('the post chain ends in the filter on both paths, the identity until the host sets it, after the ghost so its colours move with the frame', () => {
   assert.match(POSTFX, /const vision: VisionUniform = uniform\(new Matrix3\(\)\)/, 'a three Matrix3 is the identity')
   assert.match(POSTFX, /const over = ghost && ghostPass \? ghostComposite\(image, ghostPass\.getTextureNode\('output'\), ghost\) : image\n\s+return vec4\(vision\.mul\(over\.rgb\)\.clamp\(\), over\.a\)/)
-  assert.equal(POSTFX.match(/, vision, ao, release \}$/gm)?.length, 2, 'returned with and without the cinema camera')
+  assert.equal(POSTFX.match(/, vision, ao, rush, release \}$/gm)?.length, 2, 'returned with and without the cinema camera')
   assert.match(POSTFX, /^ {2}vision: VisionUniform$/m, 'a member of the chain the engine is handed')
   // The chain built at boot, and the one rebuilt at one sample when the four-sample scene pass is refused: the engine
   // keeps the vision uniform of the chain it draws.
-  assert.match(ENGINE, /let \{ pipeline: post, volumetrics, cinema, vision, ao, release \} = chainOf\(sceneSamples\)/)
-  assert.match(ENGINE, /;\(\{ pipeline: post, volumetrics, cinema, vision, ao, release \} = chainOf\(sceneSamples\)\)/)
+  assert.match(ENGINE, /let \{ pipeline: post, volumetrics, cinema, vision, ao, rush, release \} = chainOf\(sceneSamples\)/)
+  assert.match(ENGINE, /;\(\{ pipeline: post, volumetrics, cinema, vision, ao, rush, release \} = chainOf\(sceneSamples\)\)/)
   assert.match(ENGINE, /this\.vision = p\.vision/)
   assert.equal(ENGINE.match(/this\.vision\.value\.set\(/g)?.length, 1, 'set in one place')
 })

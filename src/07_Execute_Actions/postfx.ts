@@ -34,6 +34,7 @@ import SSAONode from 'three/addons/tsl/display/SSAONode.js'
 import { createVolumetrics, sunShafts, type Volumetrics } from './volumetrics.ts'
 import { ShutterNode, cameraMotion, motionTexel } from './shutter.ts'
 import { FILM, HDR_MAX } from './cinema.ts'
+import { RUSH } from './rush.ts'
 import { ghostComposite, type GhostView } from './ghost.ts'
 
 /** What the engine drives in cinema mode, once per presented frame. */
@@ -131,6 +132,8 @@ export interface PostChain {
   vision: VisionUniform
   /** The ambient occlusion, where the boot built it. */
   ao: AmbientOcclusion | null
+  /** A nitrous burn's level for the frame (rush.ts rushVignette, 0..1): the vignette closes in with it. */
+  rush: UniformNode<'float', number>
   release: () => void
 }
 
@@ -194,7 +197,10 @@ export function buildPost(
   const ao = aa.ao ? buildAo(scenePass, camera) : null
   const pipeline = new RenderPipeline(renderer)
   pipeline.outputColorTransform = false
-  const vignette = float(1).sub(smoothstep(0.55, 1.2, length(screenUV.sub(0.5)).mul(1.4)).mul(0.3))
+  // The vignette, and a nitrous burn's hold on it (rush.ts; the engine writes the head's level): it starts further in
+  // from the corners and its edge is darker. At 0 both expressions are the frame's own numbers.
+  const rush = uniform(0)
+  const vignette = float(1).sub(smoothstep(float(0.55).sub(rush.mul(RUSH.vignette.reach)), 1.2, length(screenUV.sub(0.5)).mul(1.4)).mul(float(0.3).add(rush.mul(RUSH.vignette.depth))))
   // The colour-vision filter (access.ts): one 3×3 over the finished, display-referred frame, the identity unless the
   // host sets a protan, deutan or tritan daltonisation. After the ghost, so its colours are moved with the frame's.
   const vision: VisionUniform = uniform(new Matrix3())
@@ -226,7 +232,7 @@ export function buildPost(
     const smooth = fxaa(renderOutput(vec4(lit, 1)))
     owners.push(rays, glow, smooth.textureNode)
     pipeline.outputNode = finish(smooth)
-    return { pipeline, volumetrics, cinema: null, vision, ao, release }
+    return { pipeline, volumetrics, cinema: null, vision, ao, rush, release }
   }
 
   const volumetrics = createVolumetrics()
@@ -260,5 +266,5 @@ export function buildPost(
   const smooth = fxaa(renderOutput(vec4(filmResponse(filtered), 1), NoToneMapping, SRGBColorSpace))
   owners.push(rays, shutter, glow, smooth.textureNode)
   pipeline.outputNode = finish(smooth)
-  return { pipeline, volumetrics, cinema: { shutter, nd, exposure, previousViewProjection }, vision, ao, release }
+  return { pipeline, volumetrics, cinema: { shutter, nd, exposure, previousViewProjection }, vision, ao, rush, release }
 }

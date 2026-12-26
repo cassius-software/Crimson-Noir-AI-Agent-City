@@ -390,6 +390,12 @@ export interface SipocSnapshot {
     /** The name the user gave the Concierge ('' until they do). */
     name: string
     clock: string; daylight: number; viewYaw: number; district: string; speedKmh: number; gear: string
+    /**
+     * The nitrous of the car the player drives (07_Execute_Actions/car.ts NITROUS): the tank, 0 (empty) to 1 (full),
+     * whether it burns now, and whether a burn would light (NITROUS.ready of a tank or more). Absent on foot, and in a
+     * network room, where the valve stays shut.
+     */
+    nitrous?: { level: number; burning: boolean; ready: boolean }
     x: number; z: number; heading: number; signalEW: Light; signalNS: Light; signalRemaining: number
     /**
      * Closed captions of the soundscape (captions.ts): the lines to show now, each a sound with its bearing and

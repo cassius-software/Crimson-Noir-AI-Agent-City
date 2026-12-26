@@ -21,8 +21,8 @@ export type { Analog, PadFamily } from './gamepad.ts'
 
 export type Action = 'interact' | 'reset' | 'timeForward' | 'timeBack' | 'ghost' | 'matrix' | 'ping' | 'mute' | 'browse' | 'talk'
 
-/** Hold-type touch buttons. `run` is a toggle on the touch layout, but the state lives here. */
-export type TouchButton = 'brake' | 'handbrake' | 'run'
+/** Hold-type touch buttons. `run` is a toggle on the touch layout, but the state lives here. `nitrous` is the wheel's valve. */
+export type TouchButton = 'brake' | 'handbrake' | 'run' | 'nitrous'
 
 /** Max |pitch| of the head, rad (85°): a little short of straight up or down, where yaw would spin. */
 export const PITCH_LIMIT = (85 * Math.PI) / 180
@@ -107,6 +107,7 @@ export function mergeAnalog(out: Analog, a: Analog, b: Analog): Analog {
   out.lookY = a.lookY
   out.run = a.run || b.run
   out.handbrake = a.handbrake || b.handbrake
+  out.nitrous = a.nitrous || b.nitrous
   return out
 }
 
@@ -150,7 +151,7 @@ export class Input {
   /** The headset mapper while a session may run (setXr); its read is one of this poll's, under the shield like the pad's. */
   private xr: XrMapper | null = null
   private readonly stick = { x: 0, y: 0 }
-  private readonly held: Record<TouchButton, boolean> = { brake: false, handbrake: false, run: false }
+  private readonly held: Record<TouchButton, boolean> = { brake: false, handbrake: false, run: false, nitrous: false }
   /** The primary mouse button is down on the canvas without pointer lock: moving it turns the head. */
   private drag: { id: number; x: number; y: number; travel: number } | null = null
   /** Rate (|x| + |y| counts per ms) and time of the last locked mouse movement, for the spike filter (−1: none yet). */
@@ -368,7 +369,7 @@ export class Input {
     try { if (this.canvas.hasPointerCapture(d.id)) this.canvas.releasePointerCapture(d.id) } catch { /* already released */ }
   }
 
-  /** Held keys, a mouse drag, the touch stick and the touch brake/handbrake go idle (the run toggle is a latch, not a hold). */
+  /** Held keys, a mouse drag, the touch stick and the touch brake, handbrake and nitrous go idle (the run toggle is a latch, not a hold). */
   private releaseHeld(): void {
     this.keys.clear()
     this.endDrag()
@@ -379,6 +380,7 @@ export class Input {
     this.stick.y = 0
     this.held.brake = false
     this.held.handbrake = false
+    this.held.nitrous = false
   }
 
   /**
@@ -530,6 +532,11 @@ export class Input {
    * merges into player 1 as before. Pads in seats that no longer exist stand up at once.
    */
   /** The pad layout (gamepad.ts PadHand; 07_Execute_Actions/access.ts `pad`): both hands, or one stick and one side's buttons. The first seat's pad; a split screen's other seats keep both hands. */
+  /** Which hand holds the pad (setHand): what a hint names a hand-dependent button by. */
+  get hand(): PadHand {
+    return this.mapper.hand
+  }
+
   setHand(hand: PadHand): void {
     this.mapper.hand = hand
   }
@@ -629,6 +636,7 @@ export class Input {
     a.lookY = p.lookY
     a.run = p.run || this.held.run
     a.handbrake = p.handbrake || this.held.handbrake
+    a.nitrous = p.nitrous || this.held.nitrous
     // A pad held inside a headset: its right stick snap-turns the body as the controllers do, never smoothly, and never
     // tilts (the headset owns the pitch).
     if (xr && xr.live) {
