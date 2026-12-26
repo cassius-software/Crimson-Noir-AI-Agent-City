@@ -20,6 +20,7 @@ import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { formatLookCode, parseLookCode, validateLook, type Look } from '../03_Spawn_Agents/look.ts'
 import { NAME_MAX, sanitizeName } from '../05_Observe_Environment/profile.ts'
 import type { AgentBridge } from '../07_Execute_Actions/terminal/bridge.ts'
+import { describeNature, natureOfName, parseNature, validateNature, type Nature } from './nature.ts'
 
 /** At most this many agents on the roster: the swarm is a few people the player knows, not a crowd. */
 export const ROSTER_MAX = 12
@@ -75,7 +76,12 @@ export interface AgentIdentity {
   readonly look: Look | null
   /** The pedestrian row hired as them, or null before the hire. */
   readonly agent: number | null
+  /** Who they are apart from what they are for (08_Swarm/nature.ts), or null for the nature their name gives. */
+  readonly nature: Nature | null
 }
+
+/** An agent's nature: the one the player set, else the one their name gives. */
+export const natureOfIdentity = (id: Pick<AgentIdentity, 'name' | 'nature'>): Nature => id.nature ?? natureOfName(id.name)
 
 export const isPronouns = (v: unknown): v is Pronouns => typeof v === 'string' && (PRONOUNS as readonly string[]).includes(v)
 
@@ -107,7 +113,8 @@ export function sanitizeVoice(raw: unknown): string {
 
 /**
  * The identity a value is, or null: a name profile.ts would keep, pronouns from PRONOUNS, a role and a voice as kept
- * here, a look the wardrobe validates (or null), an agent row that is a non-negative integer (or null).
+ * here, a look the wardrobe validates (or null), an agent row that is a non-negative integer (or null), a nature
+ * nature.ts validates (or null).
  */
 export function validateIdentity(raw: unknown): AgentIdentity | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
@@ -120,12 +127,14 @@ export function validateIdentity(raw: unknown): AgentIdentity | null {
   const look = r.look === null || r.look === undefined ? null : validateLook(r.look)
   if (r.look !== null && r.look !== undefined && look === null) return null
   const agent = typeof r.agent === 'number' && Number.isInteger(r.agent) && r.agent > 0 ? r.agent : null
-  return Object.freeze({ name, pronouns, role, voice, look, agent })
+  // A nature that does not read (a record from before natures, or a damaged one) is the name's own, never a lost agent.
+  const nature = validateNature(r.nature)
+  return Object.freeze({ name, pronouns, role, voice, look, agent, nature })
 }
 
 /** A fresh identity with a name and the defaults (they/them, no role, the plain voice, the hash's look, not hired). */
 export function newIdentity(name: string): AgentIdentity | null {
-  return validateIdentity({ name, pronouns: 'they/them', role: '', voice: VOICE_PROFILES[1].name, look: null, agent: null })
+  return validateIdentity({ name, pronouns: 'they/them', role: '', voice: VOICE_PROFILES[1].name, look: null, agent: null, nature: null })
 }
 
 const NAME_RULE = (raw: unknown): string => `not a name the city can keep: '${String(raw)}' (one word, business-casual)`
@@ -241,6 +250,8 @@ export function describeIdentity(id: AgentIdentity): string[] {
     `  voice  ${id.voice}${voiceProfile(id.voice) ? ` (profile: ${voiceProfile(id.voice)!.blurb})` : ' (a voice the speech provider knows)'}`,
     `  look   ${id.look ? formatLookCode(id.look) : 'as the hash dresses them'}`,
     `  hired  ${id.agent === null ? 'not yet: agent hire <name> [<skill>]' : `pedestrian ${id.agent}`}`,
+    ...describeNature(natureOfIdentity(id)).map((line) => `  ${line}`),
+    ...(id.nature ? [] : [`         (the nature their name gives: agent ${id.name} nature <words> changes it)`]),
   ]
 }
 
@@ -264,7 +275,7 @@ export function agentBridge(roster: Roster, host: RosterHost): AgentBridge {
       return all.flatMap(hiredLines)
     },
     add: (name: string): string[] => hiredLines(roster.add(name)),
-    set: (name: string, field: 'pronouns' | 'role' | 'voice' | 'look' | 'name', value: string): string[] => {
+    set: (name: string, field: 'pronouns' | 'role' | 'voice' | 'look' | 'name' | 'nature', value: string): string[] => {
       const id = roster.set(name, field, value)
       // A hired agent's new look is worn at once.
       if (field === 'look' && id.agent !== null) host.wear(id.agent, id.look)
@@ -344,7 +355,7 @@ export class Roster {
   }
 
   /** Changes one field of `name`'s record; throws when the value is not usable. */
-  set(name: string, field: 'pronouns' | 'role' | 'voice' | 'look' | 'name', value: unknown): AgentIdentity {
+  set(name: string, field: 'pronouns' | 'role' | 'voice' | 'look' | 'name' | 'nature', value: unknown): AgentIdentity {
     const i = this.#index(name)
     const was = this.#agents[i]
     let next: AgentIdentity | null
@@ -369,6 +380,15 @@ export class Roster {
         const look = value === null || value === 'none' || value === 'hash' ? null : typeof value === 'string' ? parseLookCode(value) : validateLook(value)
         if (look === null && value !== null && value !== 'none' && value !== 'hash') throw new Error('not a look code from this wardrobe')
         next = { ...was, look }
+        break
+      }
+      case 'nature': {
+        // A nature as kept (the Customizer's dials), words that change the one they have, or 'none' for their name's own.
+        if (value === null || value === 'none' || value === 'name') { next = { ...was, nature: null }; break }
+        const nature = typeof value === 'string' ? parseNature(value, natureOfIdentity(was)) : validateNature(value)
+        if (typeof nature === 'string') throw new Error(nature)
+        if (!nature) throw new Error('not a nature this city keeps')
+        next = { ...was, nature }
         break
       }
       case 'name': {

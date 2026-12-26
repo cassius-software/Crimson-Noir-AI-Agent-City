@@ -2621,10 +2621,13 @@ maximised stood scrolled up at an older line until the next Enter.
   skills, and the last outcome.
 - `memory` says where the swarm's memory is kept, how many people it holds, and what each person tethered now
   remembers; `memory <agent>` lists one pedestrian's episodes (see The swarm's memory below).
-- `agent` lists your agents; `agent new <name>` adds one; `agent <name> pronouns|role|voice|look|name <value...>`
-  sets one field (a look as a code from the wardrobe); `agent hire <name> [<skill>]` asks someone with that skill
-  (the first skill unless named) over as them; `agent dismiss <name>` lets them go; `agent forget <name>` removes
-  them; `agent voices` lists the twelve profiles (see The character customizer).
+- `agent` lists your agents; `agent new <name>` adds one; `agent <name> pronouns|role|voice|look|name|nature <value...>`
+  sets one field (a look as a code from the wardrobe; a nature in words, any of them in one line: a leaning as `very
+  outgoing`, `careful` or `a bit frank`, a mind as its four letters, `drives 5 1 4`, `year fire horse`, `keeps
+  keenly|lightly|little`, or `none` for the nature their name gives; see Their nature under Talking to people); `agent
+  hire <name> [<skill>]` asks someone with that skill (the first skill unless named) over as them; `agent dismiss
+  <name>` lets them go; `agent forget <name>` removes them; `agent voices` lists the twelve profiles (see The character
+  customizer).
 - `sloane` says whether Sloane speaks, in which tier, and in which voice; `sloane on|off` switches the voice (the
   card stays); `sloane voice <name>` prefers a browser voice by name or a word of it; `sloane voices` lists the
   browser's offline voices; `sloane say <text...>` has Sloane say a line now (see Onboarding and the spatial HUD).
@@ -3327,6 +3330,36 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   script; a thanks that also asks something ("no thanks, what do you do?") is answered as its question. Your words and
   theirs pass the 14A screen: words it refuses get a polite deflection, and a reply that would read as a request to
   recruit is replaced by a scripted line before it is shown or said.
+- **Their nature.** Everyone has one (`08_Swarm/nature.ts`, `natureTalk.ts`): five leanings and three readings of them.
+  The leanings are company (reserved or outgoing), warmth (frank or warm), order (easygoing or careful), curiosity
+  (practical or curious) and nerve (sensitive or steady): the five broad traits personality research keeps finding,
+  under plain words. Each leans a little, plainly or strongly one way and never sits in the dead middle; in a crowd five
+  people in eight lean a little, five in sixteen plainly and one in sixteen strongly. The **mind** is the reading in
+  Carl Jung's terms of 1921: turned outward or inward, and which two of thinking, feeling, sensation and intuition come
+  first and second (one judges, the other perceives), read off the leanings, with the four-letter shorthand many readers
+  know after it. The **drives** are three of nine motives, one each from the gut, the heart and the head, the strongest
+  first; each motive pulls on the leanings the way nine published comparisons found, so a person's drives agree with how
+  they come across. The **year** is the birth year's place in the sixty-year count of the Chinese calendar, an animal
+  and a phase (`Fire Horse`), reckoned as the calendar reckons it (1984 began the count again with a Wood Rat year) and
+  drawn apart from the leanings, which it never touches: the largest study of signs found they predict neither
+  personality nor work, so here a year is a custom people keep keenly, lightly or hardly at all, and never a cause. A
+  person of the crowd has the nature their number gives, the same on every visit and every device, and nothing is
+  stored; one of your own agents has the nature their name gives until you set one (`agent <name> nature …`, under
+  Ring-0 console), kept on this device with the rest of their record. Ask and they tell you: their sign ("what's your
+  sign?", "what year were you born?"), their mind ("what are you like?", "how do you think?") or what drives them ("what
+  gets you up in the morning?"). The script answers those three, never a model, in three lines each built from the
+  person's own year and keeping, the two faculties of their mind, and their drives; nobody recites a code or a number.
+  Their manner is the strongest of company, warmth and nerve, the three a listener can tell from a few sentences: a
+  reserved person leaves off a closing sentence, and an outgoing, warm, frank, steady or sensitive one adds a short one
+  of their own ("Glad you stopped.", "No point dressing it up.", "No rush."), on one line in four for a slight leaning,
+  two for a plain one and three for a strong one, the same on every visit. A line that tells you where to turn, a
+  goodbye, a refusal and an answer about their nature are said as written. A model that answers for them is told one
+  more line, at most 240 characters: three leanings in plain words ("a bit", "very"), their year and how they keep it,
+  their mind and what moves them. A nature shades how someone talks. It never decides what anyone can do (skills and
+  leanings are drawn apart, so no trade has a temperament), and nothing here reads, scores or types you. Sloane's own
+  nature is fixed (warm, very careful, very steady, curious) and her wording does not use it yet. Unverified: how the
+  manners sound in a real voice, and whether a small model holds to the line it is told (studies found large models do
+  and small ones barely).
 - **Voices and captions.** With the city's sound on (whatever `sloane off` says), a hired agent you gave a provider
   voice is heard at their head, with the walls and the room, as `say` is; everyone else speaks in an offline browser
   voice of their own (never the one Sloane uses, where the device has another), quieter with distance, and a caption

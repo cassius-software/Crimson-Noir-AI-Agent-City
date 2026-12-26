@@ -117,7 +117,7 @@ const CORE = [
   { name: 'ping', usage: 'ping [go|look|gather|wait|clear]', summary: 'mark where you look for your swarm (view-only; shown on the minimap and captioned; Q); alone, the marks standing' },
   { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, hair, curl, headwear, facial hair, hearing devices, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
   { name: 'car', usage: 'car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]', summary: "your car builds from the workshop: paint, wheels, stance, body kit, lights and vinyl for the car at the wheel (or the body style car style names); a part is bought once and fits every car that can take it" },
-  { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice and look; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
+  { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name|nature <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice, look and nature; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
   { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
   { name: 'mic', usage: 'mic [on|off]', summary: "the microphone: the HUD's pill, the on-device voice detector and barge-in over Sloane; on a first visit, in a browser or an app, it opens as the city starts; after that it opens at the start if you left it on, and mute releases the device (V, the right stick's click, the pill, the touch Menu)" },
   { name: 'access', usage: 'access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|fade on|off|glass auto|on|off|reset]', summary: 'accessibility: high contrast for every card, a colour-vision filter over the frame (protan, deutan, tritan), the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad layout, the screen reader\'s lines, the on-screen keys, the interface resting while nothing needs it, the glass blurred or solid; kept between visits (?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade= ?glass= for one visit)' },
@@ -1330,7 +1330,9 @@ function lanesOf(b: TerminalBridge): LanesBridge {
   return l
 }
 
-const AGENT_FIELDS = ['pronouns', 'role', 'voice', 'look', 'name'] as const
+const AGENT_FIELDS = ['pronouns', 'role', 'voice', 'look', 'name', 'nature'] as const
+/** What `agent <name> nature` takes (08_Swarm/nature.ts parseNature reads the words; this file imports nothing of the swarm's). */
+const NATURE_USAGE = 'usage: agent <name> nature <words|none> (a leaning: very outgoing, careful, a bit frank; a mind: INTJ; drives 5 1 4; year fire horse; keeps keenly|lightly|little)'
 type AgentField = (typeof AGENT_FIELDS)[number]
 const isAgentField = (v: string): v is AgentField => (AGENT_FIELDS as readonly string[]).includes(v)
 
@@ -2111,6 +2113,7 @@ const HANDLERS: Record<Name, Handler> = {
       }
       // agent <name> <field> <value...>
       if (!isAgentField(second)) return fail(`agent: nothing to set called '${second}': ${AGENT_FIELDS.join(', ')}`, usage('agent'))
+      if (!value && second === 'nature') return fail(NATURE_USAGE)
       if (!value) return fail(`usage: agent <name> ${second} <${second === 'pronouns' ? PRONOUN_WORDS : second === 'voice' ? 'profile|provider voice> (agent voices lists the profiles' : second === 'look' ? 'code|none' : 'value'}>`)
       return { lines: a.set(first, second, value).map(out) }
     } catch (e) {

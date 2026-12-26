@@ -25,6 +25,8 @@
 import { normalise, screen } from '../02_Define_The_Rules/conduct.ts'
 import { mix, parseRequest, SKILL_WORDS, SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
 import type { RecruitView } from '../07_Execute_Actions/simProtocol.ts'
+import { natureOf, natureOfName, type Nature } from './nature.ts'
+import { isNatureAsk, mannered, mannerOf, NATURE_ASK_RES, NATURE_ASKS, natureLines, natureTold, type NatureAsk } from './natureTalk.ts'
 import { VOICE_PROFILES, voiceProfile, type AgentIdentity, type VoiceProfile } from './roster.ts'
 
 /**
@@ -62,6 +64,8 @@ export interface TalkWho {
   readonly skill: string
   readonly skill2: string
   readonly voice: TalkVoice
+  /** Who they are apart from what they can do (08_Swarm/nature.ts): a hired agent's own, else the one their row gives. */
+  readonly nature: Nature
 }
 
 /** Keeps the browser-voice pick apart from the profile choice, which mixes the bare row. */
@@ -73,7 +77,8 @@ const PICK_SALT = 0x68e31da4
  * form the engine's speech captions use (engine.ts speechOut), where a recruit's skill is the one they were asked over
  * for and a stranger's is the first of their two; a hired agent is labelled by their roster name. The voice profile
  * is a hired agent's own when the roster names a profile other than Sloane's, else one of the eleven others chosen
- * by the row; `provider` is passed through for a hired agent only.
+ * by the row; `provider` is passed through for a hired agent only. Their nature is the roster's for a hired agent (the
+ * one the player set, else the one their name gives) and the row's own for everyone else.
  */
 export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pick<RecruitView, 'skill' | 'state'> | null, provider: string | null): TalkWho {
   const own = skillsOf(row)
@@ -91,16 +96,20 @@ export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pi
   const chosen = identity ? voiceProfile(identity.voice) : null
   const profile = chosen && chosen !== VOICE_PROFILES[0] ? chosen : VOICE_PROFILES[1 + (mix(row | 0) % (VOICE_PROFILES.length - 1))]
   const voice: TalkVoice = Object.freeze({ profile, pick: mix((row | 0) ^ PICK_SALT), provider: identity ? provider : null })
-  return Object.freeze({ row, role, label, name, line, skill, skill2, voice })
+  const nature = identity ? identity.nature ?? natureOfName(identity.name) : natureOf(row) ?? natureOfName('')
+  return Object.freeze({ row, role, label, name, line, skill, skill2, voice, nature })
 }
 
 /**
  * What the player seems to want from one line: a greeting, who the person is, their work, help (to follow, to do
  * something for them, to be told where to go), a change to the city (Sloane's to make), thanks, goodbye, anything
- * else, or `refused` when the 14A screen does not admit the words. The order is the index the variant formula uses.
+ * else, `refused` when the 14A screen does not admit the words, or one of the three asks about the person's nature
+ * (their sign, their mind, what drives them: natureTalk.ts). The order is the index the variant formula uses.
  */
-export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused'] as const
+export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused', ...NATURE_ASKS] as const
 export type Intent = (typeof INTENTS)[number]
+/** The intents answered from the tables of lines below; the three asks about a nature are answered from the person's own (natureTalk.ts). */
+export type ScriptIntent = Exclude<Intent, NatureAsk>
 
 /** The skill words a line about someone's work names, as the screen's normal form reads them (lone letters left out). */
 const SKILL_TALK = [...new Set(Object.values(SKILL_WORDS).flat())].filter((w) => w.length > 2 && normalise(w) === w)
@@ -566,11 +575,13 @@ const THANKS = / (?:thanks|thank you|thank u|thx|cheers|much obliged|appreciate 
 
 /**
  * How the intents after goodbye and thanks are recognised, in the order they are tried: a change to the city or a
- * mention of Sloane over the rest, and a greeting only when nothing more specific was asked ('hi, what is your name'
- * asks who they are).
+ * mention of Sloane over the rest, then an ask about the person's nature ('what's your sign', before 'who are you'
+ * and their work), and a greeting only when nothing more specific was asked ('hi, what is your name' asks who they
+ * are).
  */
 const INTENT_RES: readonly (readonly [Intent, RegExp])[] = [
   ['city', / sloane? | (?:make|turn|switch|change|set|speed up|slow down|skip|dim|brighten)(?: \S+)* (?:night|day|daytime|morning|noon|evening|dusk|dawn|time|traffic|cars|crowd|crowds|sound|music|volume|quality|graphics|picture|lights|clock|city)(?= )| take me (?:to|home|somewhere) | teleport| controls /],
+  ...NATURE_ASK_RES,
   ['who', / (?:who are you|who r u|who s this|who is this|what s your name|whats your name|what is your name|your name|introduce yourself|tell me about yourself|about you|where are you from|where you from|who you are)(?= )/],
   ['help', / (?:help|assist|come with|come along|follow me|walk with me|join me|join us|tag along|work for me|work with me|team up|hire|recruit|lost|directions|where should i|what should i|where do i|what do i do|how do i|advice|any tips|a tip|recommend|what can you do|can you do|a hand)(?= )/],
   ['work', new RegExp(` (?:what do you do|what you do|your job|a job|for work|for a living|work on|working on|you work|your work|your skills?|good at|you know about|your trade|line of work|busy|code|coding|program|programming|skills?|craft|${SKILL_TALK.join('|')})(?= )`)],
@@ -699,7 +710,7 @@ const CITY_LINES: readonly string[] = Object.freeze([
  * skill} and {a skill2} (with their article) and, for crew alone, {name}. A `refused` line is a neutral deflection: it
  * neither repeats nor answers what was refused.
  */
-export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly string[]>>>> = Object.freeze({
+export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, readonly string[]>>>> = Object.freeze({
   stranger: Object.freeze({
     greet: Object.freeze([
       'Hey yourself. Doing fine, all things told.',
@@ -864,11 +875,25 @@ function safe(line: string, who: TalkWho): string {
   return screen(line).admissible && parseRequest(line) === null ? line : FALLBACK[who.role]
 }
 
-/** The opener `who` says at clock hour `hour`: one of their role's for that part of the day, fixed per person. */
+/**
+ * The intents whose lines take the person's manner (natureTalk.ts mannered): the talk about themselves and the small
+ * talk. What tells the player where to turn (help, a change to the city), a goodbye, a refusal and an answer about
+ * their nature are said as written.
+ */
+export const MANNERED: ReadonlySet<Intent> = new Set<Intent>(['greet', 'who', 'work', 'thanks', 'other'])
+
+/** The number a line's manner is drawn by: the person's row mixed with the turn (an opener's is below zero, by part of the day). */
+const mannerSalt = (who: TalkWho, turn: number): number => Math.imul(who.row | 0, 0x9e3779b1) ^ Math.imul(turn | 0, 0x85ebca6b)
+
+/**
+ * The opener `who` says at clock hour `hour`: one of their role's for that part of the day, fixed per person, said in
+ * their manner when it shows.
+ */
 export function openerFor(who: TalkWho, hour: number): string {
   const part = daypartOf(hour)
   const lines = OPENERS[who.role][part]
-  return safe(fillLine(lines[(mix(who.row | 0) + 3 * DAYPARTS.indexOf(part)) % lines.length], who), who)
+  const line = lines[(mix(who.row | 0) + 3 * DAYPARTS.indexOf(part)) % lines.length]
+  return safe(fillLine(mannered(line, mannerOf(who.nature, who.row), mannerSalt(who, -1 - DAYPARTS.indexOf(part))), who), who)
 }
 
 /**
@@ -881,11 +906,14 @@ export const VARIANT_SPAN = 16
  * What `who` says for `intent` on conversation turn `turn` without a model. The variant is (mix(row) + turn + 7 ×
  * the intent's index) modulo the variants, stepping on past any this conversation already said (`used`, which this
  * records the choice in). Once every variant of the intent was said, they are free again, except the one said last, so
- * a line is never said twice in a row. Deterministic: the same person, intent, turn and `used` give the same line.
+ * a line is never said twice in a row. An ask about their nature is answered from the person's own three lines for it
+ * (natureTalk.ts natureLines), chosen the same way; a line of small talk or about themselves is said in their manner
+ * when it shows on that turn (MANNERED). Deterministic: the same person, intent, turn and `used` give the same line.
  */
 export function lineFor(who: TalkWho, intent: Intent, turn: number, used: Set<number>): string {
   const k = Math.max(0, INTENTS.indexOf(intent))
-  const lines = LINES[who.role][INTENTS[k]]
+  const asked = INTENTS[k]
+  const lines = isNatureAsk(asked) ? natureLines(who.nature, asked) : LINES[who.role][asked]
   const n = lines.length
   const base = k * VARIANT_SPAN
   let said = 0
@@ -898,7 +926,8 @@ export function lineFor(who: TalkWho, intent: Intent, turn: number, used: Set<nu
     const v = (start + s) % n
     if (used.has(base + v) || (full && n > 1 && v === last)) continue
     used.add(base + v)
-    return safe(fillLine(lines[v], who), who)
+    const line = MANNERED.has(asked) ? mannered(lines[v], mannerOf(who.nature, who.row), mannerSalt(who, Number.isFinite(turn) ? Math.max(0, Math.floor(turn)) : 0)) : lines[v]
+    return safe(fillLine(line, who), who)
   }
   return FALLBACK[who.role]
 }
@@ -932,14 +961,16 @@ const oneLine = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim()
  * The prompt a model is given to answer as `who` (the conversation's system prompt stays the page's own TALK_PROMPT;
  * the persona is all here). The framing says who they are and the rules: plain and brief, a light noir tone, one to
  * three short sentences, no lists, no ACTION line, nothing changed, followed or done for the player (Sloane does that),
- * nothing known of the news or the weather. It is at most PROMPT_MAX characters. Then what is known about them
- * (`about`, the lines 08_Swarm/shortTerm.ts contextLines gives; whole lines, at most ABOUT_MAX characters), then the
- * last PROMPT_TURNS turns, each at most TURN_CHARS, as 'Person:' and their name, ending with their name for the model
- * to go on from.
+ * nothing known of the news or the weather. It is at most PROMPT_MAX characters. Between its two lines goes one line
+ * of their nature (natureTalk.ts natureTold, at most NATURE_TOLD_MAX characters): how they lean in three plain words,
+ * their year, their mind and what moves them. Then what is known about them (`about`, the lines 08_Swarm/shortTerm.ts
+ * contextLines gives; whole lines, at most ABOUT_MAX characters), then the last PROMPT_TURNS turns, each at most
+ * TURN_CHARS, as 'Person:' and their name, ending with their name for the model to go on from.
  */
 export function personPrompt(who: TalkWho, about: readonly string[], turns: readonly { readonly who: 'you' | 'them'; readonly text: string }[]): string {
   const frame = [
     `You are ${who.label}, ${selfLine(who)}, a person in Crimson Noir: Agent City. The person walking through has stopped to talk with you.`,
+    natureTold(who.nature),
     `Talk as yourself: plain, brief, a light noir tone, one to three short sentences, no lists. ${limits(who)} Never write an ACTION line. You know nothing of the news or the weather.`,
   ]
   const known: string[] = []

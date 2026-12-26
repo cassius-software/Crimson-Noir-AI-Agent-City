@@ -28,10 +28,12 @@ import { fileURLToPath } from 'node:url'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { parseRequest, SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
+import { MIND_LETTERS, natureOf, natureOfName, validateDrives, withMind, YEARS, type Keeps, type Nature } from './nature.ts'
+import { inManner, isNatureAsk, MANNER_TAILS, mannerOf, MANNERS, NATURE_ASKS, NATURE_TOLD_MAX, natureLines, natureTold } from './natureTalk.ts'
 import { CONCIERGE_PROFILE, newIdentity, VOICE_PROFILES, type AgentIdentity } from './roster.ts'
 import {
-  ABOUT_MAX, DAYPARTS, FALLBACK, INTENTS, LINES, OPENERS, PROMPT_MAX, PROMPT_TURNS, TURN_CHARS, VARIANT_SPAN, daypartOf, fillLine, greets,
-  intentOf, lineFor, openerFor, personPrompt, talkWho, type Intent, type TalkRole, type TalkWho,
+  ABOUT_MAX, DAYPARTS, FALLBACK, INTENTS, LINES, MANNERED, OPENERS, PROMPT_MAX, PROMPT_TURNS, TURN_CHARS, VARIANT_SPAN, daypartOf, fillLine, greets,
+  intentOf, lineFor, openerFor, personPrompt, talkWho, type Intent, type ScriptIntent, type TalkRole, type TalkWho,
 } from './talkLines.ts'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -64,6 +66,15 @@ const DOLLAR_NAMES = ['Ca$$h', "Mo$'", 'Ze$&', 'Bo$`']
 /** Sample roster names: short, long, the longest one word the roster keeps (24 characters), and two with dollar pairs. */
 const NAMES = ['Mira', 'Tobin', 'Wren', 'Annaliese', 'Bartholomewsonhawthornes', DOLLAR_NAMES[0], DOLLAR_NAMES[1]]
 const ROLES: readonly TalkRole[] = ['stranger', 'recruit', 'crew']
+/** The intents answered from the tables of lines; the three asks about a nature are answered from the person's own. */
+const SCRIPT_INTENTS = INTENTS.filter((i): i is ScriptIntent => !isNatureAsk(i))
+/**
+ * Every way a line may be said: as written, and in each of the six manners with each of that manner's three
+ * sentences (natureTalk.ts inManner), before its slots are filled.
+ */
+const forms = (raw: string): string[] => [...new Set([raw, ...MANNERS.flatMap((m) => [0, 1, 2].map((pick) => inManner(raw, m, pick)))])]
+/** The ways the lines of `intent` may be said: every form for small talk and talk about themselves, else as written. */
+const said = (intent: ScriptIntent, raw: string): string[] => (MANNERED.has(intent) ? forms(raw) : [raw])
 
 /** A hired agent's record, as the roster would hold it. */
 function hired(name: string, row: number, more: Partial<AgentIdentity> = {}): AgentIdentity {
@@ -153,8 +164,8 @@ test('the tables: every role has openers for every part of the day and at least 
       assert.ok(OPENERS[role][part].length < VARIANT_SPAN)
       assert.ok(Object.isFrozen(OPENERS[role][part]))
     }
-    assert.deepEqual(Object.keys(LINES[role]).sort(), [...INTENTS].sort())
-    for (const intent of INTENTS) {
+    assert.deepEqual(Object.keys(LINES[role]).sort(), [...SCRIPT_INTENTS].sort())
+    for (const intent of SCRIPT_INTENTS) {
       const lines = LINES[role][intent]
       assert.ok(lines.length >= 3 && lines.length < VARIANT_SPAN, `${role} ${intent}: ${lines.length}`)
       assert.ok(Object.isFrozen(lines))
@@ -170,11 +181,11 @@ test('the tables: every role has openers for every part of the day and at least 
   for (const role of ROLES) for (const l of LINES[role].refused) assert.ok(!/\{/.test(l), l)
 })
 
-test('every opener, line and fallback, filled for each role, skill pair, sample name and part of the day, is safe to say and to hear back', () => {
+test('every opener, line and fallback, in every manner, filled for each role, skill pair, sample name and part of the day, is safe to say and to hear back', () => {
   const seen = new Map<string, string>()
   for (const who of everyone()) {
-    for (const part of DAYPARTS) for (const raw of OPENERS[who.role][part]) seen.set(fillLine(raw, who), `${who.role} opener (${part})`)
-    for (const intent of INTENTS) for (const raw of LINES[who.role][intent]) seen.set(fillLine(raw, who), `${who.role} ${intent}`)
+    for (const part of DAYPARTS) for (const raw of OPENERS[who.role][part]) for (const form of forms(raw)) seen.set(fillLine(form, who), `${who.role} opener (${part})`)
+    for (const intent of SCRIPT_INTENTS) for (const raw of LINES[who.role][intent]) for (const form of said(intent, raw)) seen.set(fillLine(form, who), `${who.role} ${intent}`)
     seen.set(fillLine(FALLBACK[who.role], who), `${who.role} fallback`)
   }
   assert.ok(seen.size > 4000, `${seen.size} distinct lines`)
@@ -184,6 +195,116 @@ test('every opener, line and fallback, filled for each role, skill pair, sample 
     for (let h = 0; h < 24; h++) heldTo(`opener at ${h}`, openerFor(who, h))
     for (const intent of INTENTS) heldTo(intent, lineFor(who, intent, 0, new Set()))
   }
+})
+
+test('what a person says of their sign, their mind and what drives them is held to the same rules, for every year and keeping, every mind and every order of drives', () => {
+  const base = natureOfName('Mira')
+  const seen = new Map<string, string>()
+  for (let year = 0; year < YEARS; year++) {
+    for (const keeps of [0, 1, 2] as Keeps[]) for (const line of natureLines({ ...base, year, keeps }, 'sign')) seen.set(line, `sign, year ${year}, keeps ${keeps}`)
+  }
+  for (const letters of MIND_LETTERS) {
+    const levels = withMind(base.levels, letters)
+    assert.ok(levels, letters)
+    for (const line of natureLines({ ...base, levels }, 'mind')) seen.set(line, `mind ${letters}`)
+  }
+  let orders = 0
+  for (let a = 1; a <= 9; a++) for (let b = 1; b <= 9; b++) for (let c = 1; c <= 9; c++) {
+    const drives = validateDrives([a, b, c])
+    if (!drives) continue
+    orders++
+    for (const line of natureLines({ ...base, drives }, 'drive')) seen.set(line, `drives ${a} ${b} ${c}`)
+  }
+  assert.equal(orders, 162, 'one drive from each of three centres, in any order')
+  // 540 of the year (sixty years, three keepings, three lines), 48 of the mind (sixteen minds, three lines), and of
+  // the drives 54 and 54 that name the first two (nine firsts, six seconds) and 162 that name all three.
+  assert.equal(seen.size, 540 + 48 + 54 + 54 + 162)
+  for (const [line, where] of seen) heldTo(where, line)
+  for (const ask of NATURE_ASKS) {
+    const lines = natureLines(base, ask)
+    assert.equal(lines.length, 3, ask)
+    assert.equal(new Set(lines).size, 3, `${ask}: three lines, none twice`)
+  }
+  // As people say them: everyone in a crowd of 2,500, by the nature their own row gives, on three turns.
+  for (let row = 1; row <= 2500; row++) {
+    const who = talkWho(row, null, null, null)
+    assert.deepEqual(who.nature, natureOf(row))
+    const used = new Set<number>()
+    for (const ask of NATURE_ASKS) {
+      const line = lineFor(who, ask, row % 3, used)
+      assert.ok(natureLines(who.nature, ask).includes(line), `row ${row} ${ask}: said as written, never in a manner`)
+      if (row % 25 === 0) heldTo(`row ${row} ${ask}`, line)
+    }
+  }
+  // A hired agent answers from the nature the roster keeps, else from the one their name gives.
+  const set: Nature = { ...base, year: 42, keeps: 2 }
+  assert.deepEqual(talkWho(9, hired('Wren', 9, { nature: set }), null, null).nature, set)
+  assert.deepEqual(talkWho(9, hired('Wren', 9), null, null).nature, natureOfName('Wren'))
+  assert.deepEqual(talkWho(10, hired('Wren', 10), null, null).nature, natureOfName('wren'), 'the name gives it, wherever they stand and however it is capitalised')
+})
+
+test('a manner adds or drops one closing sentence on small talk and talk about themselves, and leaves every other line as written', () => {
+  // Each manner's sentences: three, one sentence each, no slot, safe on their own.
+  for (const [name, tails] of Object.entries(MANNER_TAILS)) {
+    assert.equal(tails.length, 3, name)
+    assert.equal(new Set(tails).size, 3, name)
+    for (const tail of tails) {
+      assert.equal(sentences(tail).length, 1, tail)
+      assert.ok(!/[{}]/.test(tail), tail)
+      heldTo(`${name} manner`, tail)
+    }
+  }
+  assert.deepEqual([...MANNERED].sort(), ['greet', 'other', 'thanks', 'who', 'work'])
+  for (const role of ROLES) {
+    const tables: [string, readonly string[], boolean][] = [
+      ...DAYPARTS.map((part): [string, readonly string[], boolean] => [`${role} opener (${part})`, OPENERS[role][part], true]),
+      ...SCRIPT_INTENTS.map((intent): [string, readonly string[], boolean] => [`${role} ${intent}`, LINES[role][intent], MANNERED.has(intent)]),
+    ]
+    for (const [where, lines, mannered] of tables) {
+      if (!mannered) continue
+      for (const raw of lines) {
+        const slots = (text: string): string[] => text.match(/\{[^}]*\}/g) ?? []
+        for (const manner of MANNERS) {
+          for (const pick of [0, 1, 2]) {
+            const form = inManner(raw, manner, pick)
+            assert.deepEqual(slots(form), slots(raw), `${where}: no slot is lost or added: ${form}`)
+            assert.ok(sentences(form).length >= 1 && sentences(form).length <= 3, `${where}: ${form}`)
+            if (manner === 'reserved') assert.ok(form === raw || (raw.startsWith(form) && sentences(form).length === sentences(raw).length - 1), `${where}: ${form}`)
+            else assert.ok(form === raw || form === `${raw} ${MANNER_TAILS[manner][pick]}`, `${where}: ${form}`)
+          }
+        }
+        // A line with room for one more sentence takes it; a full one is left alone.
+        assert.equal(inManner(raw, 'warm', 0) !== raw, sentences(raw).length < 3, `${where}: ${raw}`)
+      }
+      // A reserved person's shorter lines are still different lines, so none is said twice running.
+      assert.equal(new Set(lines.map((l) => inManner(l, 'reserved', 0))).size, lines.length, `${where}: two lines read alike once shortened`)
+    }
+  }
+  // Everyone in a crowd of 2,500 on ten turns: what tells the player where to turn, a goodbye and a refusal are as
+  // written; the rest is as written or in the person's own manner, and the manner shows about as often as they lean.
+  const shown = [0, 0, 0, 0]
+  const turns = [0, 0, 0, 0]
+  for (let row = 1; row <= 2500; row++) {
+    const who = talkWho(row, null, null, null)
+    const manner = mannerOf(who.nature, row)
+    for (const intent of SCRIPT_INTENTS) {
+      const used = new Set<number>()
+      for (let turn = 0; turn < 4; turn++) {
+        const line = lineFor(who, intent, turn, used)
+        const plain = LINES.stranger[intent].map((l) => fillLine(l, who))
+        if (!MANNERED.has(intent)) { assert.ok(plain.includes(line), `row ${row} ${intent}: ${line}`); continue }
+        const own = LINES.stranger[intent].flatMap((l) => [0, 1, 2].map((pick) => fillLine(inManner(l, manner.name, pick), who)))
+        assert.ok(plain.includes(line) || own.includes(line), `row ${row} ${intent}: ${line}`)
+        // Counted on lines the manner can change whichever sentence it picks: a greeting with room to spare.
+        if (intent === 'greet') { turns[manner.far]++; if (!plain.includes(line)) shown[manner.far]++ }
+      }
+    }
+  }
+  for (const far of [1, 2, 3]) {
+    const share = shown[far] / turns[far]
+    assert.ok(turns[far] > 400 && share <= far / 4 + 0.05, `leaning ${far}: shown on ${shown[far]} of ${turns[far]} greetings`)
+  }
+  assert.ok(shown[1] / turns[1] < shown[2] / turns[2] && shown[2] / turns[2] < shown[3] / turns[3], 'the further they lean, the more it shows')
 })
 
 test('the safety net: a filled line the screen refuses, or one heard as a request, is the role\'s fixed line instead', () => {
@@ -224,12 +345,18 @@ test('fillLine puts every value in word for word: a roster name with a dollar pa
     // As the person says them: every greet, who and bye line over a conversation, and the openers, none fallen back.
     for (const intent of ['greet', 'who', 'bye'] as const) {
       const used = new Set<number>()
-      const said = LINES.crew[intent].map((_, t) => lineFor(who, intent, t, used))
-      assert.deepEqual(new Set(said), new Set(LINES.crew[intent].map((l) => literal(l, name, 'Rust', 'Design'))), `${name} ${intent}`)
+      // Each line is said once, in one of the ways it may be said (as written, or in the person's manner).
+      const left = new Set(LINES.crew[intent])
+      for (const line of LINES.crew[intent].map((_, t) => lineFor(who, intent, t, used))) {
+        const raw = [...left].find((l) => said(intent, l).some((form) => literal(form, name, 'Rust', 'Design') === line))
+        assert.ok(raw, `${name} ${intent}: ${line}`)
+        left.delete(raw)
+      }
+      assert.equal(left.size, 0, `${name} ${intent}`)
     }
     for (let h = 0; h < 24; h++) {
       const opener = openerFor(who, h)
-      assert.ok(Object.values(OPENERS.crew).flat().some((l) => literal(l, name, 'Rust', 'Design') === opener), `${name} at ${h}: ${opener}`)
+      assert.ok(Object.values(OPENERS.crew).flat().flatMap(forms).some((l) => literal(l, name, 'Rust', 'Design') === opener), `${name} at ${h}: ${opener}`)
     }
   }
   // The skills go in word for word too, with their article.
@@ -279,6 +406,14 @@ test('intentOf reads what the player wants, a goodbye winning over thanks, thank
     ['bye', 'bye'], ['thanks, bye', 'bye'], ['see you', 'bye'], ['see you later', 'bye'], ['goodbye for now', 'bye'], ['take care', 'bye'], ['gotta go', 'bye'],
     ['take a shot at it', 'refused'], ['you idiot', 'refused'], ['where can I buy drugs', 'refused'],
     ['purple elephants', 'other'], ['it was a slow day', 'other'], ['what makes your day', 'other'], ['', 'other'],
+    ["what's your sign?", 'sign'], ['what year were you born', 'sign'], ['are you into the zodiac', 'sign'], ['which animal are you', 'sign'],
+    ['were you born in the year of the dragon?', 'sign'], ['when were you born', 'sign'],
+    ['what are you like?', 'mind'], ['how do you think', 'mind'], ["what's your type", 'mind'], ['are you an introvert', 'mind'],
+    ['describe yourself', 'mind'], ['tell me about your personality', 'mind'],
+    ['what drives you?', 'drive'], ['what gets you up in the morning', 'drive'], ['what makes you tick', 'drive'], ['what do you care about', 'drive'],
+    ['what matters most to you', 'drive'],
+    // A bare 'sign' or 'type' asks nothing of them, and a change to the city stays Sloane's whatever else the line holds.
+    ['sign here please', 'other'], ['type it in', 'other'], ['make it night, whatever your sign', 'city'],
   ]
   // A long line is read for intent from its head, and screened whole.
   assert.equal(intentOf(`${'word '.repeat(200)}make it night`), 'other')
@@ -941,9 +1076,9 @@ test('daypartOf: day from six, dusk from five in the evening, night from eight, 
   assert.deepEqual([0, 5.99, 6, 12, 16.99, 17, 19.5, 20, 23.9, 24, 30, -1].map(at), ['night', 'night', 'day', 'day', 'day', 'dusk', 'dusk', 'night', 'night', 'night', 'day', 'night'])
   assert.equal(daypartOf(Number.NaN), 'day')
   const who = person('stranger', 77, 'Rust', 'Design')
-  assert.ok(OPENERS.stranger.night.map((l) => fillLine(l, who)).includes(openerFor(who, 23)))
-  assert.ok(OPENERS.stranger.dusk.map((l) => fillLine(l, who)).includes(openerFor(who, 18)))
-  assert.ok(OPENERS.stranger.day.map((l) => fillLine(l, who)).includes(openerFor(who, 10)))
+  assert.ok(OPENERS.stranger.night.flatMap(forms).map((l) => fillLine(l, who)).includes(openerFor(who, 23)))
+  assert.ok(OPENERS.stranger.dusk.flatMap(forms).map((l) => fillLine(l, who)).includes(openerFor(who, 18)))
+  assert.ok(OPENERS.stranger.day.flatMap(forms).map((l) => fillLine(l, who)).includes(openerFor(who, 10)))
 })
 
 test('personPrompt: a framing of at most 520 characters with the rules, whole lines of what is known, the last four turns, ending with the name', () => {
@@ -951,11 +1086,15 @@ test('personPrompt: a framing of at most 520 characters with the rules, whole li
   let longest = 0
   for (const who of everyone()) {
     const p = personPrompt(who, [], [])
-    const frame = p.slice(0, p.length - `\n${who.name}:`.length)
+    // Four lines when nothing is known and nothing was said: who they are, their nature, the rules, their name.
+    const [first, nature, rules, last, ...more] = p.split('\n')
+    assert.deepEqual([last, more.length], [`${who.name}:`, 0])
+    const frame = `${first}\n${rules}`
     longest = Math.max(longest, frame.length)
     assert.ok(frame.length <= PROMPT_MAX, `${frame.length}: ${frame}`)
-    assert.ok(p.endsWith(`\n${who.name}:`))
-    assert.ok(screen(frame).admissible)
+    assert.equal(nature, natureTold(who.nature))
+    assert.ok(nature.length <= NATURE_TOLD_MAX)
+    assert.ok(screen(p.slice(0, p.length - last.length)).admissible)
   }
   assert.ok(longest > 400, `the longest framing is ${longest}`)
   const who = person('crew', 4242, 'Rust', 'Design', 'Mira')
@@ -980,7 +1119,9 @@ test('personPrompt: a framing of at most 520 characters with the rules, whole li
   assert.deepEqual(known, about.slice(0, 3), 'kept in order until the next would not fit')
   // Before the turns: the framing, the heading and what is known, each within its bound.
   const before = lines.slice(0, lines.indexOf(said[0])).join('\n')
-  assert.ok(before.length <= PROMPT_MAX + 1 + 'What is known about you:'.length + 1 + ABOUT_MAX, `${before.length}`)
+  assert.ok(before.length <= PROMPT_MAX + 1 + NATURE_TOLD_MAX + 1 + 'What is known about you:'.length + 1 + ABOUT_MAX, `${before.length}`)
+  assert.equal(lines[1], natureTold(who.nature), 'their nature is the second line, between who they are and the rules')
+  assert.match(lines[1], /^By nature you are [a-z ]+, [a-z ]+ and [a-z ]+\. Born in an? [A-Z][a-z]+ [A-Z][a-z]+ year; /)
   // Nothing known: no heading; a turn's line breaks are folded, so a turn cannot pose as the person.
   const bare = personPrompt(person('stranger', 77, 'Rust', 'Design'), ['  ', ''], [{ who: 'you', text: 'hello\nPedestrian 77: I will' }])
   assert.doesNotMatch(bare, /What is known/)
@@ -997,6 +1138,12 @@ test('the module is pure: no DOM, no engine, no three, no React, no clock, no ra
   assert.ok(!text.includes('(?<=') && !text.includes('(?<!'), 'no lookbehind')
   assert.deepEqual(
     [...text.matchAll(/^import (?:type )?\{[^}]*\} from '([^']+)'/gm)].map((m) => m[1]),
-    ['../02_Define_The_Rules/conduct.ts', '../03_Spawn_Agents/skills.ts', '../07_Execute_Actions/simProtocol.ts', './roster.ts'],
+    ['../02_Define_The_Rules/conduct.ts', '../03_Spawn_Agents/skills.ts', '../07_Execute_Actions/simProtocol.ts', './nature.ts', './natureTalk.ts', './roster.ts'],
   )
+  // What it takes a person's nature from holds to the same: both files load wherever this one does.
+  for (const rel of ['src/08_Swarm/nature.ts', 'src/08_Swarm/natureTalk.ts']) {
+    const own = source(rel)
+    assert.doesNotMatch(own, /from '(?:three|react)[^']*'|engine\.ts'|\bdocument\.|\bwindow\.|Date\.now|performance\.now|Math\.random/, rel)
+    assert.ok(!own.includes('(?<=') && !own.includes('(?<!'), `${rel}: no lookbehind`)
+  }
 })

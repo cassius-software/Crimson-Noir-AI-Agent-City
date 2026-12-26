@@ -631,7 +631,7 @@ export interface AgentBridge {
   /** Every record, a few lines each; one line when the roster is empty. */
   list(): string[]
   add(name: string): string[]
-  set(name: string, field: 'pronouns' | 'role' | 'voice' | 'look' | 'name', value: string): string[]
+  set(name: string, field: 'pronouns' | 'role' | 'voice' | 'look' | 'name' | 'nature', value: string): string[]
   /** Asks someone nearby with `skill` over as `name` and dresses them; resolves with the outcome. */
   hire(name: string, skill: string): Promise<string>
   /** Lets `name`'s pedestrian go (the record stays). */

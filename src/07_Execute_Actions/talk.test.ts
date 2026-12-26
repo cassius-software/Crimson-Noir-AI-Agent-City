@@ -32,6 +32,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { TALK_AGAIN_MS, TALK_KEEP, TALK_REACH, TALK_RELEASE, TALK_SCAN_MS, type TalkEnd, type TalkEye } from '../08_Swarm/talkLink.ts'
+import { inManner, mannerOf } from '../08_Swarm/natureTalk.ts'
 import { fillLine, LINES, openerFor, talkWho, type TalkWho } from '../08_Swarm/talkLines.ts'
 import { ConciergeSpeaker, type ConciergeOut, type PersonVoice, type SynthLike, type SynthVoice, type Tier, type UtteranceLike } from './onboarding/speaker.ts'
 import type { Voice } from './operator.ts'
@@ -243,6 +244,11 @@ function rig(o: { tier?: Tier | null; mic?: boolean; speaker?: TalkOptions['spea
 
 const who7 = (): TalkWho => talkWho(7, null, null, null)
 const filled = (lines: readonly string[], who: TalkWho = who7()): string[] => lines.map((l) => fillLine(l, who))
+/** Lines of small talk or about themselves as `who` may say them: as written, or in their own manner (08_Swarm/natureTalk.ts). */
+const mannerly = (lines: readonly string[], who: TalkWho = who7()): string[] => {
+  const manner = mannerOf(who.nature, who.row).name
+  return lines.flatMap((l) => [l, ...[0, 1, 2].map((pick) => inManner(l, manner, pick))]).map((l) => fillLine(l, who))
+}
 
 test('off, someone offered after two scans, a conversation, the person thinking, speaking, and listening again', async () => {
   const r = rig({ tier: null })
@@ -462,7 +468,7 @@ test('a request queued behind Sloane\'s is stopped at once and the script answer
   assert.equal(r.ctl.ui().turn, 'thinking')
   await r.step(BEAT + 50)
   const said = r.them().at(-1) ?? ''
-  assert.ok(filled(LINES.stranger.work).includes(said), said)
+  assert.ok(mannerly(LINES.stranger.work).includes(said), said)
   assert.equal(r.ch.calls.length, 1)
   assert.equal(r.c.pending, 0)
 })
@@ -478,7 +484,7 @@ test('patience: the script answers now, a loading request is given up late, stop
   assert.equal(r.ctl.ui().status, 'Reading the conversation · 30%')
   await r.step(150)
   assert.equal(r.them().length, 2, 'the script answered at once')
-  assert.ok(filled(LINES.stranger.work).includes(r.them()[1]))
+  assert.ok(mannerly(LINES.stranger.work).includes(r.them()[1]))
   assert.equal(call.signal.aborted, false, 'a model reading its prompt is not stopped (it would unload)')
   // A turn while the late request still holds the model goes to the script.
   r.ctl.send('and what are you good at?')
@@ -570,7 +576,7 @@ test('a reply that reads as a recruitment request is never shown or said, stream
   await whole.step(BEAT + 50)
   assert.ok(!whole.them().some((t) => /developer/.test(t)))
   assert.ok(!whole.sp.said.some((s) => /developer/.test(s.text)))
-  assert.ok(filled(LINES.stranger.work).includes(whole.them().at(-1) ?? ''))
+  assert.ok(mannerly(LINES.stranger.work).includes(whole.them().at(-1) ?? ''))
 
   const streamed = rig()
   await streamed.open()
@@ -580,7 +586,7 @@ test('a reply that reads as a recruitment request is never shown or said, stream
   assert.equal(call.signal.aborted, true)
   assert.ok(!streamed.ctl.ui().lines.some((l) => /developer/.test(l.text)))
   await streamed.step(BEAT + 50)
-  assert.ok(filled(LINES.stranger.work).includes(streamed.them().at(-1) ?? ''))
+  assert.ok(mannerly(LINES.stranger.work).includes(streamed.them().at(-1) ?? ''))
 })
 
 test('held, none, slow and failed fall back to the script line for what was asked', async () => {
@@ -593,7 +599,7 @@ test('held, none, slow and failed fall back to the script line for what was aske
     await flush()
     assert.equal(r.ctl.ui().turn, 'thinking', `${result.kind}: a beat first`)
     await r.step(BEAT + 50)
-    assert.ok(filled(LINES.stranger.work).includes(r.them().at(-1) ?? ''), result.kind)
+    assert.ok(mannerly(LINES.stranger.work).includes(r.them().at(-1) ?? ''), result.kind)
     assert.equal(r.c.pending, 0, result.kind)
   }
 })
@@ -637,7 +643,7 @@ test('a greeting or a question that only sounds like a farewell is answered, and
   assert.equal(r.ch.calls.length, 1, 'a greeting asks the model, never the scripted farewell')
   r.ch.calls[0].settle({ kind: 'none', why: 'not warm' })
   await r.step(BEAT + 50)
-  assert.ok(filled(LINES.stranger.greet).includes(r.them().at(-1) ?? ''), 'the script greets back')
+  assert.ok(mannerly(LINES.stranger.greet).includes(r.them().at(-1) ?? ''), 'the script greets back')
   await r.step(1000)
   assert.equal(r.ctl.ui().state, 'open', 'and the conversation stays open')
   // Typed while it is open: each is asked of the model, answered, and leaves the conversation open.
@@ -829,7 +835,7 @@ function providerRig() {
   }
   const head: ConciergeOut = { decode: () => Promise.reject(new Error('not at the player\'s head')), play: () => { throw new Error('not at the player\'s head') } }
   const speaker = new ConciergeSpeaker({ env: { synth, Utterance: U }, sound: () => true, source: () => ({ voice, out: head }), store: null })
-  const r = rig({ speaker, who: (row) => talkWho(row, { name: 'Ada', pronouns: 'she/her', role: 'Designer', voice: 'gravel', look: null, agent: row }, null, 'v1') })
+  const r = rig({ speaker, who: (row) => talkWho(row, { name: 'Ada', pronouns: 'she/her', role: 'Designer', voice: 'gravel', look: null, agent: row, nature: null }, null, 'v1') })
   const played: string[] = []
   let cut = 0
   r.h.host.out = (row, label) => ({

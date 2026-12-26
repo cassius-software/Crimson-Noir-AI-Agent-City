@@ -25,7 +25,8 @@
       { "pattern": "\\bcrimsonscript\\b", "why": "the language's name is never shortened", "say": "Crimson Noir Script" },
       { "pattern": "\\b(?:toyota|honda|nissan|mazda|subaru|mitsubishi|lexus|acura|infiniti|hyundai|ferrari|lamborghini|porsche|bugatti|maserati|bentley|rolls[- ]royce|mclaren|aston martin|bmw|mercedes|audi|volkswagen|chevrolet|chevy|cadillac|chrysler|pontiac|buick|koenigsegg|pagani|volvo|peugeot|renault|hummer|cybertruck)\\b", "why": "a car maker's name; the city's cars are named by their body style and never by a maker or a model", "say": "the body style (sedan, coupe, SUV)" },
       { "pattern": "\\b(?:brembo|enkei|vossen|lexani|asanti|forgiato|pirelli|michelin|goodyear|bridgestone|recaro|sparco|greddy|borla|magnaflow|flowmaster|edelbrock|nitrous oxide systems)\\b", "why": "a parts or tyre maker's name; the Garage's parts are named by their shape", "say": "the part's shape or colour" },
-      { "pattern": "\\b(?:midnight club|need for speed|gran turismo|forza (?:horizon|motorsport)|fast (?:and|&) (?:the )?furious|dub edition|dub magazine)\\b", "why": "another game's, film's or magazine's title; the Garage is described in its own words, never by comparison" }
+      { "pattern": "\\b(?:midnight club|need for speed|gran turismo|forza (?:horizon|motorsport)|fast (?:and|&) (?:the )?furious|dub edition|dub magazine)\\b", "why": "another game's, film's or magazine's title; the Garage is described in its own words, never by comparison" },
+      { "pattern": "\\bmyers[- ]briggs\\b|\\bmbti\\b|\\btri-?types?\\b|\\btrifix\\b|\\b16 ?personalities\\b|\\bkeirsey\\b", "why": "a personality indicator's, its publisher's or a teacher's mark; a person's nature is told in the city's own words and in Carl Jung's terms of 1921", "say": "nature, mind, drives" }
     ],
     "notOurs": "^third_party/|^src-tauri/notices/|(?:^|/)(?:package-lock\\.json|Cargo\\.lock|flake\\.lock)$|^docs/autoscaler/[^/]+\\.csv$",
     "until": {

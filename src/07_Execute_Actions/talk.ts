@@ -45,6 +45,7 @@ import { shownAs, type ResidentDoing, type ResidentShown } from '../08_Swarm/res
 import { contextLines } from '../08_Swarm/shortTerm.ts'
 import type { AgentContext } from '../08_Swarm/shortTerm.ts'
 import { blankScan, LINK_OFF, linkStep, TALK_RUN, TALK_SCAN_MS, type TalkEnd, type TalkEye, type TalkLink, type TalkScan } from '../08_Swarm/talkLink.ts'
+import { isNatureAsk } from '../08_Swarm/natureTalk.ts'
 import { ABOUT_MAX, greets, intentOf, lineFor, openerFor, personPrompt, type Intent, type TalkWho } from '../08_Swarm/talkLines.ts'
 import { bearing, type Bearing, type ListenerPose } from './captions.ts'
 import { addressesSloane, HEARD_MAX } from './onboarding/heard.ts'
@@ -685,7 +686,8 @@ export class TalkController {
     this.#push(conv, Object.freeze({ id: ++this.#lineId, who: 'you', text, live: false }))
     const intent = intentOf(text)
     if (intent !== 'refused') this.#keep(conv, 'you', text)
-    if (intent === 'bye' || intent === 'thanks' || intent === 'refused' || this.#ask) this.#script(conv, intent, id, intent !== 'refused')
+    // An ask about their nature is the script's too: a person's sign, mind and drives are facts, and a model may misstate them.
+    if (intent === 'bye' || intent === 'thanks' || intent === 'refused' || isNatureAsk(intent) || this.#ask) this.#script(conv, intent, id, intent !== 'refused')
     else this.#askModel(conv, intent, id)
   }
 

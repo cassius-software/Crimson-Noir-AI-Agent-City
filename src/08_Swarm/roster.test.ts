@@ -14,9 +14,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LEGACY_LOOK_SLOTS, LOOK_PRESETS, formatLookCode, upgradeLegacyLook, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import { PRONOUN_WORDS } from '../07_Execute_Actions/terminal/commands.ts'
+import { describeNature, natureOfName, type Nature } from './nature.ts'
 import {
   CONCIERGE_PROFILE, PRONOUNS, ROSTER_KEY, ROSTER_MAX, Roster, VOICE_PROFILES, agentBridge, describeIdentity, identityLine, loadRoster,
-  newIdentity, sanitizeRole, sanitizeVoice, validateIdentity, voiceProfile, type KeyStore,
+  natureOfIdentity, newIdentity, sanitizeRole, sanitizeVoice, validateIdentity, voiceProfile, type KeyStore,
 } from './roster.ts'
 
 function memoryStore(): KeyStore & { map: Map<string, string> } {
@@ -47,21 +48,77 @@ test('a record holds only what the page can show: name, pronouns, role (one admi
   assert.equal(sanitizeVoice('x'.repeat(30)), '')
   const look = LOOK_PRESETS[0].look
   const id = validateIdentity({ name: ' Nova ', pronouns: 'she/her', role: 'a quant analyst', voice: 'bright', look, agent: 42 })
-  assert.deepEqual(id, { name: 'Nova', pronouns: 'she/her', role: 'a quant analyst', voice: 'bright', look, agent: 42 })
+  assert.deepEqual(id, { name: 'Nova', pronouns: 'she/her', role: 'a quant analyst', voice: 'bright', look, agent: 42, nature: null })
   assert.ok(Object.isFrozen(id))
   assert.equal(validateIdentity({ name: '', pronouns: 'she/her' }), null, 'no name, no record')
   assert.equal(validateIdentity({ name: 'Nova', look: { body: 9 } }), null, 'a look outside the wardrobe refuses the record')
-  assert.deepEqual(validateIdentity({ name: 'Nova', pronouns: 'xe/xem', role: 7, voice: '', look: null, agent: -1 }), { name: 'Nova', pronouns: 'they/them', role: '', voice: 'even', look: null, agent: null }, 'the defaults for anything odd')
+  assert.deepEqual(validateIdentity({ name: 'Nova', pronouns: 'xe/xem', role: 7, voice: '', look: null, agent: -1 }), { name: 'Nova', pronouns: 'they/them', role: '', voice: 'even', look: null, agent: null, nature: null }, 'the defaults for anything odd')
   assert.equal(validateIdentity('Nova'), null)
-  assert.deepEqual(newIdentity('Kai'), { name: 'Kai', pronouns: 'they/them', role: '', voice: 'even', look: null, agent: null })
-  assert.equal(identityLine({ name: 'Nova', pronouns: 'she/her', role: 'a quant analyst', voice: 'bright', look: null, agent: 42 }), 'You go by Nova (she/her), a quant analyst.')
-  assert.equal(identityLine({ name: 'Kai', pronouns: 'any', role: '', voice: 'even', look: null, agent: null }), 'You go by Kai.')
-  assert.deepEqual(describeIdentity({ name: 'Kai', pronouns: 'any', role: '', voice: 'af_sky', look, agent: null }), [
+  assert.deepEqual(newIdentity('Kai'), { name: 'Kai', pronouns: 'they/them', role: '', voice: 'even', look: null, agent: null, nature: null })
+  assert.equal(identityLine({ name: 'Nova', pronouns: 'she/her', role: 'a quant analyst', voice: 'bright', look: null, agent: 42, nature: null }), 'You go by Nova (she/her), a quant analyst.')
+  assert.equal(identityLine({ name: 'Kai', pronouns: 'any', role: '', voice: 'even', look: null, agent: null, nature: null }), 'You go by Kai.')
+  // A record's own nature is shown in four lines; without one, the nature the name gives and how to change it.
+  const kai = natureOfName('Kai')
+  assert.deepEqual(describeIdentity({ name: 'Kai', pronouns: 'any', role: '', voice: 'af_sky', look, agent: null, nature: null }), [
     'Kai  any',
     '  voice  af_sky (a voice the speech provider knows)',
     `  look   ${formatLookCode(look)}`,
     '  hired  not yet: agent hire <name> [<skill>]',
+    ...describeNature(kai).map((line) => `  ${line}`),
+    '         (the nature their name gives: agent Kai nature <words> changes it)',
   ])
+  const set: Nature = { levels: [3, -1, 2, -2, 1], drives: [7, 3, 8], year: 42, keeps: 2 }
+  assert.deepEqual(describeIdentity({ name: 'Kai', pronouns: 'any', role: '', voice: 'even', look: null, agent: null, nature: set }).slice(4), [
+    '  nature very outgoing, careful, practical, a bit frank, a bit steady',
+    '  mind   outward · thinking first, sensation second (ESTJ)',
+    '  drives 7 · 3 · 8: to try everything once, to get ahead, to hold one\'s own',
+    '  year   Fire Horse (keeps the count keenly)',
+  ])
+})
+
+test('a nature on the roster: kept and read back, set by words or as a whole, cleared to the name\'s own; an unreadable one never loses the agent', () => {
+  const store = memoryStore()
+  const r = new Roster(store)
+  r.add('Nova')
+  assert.equal(r.get('Nova')?.nature, null)
+  assert.deepEqual(natureOfIdentity(r.get('Nova')!), natureOfName('Nova'), 'until one is set, the nature the name gives')
+  // Words change the nature they have: here the name's own, so everything not named stays as the name gave it.
+  const own = natureOfName('Nova')
+  const leaned = r.set('Nova', 'nature', 'very outgoing, a bit frank')
+  assert.deepEqual(leaned.nature?.levels, [3, -1, own.levels[2], own.levels[3], own.levels[4]])
+  assert.deepEqual([leaned.nature?.year, leaned.nature?.keeps], [own.year, own.keeps])
+  assert.deepEqual(new Roster(store).get('Nova')?.nature, leaned.nature, 'read back from the store')
+  // A second change builds on the first.
+  const again = r.set('Nova', 'nature', 'year fire horse keeps keenly')
+  assert.deepEqual(again.nature, { ...leaned.nature, year: 42, keeps: 2 })
+  assert.equal(describeIdentity(again).at(-1), '  year   Fire Horse (keeps the count keenly)')
+  // As a whole (the Customizer's dials), validated.
+  const whole: Nature = { levels: [-2, 2, -1, 3, 1], drives: [4, 5, 9], year: 0, keeps: 0 }
+  assert.deepEqual(r.set('Nova', 'nature', whole).nature, whole)
+  assert.ok(Object.isFrozen(r.get('Nova')?.nature))
+  assert.throws(() => r.set('Nova', 'nature', { ...whole, drives: [1, 8, 9] }), /not a nature this city keeps/, 'three drives of one centre')
+  assert.throws(() => r.set('Nova', 'nature', { ...whole, levels: [0, 2, -1, 3, 1] }), /not a nature this city keeps/, 'no dead middle')
+  assert.throws(() => r.set('Nova', 'nature', 'very loud'), /after 'very' comes a leaning/)
+  assert.throws(() => r.set('Nova', 'nature', 'drives 1 8 9'), /one from each centre/)
+  assert.deepEqual(r.get('Nova')?.nature, whole, 'a refused change changes nothing')
+  // 'none' gives the name's own back; a rename then carries no set nature along, and takes the new name's.
+  for (const none of ['none', 'name', null]) {
+    r.set('Nova', 'nature', whole)
+    assert.equal(r.set('Nova', 'nature', none).nature, null)
+  }
+  assert.deepEqual(natureOfIdentity(r.set('Nova', 'name', 'Vega')), natureOfName('Vega'))
+  // A set nature stays through a rename.
+  r.set('Vega', 'nature', whole)
+  assert.deepEqual(r.set('Vega', 'name', 'Nova').nature, whole)
+  // A record from before natures, or with a damaged one, is read with the name's own nature: the agent is never lost.
+  store.map.set(ROSTER_KEY, JSON.stringify({ v: 1, agents: [{ name: 'Old', pronouns: 'she/her', role: '', voice: 'even', look: null, agent: null }, { name: 'Bent', pronouns: 'any', role: '', voice: 'even', look: null, agent: null, nature: { levels: [9, 9, 9, 9, 9] } }] }))
+  assert.deepEqual(new Roster(store).list().map((a) => [a.name, a.nature]), [['Old', null], ['Bent', null]])
+  // The console's bridge: the changed record comes back with its nature's four lines.
+  const b = agentBridge(new Roster(memoryStore()), { recruit: () => Promise.resolve({ ok: false, message: 'nobody near' }), wear: () => true, skills: () => ['Rust'] })
+  b.add('Kai')
+  const lines = b.set('Kai', 'nature', 'INTJ, drives 5 1 4, year water rat')
+  assert.ok(lines.some((l) => l.includes('(INTJ)')) && lines.some((l) => l.includes('drives 5 · 1 · 4')) && lines.some((l) => l.includes('Water Rat')), lines.join('\n'))
+  assert.ok(!lines.some((l) => l.includes('the nature their name gives')))
 })
 
 test('the roster: add, set, bind, remove; unique names; at most twelve; every change kept and read back; a refusing store is silent', () => {
