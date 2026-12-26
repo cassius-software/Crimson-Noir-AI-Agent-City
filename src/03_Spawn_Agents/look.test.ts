@@ -33,6 +33,8 @@ import {
   LEGWEAR, LOOK_STREET_FLAG, PROSTHETIC, SLEEVES, streetTattoos, tattooCover,
   HEADPHONES, HEARING, LOOK_CODED_PIECE, LOOK_HASHED_HEADPHONES, LOOK_HASHED_UMBRELLA, UMBRELLA,
   HEEL, LOOK_HASHED_HEEL, STREET_HEEL_BODIES, heelRiseOf,
+  BIRTHMARK_TONE, BLUSH_PLACE, DYE_FROM, DYED_BROW, EAR_STUDS, EYE_MAKEUP, foldSeed, HAIR_LENGTH_PIECES, HIGHLIGHT, LIP_FINISH, LIP_FINISH_COVER, LIP_FINISH_ROUGHNESS,
+  LOOK_COLOUR_NAMES, LOOK_SECTIONS, LOOK_SEED_EXACT, LOOK_SHUFFLE_KEEPS, LOOK_SLOT_PARENTS, lookSection, lookSlotActive, NOSE_STUD, SCAR_TONE, shuffleSection, STUD_ROUGHNESS,
   type Look, type LookBody, type LookSlot,
 } from './look.ts'
 import {
@@ -45,6 +47,11 @@ import { BONE } from './humanoid.ts'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CROWD = readFileSync(join(HERE, 'crowd.ts'), 'utf8')
 const BODIES: LookBody[] = [0, 1, 2, 3]
+/** The makeup word's slots (word 9) and the marks word's (word 10), in the order their fields are pinned below. */
+const MAKEUP: readonly LookSlot[] = ['iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace']
+const MARKS: readonly LookSlot[] = ['mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal']
+/** What the street wears of the hair's second colour, the makeup, the marks and the studs: none of them (each slot 0, as before it existed). */
+const STREET_BARE = Object.freeze(Object.fromEntries((['highlight', 'highlightColour', ...MAKEUP, ...MARKS] as LookSlot[]).map((s) => [s, 0])))
 
 /** Every slot at option 0 for a body (valid by construction). */
 const zero = (body: LookBody): Look => {
@@ -209,16 +216,19 @@ test('slot sizes: the pinned counts, every colour option a palette swatch, the p
   const common = {
     body: 4, height: 32, mass: 16, muscle: 16, shoulders: 16, hips: 16, legs: 16, posture: 16, head: 8,
     brow: 16, jaw: 16, chin: 16, cheek: 16, nose: 16, eyes: 16, lips: 16,
-    skin: 18, age: 8, undertone: 4, vitiligo: 7, freckles: 4, hairStyle: 32, curl: 13, headwear: 8, headwearColour: 8, facialHair: 7, hearing: 5, prosthetic: 7, prostheticFinish: 4, topWeave: 16, bottomWeave: 16, bottomCut: 16, hairColour: 9, tie: 2, eyewear: 2, bag: 2, cup: 2, layer: 3, cut: 16, trim: 8, scarf: 8,
+    skin: 18, age: 8, undertone: 4, vitiligo: 7, freckles: 4, hairStyle: 32, curl: 13, headwear: 8, headwearColour: 8, facialHair: 7, hearing: 5, prosthetic: 7, prostheticFinish: 4, topWeave: 16, bottomWeave: 16, bottomCut: 16, hairColour: 16, tie: 2, eyewear: 2, bag: 2, cup: 2, layer: 3, cut: 16, trim: 8, scarf: 8,
     footwear: 12, frames: 8, watch: 5, lapelPin: 4, shoeFinish: 4, tieStyle: 8, bagStyle: 8, umbrella: 4, headphones: 4, heel: 4,
     tattooHand: 65, tattooHandR: 65, tattooNeck: 65, tattooNape: 65, tattooInk: 8, sleeves: 2, tattooForearm: 65, tattooForearmR: 65, legwear: 4, tattooCalf: 65, tattooAnkleR: 65,
+    highlight: 7, highlightColour: 16, iris: 13, irisLeft: 13, lipColour: 13, lipFinish: 3, eyeMakeup: 5, eyeShade: 7, blush: 6, blushPlace: 3,
+    mole: 8, scar: 9, scarTone: 3, birthmark: 6, birthmarkTone: 4, earStuds: 4, noseStud: 3, studMetal: 5,
   }
   assert.deepEqual(sizes(0), { ...common, top: 7, bottom: 8, shirt: 6, shoes: 3 })
   assert.deepEqual(sizes(1), { ...common, top: 7, bottom: 6, shirt: 6, shoes: 4 })
   assert.deepEqual(sizes(2), { ...common, top: 7, bottom: 4, shirt: 6, shoes: 4 })
   assert.deepEqual(sizes(3), { ...common, top: 6, bottom: 6, shirt: 6, shoes: 4 })
   for (const b of BODIES) {
-    assert.deepEqual(lookOptions(b, 'hairColour').map((o) => o.hex), [...LOOK_PALETTE.hair, GREY_HAIR])
+    assert.deepEqual(lookOptions(b, 'hairColour').map((o) => o.hex), [...LOOK_PALETTE.hair, GREY_HAIR, ...LOOK_PALETTE.dyes], 'the eight natural colours and grey keep their numbers; the dyes follow')
+    assert.deepEqual(lookOptions(b, 'highlightColour'), lookOptions(b, 'hairColour'), 'a highlight is any hair colour')
     assert.deepEqual(lookOptions(b, 'skin').map((o) => o.hex), [...LOOK_PALETTE.skin, ...LOOK_PALETTE.monk], 'the eight older tones keep their numbers; the Monk scale follows')
     assert.deepEqual(lookOptions(b, 'skin').slice(8).map((o) => o.name), ['mst-01', 'mst-02', 'mst-03', 'mst-04', 'mst-05', 'mst-06', 'mst-07', 'mst-08', 'mst-09', 'mst-10'])
     assert.deepEqual(lookOptions(b, 'vitiligo').map((o) => o.name), ['none', 'hands', 'face', 'hands and face', 'scattered', 'widespread', 'one side'])
@@ -264,17 +274,18 @@ test('slot sizes: the pinned counts, every colour option a palette swatch, the p
     assert.deepEqual([lookOptions(b, 'height')[0].name, lookOptions(b, 'height')[31].name], ['1.50 m', '2.05 m'])
     assert.deepEqual([lookOptions(b, 'mass')[0].name, lookOptions(b, 'mass')[15].name, lookOptions(b, 'head')[7].name, lookOptions(b, 'nose')[15].name, lookOptions(b, 'age')[7].name], ['1', '16', '8', '16', '8'])
   }
-  assert.equal(LOOK_SLOTS.length, 66)
+  assert.equal(LOOK_SLOTS.length, 84)
   assert.deepEqual(LOOK_SLOTS.slice(0, 9), ['body', ...LOOK_BODY_SLIDERS])
   assert.deepEqual(LOOK_SLOTS.slice(9, 16), [...LOOK_FACE_SLIDERS])
-  assert.deepEqual(LOOK_SLOTS.slice(16, 21), ['skin', 'age', 'undertone', 'vitiligo', 'freckles'], 'the skin\'s slots together')
-  assert.deepEqual(LOOK_SLOTS.slice(21, 26), ['hairStyle', 'curl', 'hairColour', 'headwear', 'headwearColour'], 'the hair\'s slots and what is worn over it together')
-  assert.deepEqual(LOOK_SLOTS.slice(26, 30), ['facialHair', 'hearing', 'prosthetic', 'prostheticFinish'], 'the person\'s own: facial hair, hearing devices, a limb')
-  assert.deepEqual(LOOK_SLOTS.slice(30, 55), ['layer', 'cut', 'top', 'topWeave', 'trim', 'bottomCut', 'bottom', 'bottomWeave', 'shirt', 'footwear', 'shoes', 'shoeFinish', 'heel', 'tie', 'tieStyle', 'scarf', 'lapelPin', 'eyewear', 'frames', 'headphones', 'watch', 'bag', 'bagStyle', 'cup', 'umbrella'], 'the layer and its cut before the top it dyes, each cloth\'s weave after it, the trim after the top, the lower cut before the bottom, the shoe\'s style before its colour, its finish and its heel after, the tie\'s style after the tie, the pin with the neckwear, the frames after the glasses and the headphones after them, the bag\'s style after the bag, the umbrella after the cup it takes the place of')
-  assert.deepEqual(LOOK_SLOTS.slice(55, 60), ['tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk'], 'the tattoo word\'s zones in its order, then their one ink')
-  assert.deepEqual(LOOK_SLOTS.slice(60, 63), ['sleeves', 'tattooForearm', 'tattooForearmR'], 'the sleeves, then the forearms they bare')
-  assert.deepEqual(LOOK_SLOTS.slice(63, 66), ['legwear', 'tattooCalf', 'tattooAnkleR'], 'the legs, then the calf and the ankle they show')
-  assert.deepEqual([...LOOK_GENOME_SLOTS], ['vitiligo', 'freckles', 'curl', 'headwear', 'headwearColour', 'facialHair', 'hearing', 'prosthetic', 'prostheticFinish', 'topWeave', 'bottomWeave', 'cut', 'bottomCut', 'footwear', 'frames', 'watch', 'lapelPin', 'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR', 'legwear', 'tattooCalf', 'tattooAnkleR', 'shoeFinish', 'tieStyle', 'bagStyle', 'umbrella', 'headphones', 'heel'])
+  assert.deepEqual(LOOK_SLOTS.slice(16, 26), ['skin', 'age', 'undertone', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone'], 'the skin\'s slots together, its marks after it, a mark\'s tone after the mark')
+  assert.deepEqual(LOOK_SLOTS.slice(26, 34), ['iris', 'irisLeft', 'eyeMakeup', 'eyeShade', 'lipColour', 'lipFinish', 'blush', 'blushPlace'], 'the eyes\' colour, then the makeup: each colour before how it is worn')
+  assert.deepEqual(LOOK_SLOTS.slice(34, 41), ['hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'headwear', 'headwearColour'], 'the hair\'s slots, its second colour after its first, and what is worn over it together')
+  assert.deepEqual(LOOK_SLOTS.slice(41, 48), ['facialHair', 'hearing', 'earStuds', 'noseStud', 'studMetal', 'prosthetic', 'prostheticFinish'], 'the person\'s own: facial hair, hearing devices, the studs and their metal, a limb')
+  assert.deepEqual(LOOK_SLOTS.slice(48, 73), ['layer', 'cut', 'top', 'topWeave', 'trim', 'bottomCut', 'bottom', 'bottomWeave', 'shirt', 'footwear', 'shoes', 'shoeFinish', 'heel', 'tie', 'tieStyle', 'scarf', 'lapelPin', 'eyewear', 'frames', 'headphones', 'watch', 'bag', 'bagStyle', 'cup', 'umbrella'], 'the layer and its cut before the top it dyes, each cloth\'s weave after it, the trim after the top, the lower cut before the bottom, the shoe\'s style before its colour, its finish and its heel after, the tie\'s style after the tie, the pin with the neckwear, the frames after the glasses and the headphones after them, the bag\'s style after the bag, the umbrella after the cup it takes the place of')
+  assert.deepEqual(LOOK_SLOTS.slice(73, 78), ['tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk'], 'the tattoo word\'s zones in its order, then their one ink')
+  assert.deepEqual(LOOK_SLOTS.slice(78, 81), ['sleeves', 'tattooForearm', 'tattooForearmR'], 'the sleeves, then the forearms they bare')
+  assert.deepEqual(LOOK_SLOTS.slice(81, 84), ['legwear', 'tattooCalf', 'tattooAnkleR'], 'the legs, then the calf and the ankle they show')
+  assert.deepEqual([...LOOK_GENOME_SLOTS], ['vitiligo', 'freckles', 'curl', 'headwear', 'headwearColour', 'facialHair', 'hearing', 'prosthetic', 'prostheticFinish', 'topWeave', 'bottomWeave', 'cut', 'bottomCut', 'footwear', 'frames', 'watch', 'lapelPin', 'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR', 'legwear', 'tattooCalf', 'tattooAnkleR', 'shoeFinish', 'tieStyle', 'bagStyle', 'umbrella', 'headphones', 'heel', 'highlight', 'highlightColour', 'iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal'], 'a later slot is added at the end: the order is the order they came in')
   assert.deepEqual([...LOOK_V4_SLOTS], LOOK_SLOTS.filter((s) => !(LOOK_GENOME_SLOTS as readonly string[]).includes(s)))
   assert.equal(LOOK_V4_SLOTS.length, 32)
   assert.deepEqual([...LOOK_V3_SLOTS], LOOK_V4_SLOTS.filter((s) => s !== 'layer' && s !== 'trim' && s !== 'scarf'))
@@ -323,7 +334,7 @@ test('lookSwatch: colours for colour slots, the jacket\'s cloth for matching tro
 
 // --- The packed words ------------------------------------------------------------------------------------------
 
-test('LOOK_FIELD: sixteen words; the look word\'s bit 0 is the valid flag and bit 6 the long-hair bit, its fields tile the rest to bit 30; the figure word is full; the face word tiles bits 0 to 30; the wardrobe word its low byte; the skin word its low thirty bits; the cloth word (5) its low twenty bits, the two weaves, the two cuts, the sleeves and the legs; the accessory word (6) its bits 0 to 28, the shoe\'s style, the frames, the watch, the pin, the umbrella, the headphones, the heel, the shoe\'s finish, the tie\'s style and the bag\'s; the tattoo word (7) its low thirty-one bits, four zones and the ink, its bit 31 the street flag; the second tattoo word (8) its low twenty-eight bits, the two forearms, the calf and the ankle; words 9 to 15 spare; each field wide enough for its slot', () => {
+test('LOOK_FIELD: sixteen words; the look word\'s bit 0 is the valid flag and bit 6 the long-hair bit, its fields tile the rest to bit 30; the figure word is full; the face word tiles bits 0 to 30; the wardrobe word its low byte; the skin word its low thirty bits; the cloth word (5) its low twenty-seven bits, the two weaves, the two cuts, the sleeves, the legs and the hair\'s highlight with its colour; the accessory word (6) its bits 0 to 28, the shoe\'s style, the frames, the watch, the pin, the umbrella, the headphones, the heel, the shoe\'s finish, the tie\'s style and the bag\'s; the tattoo word (7) its low thirty-one bits, four zones and the ink, its bit 31 the street flag; the second tattoo word (8) its low twenty-eight bits, the two forearms, the calf and the ankle; the makeup word (9) its low twenty-five bits; the marks word (10) its low twenty-two; words 11 to 15 spare; each field wide enough for its slot', () => {
   assert.equal(LOOK_WORDS, 16)
   const used = Array.from({ length: LOOK_WORDS }, (_, w) => new Set<number>(w === 0 ? [0, LONG_HAIR_BIT] : []))
   const claim = (slot: string, word: number, shift: number, width: number) => {
@@ -340,7 +351,7 @@ test('LOOK_FIELD: sixteen words; the look word\'s bit 0 is the valid flag and bi
     assert.ok(largest <= 1 << (width + (high ? high[2] : 0)), `${slot}: ${largest} options in ${width} bits${high ? ` and ${high[2]} high` : ''}`)
     claim(slot, word, shift, width)
     if (high) claim(`${slot} (high)`, ...high)
-    const expected = (LOOK_BODY_SLIDERS as readonly string[]).includes(slot) ? 1 : (LOOK_FACE_SLIDERS as readonly string[]).includes(slot) || slot === 'hairStyle' ? 2 : slot === 'layer' || slot === 'trim' || slot === 'scarf' ? 3 : slot === 'topWeave' || slot === 'bottomWeave' || slot === 'cut' || slot === 'bottomCut' ? 5 : slot === 'footwear' || slot === 'frames' || slot === 'watch' || slot === 'lapelPin' || slot === 'shoeFinish' || slot === 'tieStyle' || slot === 'bagStyle' || slot === 'umbrella' || slot === 'headphones' || slot === 'heel' ? 6 : slot === 'tattooHand' || slot === 'tattooHandR' || slot === 'tattooNeck' || slot === 'tattooNape' || slot === 'tattooInk' ? 7 : slot === 'tattooForearm' || slot === 'tattooForearmR' || slot === 'tattooCalf' || slot === 'tattooAnkleR' ? 8 : slot === 'sleeves' || slot === 'legwear' ? 5 : (LOOK_GENOME_SLOTS as readonly string[]).includes(slot) ? 4 : 0
+    const expected = (LOOK_BODY_SLIDERS as readonly string[]).includes(slot) ? 1 : (LOOK_FACE_SLIDERS as readonly string[]).includes(slot) || slot === 'hairStyle' ? 2 : slot === 'layer' || slot === 'trim' || slot === 'scarf' ? 3 : slot === 'topWeave' || slot === 'bottomWeave' || slot === 'cut' || slot === 'bottomCut' ? 5 : slot === 'footwear' || slot === 'frames' || slot === 'watch' || slot === 'lapelPin' || slot === 'shoeFinish' || slot === 'tieStyle' || slot === 'bagStyle' || slot === 'umbrella' || slot === 'headphones' || slot === 'heel' ? 6 : slot === 'tattooHand' || slot === 'tattooHandR' || slot === 'tattooNeck' || slot === 'tattooNape' || slot === 'tattooInk' ? 7 : slot === 'tattooForearm' || slot === 'tattooForearmR' || slot === 'tattooCalf' || slot === 'tattooAnkleR' ? 8 : slot === 'sleeves' || slot === 'legwear' || slot === 'highlight' || slot === 'highlightColour' ? 5 : MAKEUP.includes(slot) ? 9 : MARKS.includes(slot) ? 10 : (LOOK_GENOME_SLOTS as readonly string[]).includes(slot) ? 4 : 0
     assert.equal(word, expected, `${slot} is in word ${expected}`)
     assert.equal(word >= 4, (LOOK_GENOME_SLOTS as readonly string[]).includes(slot), `${slot}: the genome's later words hold its later slots alone`)
   }
@@ -352,7 +363,8 @@ test('LOOK_FIELD: sixteen words; the look word\'s bit 0 is the valid flag and bi
   assert.deepEqual([LOOK_FIELD.topWeave, LOOK_FIELD.bottomWeave, LOOK_FIELD.cut, LOOK_FIELD.bottomCut], [[5, 0, 4], [5, 4, 4], [5, 8, 4], [5, 12, 4]], 'the cloth word: the top\'s weave, the bottom\'s, the cut, the lower cut')
   assert.deepEqual(LOOK_FIELD.sleeves, [5, 16, 2], 'the cloth word\'s sleeves, after the lower cut')
   assert.deepEqual(LOOK_FIELD.legwear, [5, 18, 2], 'the cloth word\'s legs, after the sleeves')
-  assert.deepEqual([...used[5]].sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => i), 'the cloth word\'s low twenty bits; the rest spare')
+  assert.deepEqual([LOOK_FIELD.highlight, LOOK_FIELD.highlightColour], [[5, 20, 3], [5, 23, 4]], 'the cloth word\'s last fields: the hair\'s highlight and its colour (the word both bodies\' fragments read)')
+  assert.deepEqual([...used[5]].sort((a, b) => a - b), Array.from({ length: 27 }, (_, i) => i), 'the cloth word\'s low twenty-seven bits; the rest spare')
   assert.deepEqual([LOOK_FIELD.footwear, LOOK_FIELD.frames, LOOK_FIELD.watch, LOOK_FIELD.lapelPin], [[6, 0, 5], [6, 5, 4], [6, 9, 3], [6, 12, 3]], 'the accessory word: the shoe\'s style, the frames, the watch, the pin')
   assert.deepEqual([LOOK_FIELD.umbrella, LOOK_FIELD.headphones, LOOK_FIELD.heel], [[6, 15, 2], [6, 17, 2], [6, 19, 2]], 'then the umbrella, the headphones and the heel, from bit 15')
   assert.deepEqual([LOOK_FIELD.shoeFinish, LOOK_FIELD.tieStyle, LOOK_FIELD.bagStyle], [[6, 21, 2], [6, 23, 3], [6, 26, 3]], 'then the shoe\'s finish, the tie\'s style and the bag\'s, from bit 21')
@@ -363,7 +375,11 @@ test('LOOK_FIELD: sixteen words; the look word\'s bit 0 is the valid flag and bi
   assert.deepEqual({ ...LOOK_STREET_FLAG }, { word: 7, bit: 31 })
   assert.deepEqual([LOOK_FIELD.tattooForearm, LOOK_FIELD.tattooForearmR, LOOK_FIELD.tattooCalf, LOOK_FIELD.tattooAnkleR], [[8, 0, 7], [8, 7, 7], [8, 14, 7], [8, 21, 7]], 'the second tattoo word: the left forearm, the right, the left calf, the right ankle')
   assert.deepEqual([...used[8]].sort((a, b) => a - b), Array.from({ length: 28 }, (_, i) => i), 'the second tattoo word\'s low twenty-eight bits; the top four spare')
-  for (let w = 9; w < LOOK_WORDS; w++) assert.equal(used[w].size, 0, `word ${w} is spare`)
+  assert.deepEqual(MAKEUP.map((s) => LOOK_FIELD[s]), [[9, 0, 4], [9, 4, 4], [9, 8, 4], [9, 12, 2], [9, 14, 3], [9, 17, 3], [9, 20, 3], [9, 23, 2]], 'the makeup word: the eye colour, the left eye\'s, the lip colour and its finish, the eye makeup and its shade, the blush and its place')
+  assert.deepEqual([...used[9]].sort((a, b) => a - b), Array.from({ length: 25 }, (_, i) => i), 'the makeup word\'s low twenty-five bits; the rest spare')
+  assert.deepEqual(MARKS.map((s) => LOOK_FIELD[s]), [[10, 0, 4], [10, 4, 4], [10, 8, 2], [10, 10, 3], [10, 20, 2], [10, 13, 2], [10, 15, 2], [10, 17, 3]], 'the marks word: the mole, the scar and its tone, the birthmark (its tone the word\'s last field), the ear studs, the nose stud, their metal')
+  assert.deepEqual([...used[10]].sort((a, b) => a - b), Array.from({ length: 22 }, (_, i) => i), 'the marks word\'s low twenty-two bits; the rest spare')
+  for (let w = 11; w < LOOK_WORDS; w++) assert.equal(used[w].size, 0, `word ${w} is spare`)
   assert.ok(Object.isFrozen(LOOK_FIELD_HIGH))
   assert.equal(used[0].size, 31)
   assert.ok(!used[0].has(31), 'the look word\'s top bit is spare')
@@ -462,7 +478,7 @@ test('unpackLook refuses LOOK_NONE, words outside u32, fields outside the body\'
   }
   const [suit, figure, face, wardrobe] = words(zero(0))
   assert.equal(unpackLook(suit | (3 << LOOK_FIELD.shoes[1]), figure, face, wardrobe), null, 'the suit has three shoes')
-  assert.equal(unpackLook(suit | (9 << LOOK_FIELD.hairColour[1]), figure, face, wardrobe), null, 'nine hair colours')
+  assert.equal(unpackLook(suit | (9 << LOOK_FIELD.hairColour[1]), figure, face, wardrobe)?.hairColour, 9, 'sixteen hair colours now: the dyes follow grey, and the field has no value left to refuse')
   assert.equal(unpackLook(suit | (7 << LOOK_FIELD.top[1]), figure, face, wardrobe), null, 'seven suit cloths')
   assert.equal(unpackLook(packLook(zero(2)) | (4 << LOOK_FIELD.bottom[1]), figure, face, wardrobe), null, 'matching plus three dark trousers')
   // The face word's three style bits are all styles now (HAIR_STYLES: thirty-two, the skin word's two bits above them).
@@ -696,7 +712,7 @@ test('a look kept before the layers (twenty-nine slots) is upgraded, not refused
   assert.deepEqual(unpackFaceLook(word, figure, face), up)
   assert.deepEqual(unpackFaceLook(word, figure, face), unpackLook(word, figure, face, 0))
   assert.equal(unpackFaceLook(LOOK_NONE, figure, face), null)
-  assert.equal(unpackFaceLook(((word & ~(15 << LOOK_FIELD.hairColour[1])) | (9 << LOOK_FIELD.hairColour[1])) >>> 0, figure, face), null, 'nine hair colours')
+  assert.equal(unpackFaceLook(((word & ~(15 << LOOK_FIELD.hairColour[1])) | (9 << LOOK_FIELD.hairColour[1])) >>> 0, figure, face)?.hairColour, 9, 'sixteen hair colours now: an older reader refused the dyes, this one reads them')
   assert.equal(unpackFaceLook(word | (1 << LONG_HAIR_BIT), figure, face), null, 'a forged long-hair bit')
   assert.equal(unpackFaceLook(word, figure, -1), null)
 })
@@ -931,10 +947,10 @@ test('the two hash chains never share a link: no colour link the fragment reads 
 })
 
 test('lookFromSeed is pinned for the player\'s slot and the first agents, and its odds match the crowd\'s', () => {
-  assert.deepEqual(lookFromSeed(0), { body: 0, height: 26, mass: 11, muscle: 4, shoulders: 0, hips: 8, legs: 8, posture: 8, head: 4, brow: 4, jaw: 4, chin: 5, cheek: 13, nose: 14, eyes: 14, lips: 2, skin: 12, age: 6, undertone: 2, vitiligo: 0, freckles: 0, hairStyle: 1, curl: 7, headwear: 0, headwearColour: 0, facialHair: 5, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 1, layer: 0, cut: 0, top: 1, topWeave: 0, trim: 2, bottomCut: 0, bottom: 0, bottomWeave: 0, shirt: 2, shoes: 0, tie: 0, scarf: 0, eyewear: 0, bag: 1, cup: 0, footwear: 0, frames: 0, watch: 0, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 1, tieStyle: 0, bagStyle: 4, umbrella: 0, headphones: 0, heel: 0 })
-  assert.deepEqual(lookFromSeed(1), { body: 1, height: 28, mass: 8, muscle: 14, shoulders: 4, hips: 15, legs: 12, posture: 5, head: 1, brow: 7, jaw: 11, chin: 15, cheek: 15, nose: 9, eyes: 4, lips: 4, skin: 9, age: 3, undertone: 2, vitiligo: 0, freckles: 0, hairStyle: 0, curl: 9, headwear: 0, headwearColour: 0, facialHair: 0, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 1, layer: 0, cut: 0, top: 4, topWeave: 12, trim: 0, bottomCut: 0, bottom: 0, bottomWeave: 0, shirt: 3, shoes: 0, tie: 0, scarf: 2, eyewear: 0, bag: 1, cup: 0, footwear: 3, frames: 0, watch: 0, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 3, tieStyle: 0, bagStyle: 5, umbrella: 0, headphones: 0, heel: 0 })
-  assert.deepEqual(lookFromSeed(2), { body: 2, height: 11, mass: 15, muscle: 12, shoulders: 4, hips: 4, legs: 3, posture: 2, head: 7, brow: 15, jaw: 2, chin: 2, cheek: 11, nose: 12, eyes: 1, lips: 6, skin: 11, age: 4, undertone: 2, vitiligo: 0, freckles: 0, hairStyle: 1, curl: 4, headwear: 0, headwearColour: 0, facialHair: 0, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 6, layer: 0, cut: 0, top: 5, topWeave: 0, trim: 0, bottomCut: 5, bottom: 3, bottomWeave: 0, shirt: 4, shoes: 3, tie: 0, scarf: 0, eyewear: 0, bag: 0, cup: 0, footwear: 7, frames: 0, watch: 0, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 0, tieStyle: 0, bagStyle: 0, umbrella: 0, headphones: 0, heel: 0 })
-  assert.deepEqual(lookFromSeed(3), { body: 3, height: 18, mass: 1, muscle: 4, shoulders: 10, hips: 2, legs: 1, posture: 10, head: 3, brow: 12, jaw: 9, chin: 8, cheek: 9, nose: 14, eyes: 7, lips: 6, skin: 12, age: 2, undertone: 0, vitiligo: 0, freckles: 0, hairStyle: 2, curl: 4, headwear: 0, headwearColour: 0, facialHair: 0, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 6, layer: 0, cut: 10, top: 4, topWeave: 9, trim: 0, bottomCut: 1, bottom: 2, bottomWeave: 0, shirt: 1, shoes: 0, tie: 0, scarf: 7, eyewear: 1, bag: 0, cup: 0, footwear: 0, frames: 6, watch: 1, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 2, tieStyle: 0, bagStyle: 0, umbrella: 0, headphones: 0, heel: 0 })
+  assert.deepEqual(lookFromSeed(0), { body: 0, height: 26, mass: 11, muscle: 4, shoulders: 0, hips: 8, legs: 8, posture: 8, head: 4, brow: 4, jaw: 4, chin: 5, cheek: 13, nose: 14, eyes: 14, lips: 2, skin: 12, age: 6, undertone: 2, vitiligo: 0, freckles: 0, hairStyle: 1, curl: 7, headwear: 0, headwearColour: 0, facialHair: 5, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 1, layer: 0, cut: 0, top: 1, topWeave: 0, trim: 2, bottomCut: 0, bottom: 0, bottomWeave: 0, shirt: 2, shoes: 0, tie: 0, scarf: 0, eyewear: 0, bag: 1, cup: 0, footwear: 0, frames: 0, watch: 0, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 1, tieStyle: 0, bagStyle: 4, umbrella: 0, headphones: 0, heel: 0, ...STREET_BARE })
+  assert.deepEqual(lookFromSeed(1), { body: 1, height: 28, mass: 8, muscle: 14, shoulders: 4, hips: 15, legs: 12, posture: 5, head: 1, brow: 7, jaw: 11, chin: 15, cheek: 15, nose: 9, eyes: 4, lips: 4, skin: 9, age: 3, undertone: 2, vitiligo: 0, freckles: 0, hairStyle: 0, curl: 9, headwear: 0, headwearColour: 0, facialHair: 0, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 1, layer: 0, cut: 0, top: 4, topWeave: 12, trim: 0, bottomCut: 0, bottom: 0, bottomWeave: 0, shirt: 3, shoes: 0, tie: 0, scarf: 2, eyewear: 0, bag: 1, cup: 0, footwear: 3, frames: 0, watch: 0, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 3, tieStyle: 0, bagStyle: 5, umbrella: 0, headphones: 0, heel: 0, ...STREET_BARE })
+  assert.deepEqual(lookFromSeed(2), { body: 2, height: 11, mass: 15, muscle: 12, shoulders: 4, hips: 4, legs: 3, posture: 2, head: 7, brow: 15, jaw: 2, chin: 2, cheek: 11, nose: 12, eyes: 1, lips: 6, skin: 11, age: 4, undertone: 2, vitiligo: 0, freckles: 0, hairStyle: 1, curl: 4, headwear: 0, headwearColour: 0, facialHair: 0, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 6, layer: 0, cut: 0, top: 5, topWeave: 0, trim: 0, bottomCut: 5, bottom: 3, bottomWeave: 0, shirt: 4, shoes: 3, tie: 0, scarf: 0, eyewear: 0, bag: 0, cup: 0, footwear: 7, frames: 0, watch: 0, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 0, tieStyle: 0, bagStyle: 0, umbrella: 0, headphones: 0, heel: 0, ...STREET_BARE })
+  assert.deepEqual(lookFromSeed(3), { body: 3, height: 18, mass: 1, muscle: 4, shoulders: 10, hips: 2, legs: 1, posture: 10, head: 3, brow: 12, jaw: 9, chin: 8, cheek: 9, nose: 14, eyes: 7, lips: 6, skin: 12, age: 2, undertone: 0, vitiligo: 0, freckles: 0, hairStyle: 2, curl: 4, headwear: 0, headwearColour: 0, facialHair: 0, hearing: 0, prosthetic: 0, prostheticFinish: 0, hairColour: 6, layer: 0, cut: 10, top: 4, topWeave: 9, trim: 0, bottomCut: 1, bottom: 2, bottomWeave: 0, shirt: 1, shoes: 0, tie: 0, scarf: 7, eyewear: 1, bag: 0, cup: 0, footwear: 0, frames: 6, watch: 1, lapelPin: 0, tattooHand: 0, tattooHandR: 0, tattooNeck: 0, tattooNape: 0, tattooInk: 0, sleeves: 0, tattooForearm: 0, tattooForearmR: 0, legwear: 0, tattooCalf: 0, tattooAnkleR: 0, shoeFinish: 2, tieStyle: 0, bagStyle: 0, umbrella: 0, headphones: 0, heel: 0, ...STREET_BARE })
   const n = 20000
   const rate = (pick: (l: Look) => number, from = 0, step = 1) => {
     let sum = 0, count = 0
@@ -1524,7 +1540,7 @@ test('the tattoo catalogue: sixty-four designs, eight families of eight, ids 1 t
   assert.deepEqual(TATTOO_ZONES.map((z) => z.label), ['Left hand', 'Right hand', 'Neck', 'Nape', 'Left forearm', 'Right forearm', 'Left calf', 'Right ankle'])
   assert.deepEqual(TATTOO_ZONES.map((z) => z.bone), [BONE.HAND_R, BONE.HAND_L, BONE.HEAD, BONE.HEAD, BONE.FOREARM_R, BONE.FOREARM_L, BONE.SHIN_R, BONE.SHIN_L])
   assert.deepEqual(TATTOO_ZONES.map((z) => z.slice), [1, 1, 1, 1, 2, 2, 3, 3])
-  assert.deepEqual(TATTOO_ZONES.filter((z) => (LOOK_SLOTS as readonly string[]).includes(z.slot)).map((z) => z.slot), [...LOOK_SLOTS.slice(55, 59), ...LOOK_SLOTS.slice(61, 63), ...LOOK_SLOTS.slice(64, 66)], 'every zone is the wardrobe\'s: the hands, the neck, the nape, the forearms, the calf and the ankle')
+  assert.deepEqual(TATTOO_ZONES.filter((z) => (LOOK_SLOTS as readonly string[]).includes(z.slot)).map((z) => z.slot), [...LOOK_SLOTS.slice(73, 77), ...LOOK_SLOTS.slice(79, 81), ...LOOK_SLOTS.slice(82, 84)], 'every zone is the wardrobe\'s: the hands, the neck, the nape, the forearms, the calf and the ankle')
   // The frames (zone order): the hands planar on their front face, the rest round an axis; each square inside its ring.
   assert.equal(TATTOO_FRAMES.length, 8)
   assert.deepEqual(TATTOO_FRAMES.map((f) => [f.axisX, f.centreY, f.half, f.radius, f.reps]), [
@@ -2050,7 +2066,7 @@ test('describeLook: one ASCII line per slot and the code, with the height in met
   assert.equal(at('prostheticFinish'), 'prostheticFinish matte  [1/4]', 'the longest slot name keeps a space before its value')
   assert.equal(lines[LOOK_SLOTS.length], `code             ${formatLookCode(LOOK_PRESETS[0].look)}`)
   const grey = describeLook(withSlot(withSlot(zero(2), 'hairColour', 8), 'hairStyle', 3))
-  assert.equal(grey[LOOK_SLOTS.indexOf('hairColour')], 'hairColour       grey  [9/9]')
+  assert.equal(grey[LOOK_SLOTS.indexOf('hairColour')], 'hairColour       grey  [9/16]')
   assert.equal(grey[LOOK_SLOTS.indexOf('hairStyle')], 'hairStyle        bun  [4/32]')
   assert.equal(grey[LOOK_SLOTS.indexOf('bottom')], 'bottom           matching (#1f2a44)  [1/4]')
   // Under a coat the top is the coat's cloth, the trousers still match the jacket, the trim the coat.
@@ -2138,4 +2154,209 @@ test('changeLook: a slot by number or name (a height in metres too), a preset, a
     assert.deepEqual(validateLook(r.look!), r.look)
   }
   assert.equal(JSON.stringify(suit), before)
+})
+
+test('a 32-bit seed keeps its hash chains apart: a large seed is folded under 2^24 with its body kept, a small one is itself, and Randomise no longer deals one face', () => {
+  assert.equal(LOOK_SEED_EXACT, 2 ** 24)
+  for (const small of [0, 1, 2, 3, 4999, 2 ** 20, 2 ** 24 - 1]) assert.equal(foldSeed(small), small, `${small} is itself: an agent's index draws what the street draws`)
+  const flat = (l: Look) => LOOK_FACE_SLIDERS.every((f) => l[f] === l.brow)
+  let s = 0x9e3779b9
+  const next = () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x297a2d39) >>> 0; return s }
+  let flats = 0
+  const bodies = [0, 0, 0, 0]
+  const faces = new Set<string>()
+  for (let i = 0; i < 4000; i++) {
+    const seed = next()
+    const folded = foldSeed(seed)
+    assert.ok(folded < LOOK_SEED_EXACT && Number.isInteger(folded), `${seed} folds under 2^24`)
+    assert.equal(folded % 4, seed % 4, 'the body is still seed mod 4')
+    assert.equal(foldSeed(seed), folded, 'the fold is a function of the seed')
+    const look = lookFromSeed(seed)
+    assert.deepEqual(look, lookFromSeed(folded), 'the look of a seed is the look of its fold')
+    assert.ok(validateLook(look) !== null, 'inside the wardrobe')
+    if (flat(look)) flats++
+    bodies[look.body]++
+    faces.add(LOOK_FACE_SLIDERS.map((f) => look[f]).join(','))
+  }
+  // Before the fold three in four of these looks had one value on all seven face sliders (the links ran together).
+  assert.ok(flats <= 2, `${flats} of 4000 large seeds draw one value on every face slider (chance alone: about 1 in 16^6)`)
+  assert.ok(faces.size > 3900, `${faces.size} different faces out of 4000 seeds`)
+  for (const n of bodies) assert.ok(n > 850 && n < 1150, `each body about a quarter: ${bodies.join(', ')}`)
+  // A profile's seed (profile.ts: any 32-bit hash of a name) and the wardrobe's Randomise are such seeds.
+  for (const big of [2 ** 24, 2 ** 31, 3000000001, 0xffffffff]) {
+    assert.ok(!flat(lookFromSeed(big)) || lookFromSeed(big).brow !== lookFromSeed(big + 4).brow, `${big}: not the one face every large seed drew`)
+    assert.equal(lookFromSeed(big).body, big % 4)
+  }
+  assert.deepEqual(lookFromSeed(-7), lookFromSeed(7), 'a negative seed is its magnitude, as before')
+  assert.deepEqual(lookFromSeed(Number.NaN), lookFromSeed(0))
+})
+
+test('the suit reads its shirt from the link the other bodies do: the street and lookFromSeed agree', () => {
+  const shirts = [...CROWD.matchAll(/shirt = pick\(PALETTE\.(\w+), h\((\d+)\)\)/g)].map((m) => [m[1], Number(m[2])])
+  assert.deepEqual(shirts, [['shirts', 5], ['casualShirts', 5], ['blouses', 5], ['blouses', 5]], 'every body\'s shirt is link 5 of the colours\' chain (lookFromSeed: hc(5))')
+})
+
+test('the new palettes: twelve eye colours, seven dyes, twelve lip colours, seven eye shades, five blushes and five metals, each named; names are plain colour words', () => {
+  const sizes = { eyes: 12, dyes: 7, lips: 12, shades: 7, blushes: 5, metals: 5 } as const
+  assert.deepEqual(Object.keys(LOOK_COLOUR_NAMES), Object.keys(sizes))
+  for (const [palette, n] of Object.entries(sizes) as [keyof typeof sizes, number][]) {
+    assert.equal(LOOK_PALETTE[palette].length, n, palette)
+    assert.equal(LOOK_COLOUR_NAMES[palette].length, n, `${palette}: a name for every colour`)
+    assert.equal(new Set(LOOK_COLOUR_NAMES[palette]).size, n, `${palette}: no name twice`)
+    assert.equal(new Set(LOOK_PALETTE[palette]).size, n, `${palette}: no colour twice`)
+    for (const name of LOOK_COLOUR_NAMES[palette]) assert.match(name, /^[a-z]+( [a-z]+){0,2}$/, `${name}: lower-case words, three at most`)
+  }
+  // The eyes run dark to light (CIE L* from the sRGB swatch), so neighbours on the card differ in lightness first.
+  const lightness = (hex: number) => {
+    const lin = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].map((c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 })
+    const y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y
+  }
+  const L = LOOK_PALETTE.eyes.map(lightness)
+  for (let i = 1; i < L.length; i++) assert.ok(L[i] >= L[i - 1], `eye ${i} is no darker than eye ${i - 1}: ${L.map((v) => v.toFixed(0)).join(' ')}`)
+  assert.ok(L[L.length - 1] < 70, 'the lightest eye stays well under the eye white (L* 94)')
+  // The hashed crowd's six eye colours are untouched: the street looks as it did.
+  assert.deepEqual([...LOOK_PALETTE.iris], [0x3b2314, 0x5a3a22, 0x2a1a12, 0x4a6a4a, 0x5a7a9a, 0x7a5a3a])
+  assert.equal(DYE_FROM, LOOK_PALETTE.hair.length + 1, 'the dyes follow the eight natural colours and grey')
+  assert.equal(DYE_FROM + LOOK_PALETTE.dyes.length, 1 << LOOK_FIELD.hairColour[2], 'sixteen hair colours fill the look word\'s four bits')
+  assert.ok(DYED_BROW < LOOK_PALETTE.hair.length)
+  for (const b of BODIES) {
+    assert.deepEqual(lookOptions(b, 'iris').map((o) => o.name), ['as hashed', ...LOOK_COLOUR_NAMES.eyes])
+    assert.deepEqual(lookOptions(b, 'irisLeft').map((o) => o.name), ['matching', ...LOOK_COLOUR_NAMES.eyes])
+    assert.deepEqual(lookOptions(b, 'iris').slice(1).map((o) => o.hex), [...LOOK_PALETTE.eyes])
+    assert.deepEqual(lookOptions(b, 'lipColour').map((o) => o.hex), [null, ...LOOK_PALETTE.lips])
+    assert.deepEqual(lookOptions(b, 'eyeShade').map((o) => o.hex), [...LOOK_PALETTE.shades])
+    assert.deepEqual(lookOptions(b, 'blush').map((o) => o.hex), [null, ...LOOK_PALETTE.blushes])
+    assert.deepEqual(lookOptions(b, 'studMetal').map((o) => o.hex), [...LOOK_PALETTE.metals])
+    assert.deepEqual(lookOptions(b, 'hairColour').slice(DYE_FROM).map((o) => o.name), [...LOOK_COLOUR_NAMES.dyes])
+  }
+  assert.deepEqual({ ...HIGHLIGHT }, { none: 0, streaks: 1, wideStreaks: 2, frontPieces: 3, split: 4, crown: 5, ends: 6 })
+  assert.deepEqual({ ...LIP_FINISH }, { satin: 0, matte: 1, gloss: 2 })
+  assert.equal(LIP_FINISH_ROUGHNESS[LIP_FINISH.satin], 0.5, 'satin is the lip\'s own sheen, as before the finish existed')
+  assert.ok(LIP_FINISH_ROUGHNESS[LIP_FINISH.matte] > 0.5 && LIP_FINISH_ROUGHNESS[LIP_FINISH.gloss] < 0.5)
+  assert.ok(LIP_FINISH_COVER.every((c) => c > 0.5 && c < 1), 'a lip colour never hides the lip\'s own tone entirely')
+  assert.deepEqual({ ...EYE_MAKEUP }, { none: 0, wash: 1, line: 2, wing: 3, smoky: 4 })
+  assert.deepEqual({ ...BLUSH_PLACE }, { apple: 0, cheekbone: 1, across: 2 })
+  assert.deepEqual({ ...SCAR_TONE }, { bySkin: 0, lighter: 1, darker: 2 })
+  assert.deepEqual({ ...BIRTHMARK_TONE }, { brown: 0, wine: 1, grey: 2, dark: 3 })
+  assert.deepEqual({ ...EAR_STUDS }, { none: 0, left: 1, right: 2, both: 3 })
+  assert.deepEqual({ ...NOSE_STUD }, { none: 0, left: 1, right: 2 })
+  assert.equal(STUD_ROUGHNESS.length, LOOK_PALETTE.metals.length)
+  for (const piece of HAIR_LENGTH_PIECES) assert.ok(HAIR_STYLES.some((st) => st.pieces.includes(piece)), `${piece} is a piece some style wears`)
+})
+
+test('what the new rows never offer: no mark at the forehead\'s centre, no mark under the eye, no red scar, nothing named for a people, a faith or a flaw, and the same rows on every body', () => {
+  const fresh = ['highlight', 'highlightColour', ...MAKEUP, ...MARKS] as LookSlot[]
+  const names = fresh.flatMap((slot) => lookOptions(0, slot).map((o) => o.name))
+  for (const name of names) {
+    assert.doesNotMatch(name, /flaw|blemish|imperfection|defect|mismatch|exotic|ethnic|tribal|normal|nude|flesh|natural|temple|bindi|tilak|tear/i, name)
+    assert.match(name, /^(#[0-9a-f]{6}|[a-z]+( [a-z]+){0,2})$/, `${name}: a swatch or lower-case words, three at most`)
+    assert.doesNotMatch(name, PEOPLE, `${name}: named for itself, never a people`)
+  }
+  // Every mark names its side or is on the midline below the eyes: a forehead mark is on the right, never the centre.
+  for (const slot of ['mole', 'scar', 'birthmark'] as const) {
+    for (const name of lookOptions(0, slot).map((o) => o.name)) {
+      if (name.includes('forehead')) assert.match(name, /^right forehead$/, `${slot}: ${name}`)
+      assert.doesNotMatch(name, /eye|neck|wrist|forearm|thigh/, `${slot}: ${name}`)
+    }
+  }
+  assert.ok(!WARDROBE.mole.some((n) => n.includes('forehead')), 'a mole is never on the forehead: a dot there is a sacred mark')
+  assert.deepEqual([...WARDROBE.scarTone], ['by skin', 'lighter', 'darker'], 'a healed scar is paler or darker than the skin, never red')
+  assert.ok(!WARDROBE.birthmarkTone.includes('red'))
+  // One scar, one mole, one birthmark: a slot each (and the scar's tone), so no look can carry rows of them.
+  assert.deepEqual(LOOK_SLOTS.filter((s) => /^(scar(Tone)?|mole|birthmark(Tone)?)\d*$/.test(s)), ['mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone'])
+  for (const slot of fresh) for (const b of BODIES) assert.deepEqual(lookOptions(b, slot), lookOptions(0, slot), `${slot}: nothing is offered to one body and kept from another`)
+  // The street wears none of them, and a look kept before they existed reads as it did.
+  for (let seed = 0; seed < 400; seed++) for (const slot of fresh) assert.equal(lookFromSeed(seed)[slot], 0, `${slot} on seed ${seed}`)
+  const old: Record<string, number> = { ...lookFromSeed(5) }
+  for (const slot of fresh) delete old[slot]
+  assert.deepEqual(validateLook(old), lookFromSeed(5), 'a record without the new rows is the same look with each of them off')
+  assert.deepEqual(packGenome(lookFromSeed(5)).slice(9), [0, 0, 0, 0, 0, 0, 0], 'and its makeup and marks words are zero: its code is the code it had')
+  // A look that wears them round-trips through the genome and its code.
+  const worn = validateLook({ ...lookFromSeed(6), hairColour: 12, highlight: HIGHLIGHT.split, highlightColour: 9, iris: 10, irisLeft: 12, lipColour: 6, lipFinish: LIP_FINISH.gloss, eyeMakeup: EYE_MAKEUP.wing, eyeShade: 4, blush: 3, blushPlace: BLUSH_PLACE.across, mole: 7, scar: 3, scarTone: SCAR_TONE.lighter, birthmark: 5, birthmarkTone: BIRTHMARK_TONE.dark, earStuds: EAR_STUDS.both, noseStud: NOSE_STUD.right, studMetal: 4 })
+  assert.ok(worn)
+  assert.deepEqual(unpackGenome(packGenome(worn!)), worn)
+  assert.deepEqual(parseLookCode(formatLookCode(worn!)), worn)
+  for (const [slot, bad] of [['iris', 13], ['irisLeft', 13], ['lipColour', 13], ['lipFinish', 3], ['eyeMakeup', 5], ['eyeShade', 7], ['blush', 6], ['blushPlace', 3], ['mole', 8], ['scar', 9], ['scarTone', 3], ['birthmark', 6], ['earStuds', 4], ['noseStud', 3], ['studMetal', 5], ['highlight', 7]] as const) {
+    assert.equal(validateLook({ ...worn!, [slot]: bad }), null, `${slot} ${bad} is outside the catalogue`)
+  }
+  const genome = packGenome(worn!)
+  for (const [w, bit] of [[9, 25], [9, 31], [10, 22], [10, 31], [11, 0], [5, 27]] as const) {
+    const forged = [...genome]
+    forged[w] = (forged[w] | (1 << bit)) >>> 0
+    assert.equal(unpackGenome(forged), null, `a spare bit set (word ${w}, bit ${bit}) is refused`)
+  }
+})
+
+test('sections: every slot in exactly one, skin first; the skin and the build are never shuffled; a follower row is active only with its parent', () => {
+  assert.deepEqual(LOOK_SECTIONS.map((x) => x.name), ['skin', 'hair', 'face', 'makeup', 'build', 'clothes', 'accessories', 'tattoos'])
+  const all = LOOK_SECTIONS.flatMap((x) => x.slots)
+  assert.equal(all.length, LOOK_SLOTS.length)
+  assert.deepEqual([...all].sort(), [...LOOK_SLOTS].sort(), 'every slot, once')
+  assert.deepEqual(LOOK_SECTIONS.filter((x) => !x.shuffle).map((x) => x.name), ['skin', 'build'])
+  assert.equal(lookSection('MAKEUP'), LOOK_SECTIONS[3])
+  assert.equal(lookSection('shoes'), null)
+  for (const x of LOOK_SECTIONS) assert.ok(Object.isFrozen(x) && Object.isFrozen(x.slots))
+  // Hearing devices and a limb sit among the ordinary rows.
+  assert.ok(lookSection('accessories')!.slots.includes('hearing') && lookSection('build')!.slots.includes('prosthetic'))
+  for (const keep of ['body', 'height', 'skin', 'undertone', 'age', 'vitiligo', 'freckles', 'mole', 'scar', 'birthmark', 'prosthetic', 'hearing', 'headwear', 'facialHair'] as const) assert.ok(LOOK_SHUFFLE_KEEPS.has(keep), `${keep} is never shuffled`)
+  assert.deepEqual(Object.keys(LOOK_SLOT_PARENTS).sort(), ['birthmarkTone', 'blushPlace', 'eyeShade', 'highlightColour', 'scarTone', 'studMetal'])
+  const bare = lookFromSeed(1)
+  for (const slot of Object.keys(LOOK_SLOT_PARENTS) as LookSlot[]) {
+    assert.equal(lookSlotActive(bare, slot), false, `${slot} changes nothing while its parent is off`)
+    for (const parent of LOOK_SLOT_PARENTS[slot]!) assert.equal(lookSlotActive({ ...bare, [parent]: 1 }, slot), true, `${slot} with ${parent}`)
+    // Each follower sits right after its parents in its section, so the card shows it under them.
+    const sec = LOOK_SECTIONS.find((x) => x.slots.includes(slot))!
+    for (const parent of LOOK_SLOT_PARENTS[slot]!) assert.ok(sec.slots.indexOf(parent) >= 0 && sec.slots.indexOf(parent) < sec.slots.indexOf(slot), `${parent} before ${slot}`)
+  }
+  for (const slot of LOOK_SLOTS) if (!(slot in LOOK_SLOT_PARENTS)) assert.equal(lookSlotActive(bare, slot), true)
+})
+
+test('shuffleSection: one section drawn again, the same from the same seed, always a change, never a kept row or another section; optional rows are empty about half the time', () => {
+  const able = LOOK_SECTIONS.filter((x) => x.shuffle)
+  for (const base of [lookFromSeed(0), lookFromSeed(1), lookFromSeed(2), lookFromSeed(3), LOOK_PRESETS[0].look]) {
+    assert.equal(shuffleSection(base, 'skin', 1), null, 'the skin is never shuffled')
+    assert.equal(shuffleSection(base, 'build', 1), null, 'nor the build')
+    assert.equal(shuffleSection(base, 'nothing', 1), null)
+    assert.equal(shuffleSection(base, 'hair', Number.NaN), null)
+    for (const sec of able) {
+      for (let seed = 0; seed < 60; seed++) {
+        const next = shuffleSection(base, sec.name, seed)
+        assert.ok(next, `${sec.name} seed ${seed}`)
+        assert.deepEqual(shuffleSection(base, sec.name, seed), next, 'pure')
+        assert.ok(validateLook(next) !== null, 'inside the wardrobe')
+        const moved = LOOK_SLOTS.filter((slot) => next![slot] !== base[slot])
+        assert.ok(moved.length > 0, 'a shuffle always changes something')
+        for (const slot of moved) {
+          assert.ok(sec.slots.includes(slot), `${sec.name} moved ${slot}, a row of another section`)
+          assert.ok(!LOOK_SHUFFLE_KEEPS.has(slot), `${sec.name} moved ${slot}, a kept row`)
+        }
+      }
+    }
+  }
+  const base = lookFromSeed(2)
+  const n = 3000
+  const rate = (section: string, test: (l: Look) => boolean) => { let k = 0; for (let seed = 0; seed < n; seed++) if (test(shuffleSection(base, section, seed)!)) k++; return k / n }
+  const near = (got: number, want: number, name: string, tol = 0.04) => assert.ok(Math.abs(got - want) < tol, `${name}: ${got.toFixed(3)} vs ${want}`)
+  near(rate('makeup', (l) => l.lipColour === 0), 0.5, 'no lip colour')
+  near(rate('makeup', (l) => l.eyeMakeup === 0), 0.5, 'no eye makeup')
+  near(rate('makeup', (l) => l.blush === 0), 0.5, 'no blush')
+  near(rate('hair', (l) => l.highlight === 0), 0.5, 'no highlight')
+  near(rate('accessories', (l) => l.earStuds === 0), 0.5, 'no ear studs')
+  near(rate('tattoos', (l) => l.tattooNeck === 0), 0.75, 'a bare neck')
+  near(rate('face', (l) => l.irisLeft !== 0), 0.02, 'two eye colours', 0.012)
+  assert.equal(rate('face', (l) => l.iris === 0), 0, 'a shuffled face always has a chosen eye colour')
+  assert.equal(rate('face', (l) => l.irisLeft !== 0 && l.irisLeft === l.iris), 0, 'a left eye the colour of the right is matching, said one way')
+  // Every option of a shuffled row can come up (a bound that left the last option out would never show it).
+  const seen = new Set<number>()
+  for (let seed = 0; seed < n; seed++) seen.add(shuffleSection(base, 'face', seed)!.iris)
+  assert.equal(seen.size, LOOK_PALETTE.eyes.length)
+  const lips = new Set<number>()
+  for (let seed = 0; seed < n; seed++) lips.add(shuffleSection(base, 'makeup', seed)!.lipColour)
+  assert.equal(lips.size, LOOK_PALETTE.lips.length + 1)
+  // The console's change: shuffle by a section's name, refused for the skin and the build in words.
+  assert.deepEqual(changeLook(base, { kind: 'shuffle', section: 'Makeup', seed: 9 }, 0).look, shuffleSection(base, 'makeup', 9))
+  assert.match(changeLook(base, { kind: 'shuffle', section: 'skin', seed: 9 }, 0).error ?? '', /^the skin is never shuffled: it is yours to choose \(hair, face, makeup, clothes, accessories, tattoos\)$/)
+  assert.match(changeLook(base, { kind: 'shuffle', section: 'hat', seed: 9 }, 0).error ?? '', /^no section named 'hat': hair, face, makeup, clothes, accessories, tattoos$/)
+  assert.equal(changeLook(base, { kind: 'shuffle', section: 'hair', seed: Number.NaN }, 0).error, 'the seed must be a number')
 })

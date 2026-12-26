@@ -151,6 +151,12 @@ const PALETTE = {
   trims: hex([0x141414, 0xe8e2d6, 0x5e2530, 0x1c2c4c, 0xb59a72, 0x6e7278, 0x3f5e5a]),
   scarves: hex([0x6a1e2a, 0x1c2c4c, 0xd9c7a8, 0x2a2a2d, 0x8a6a48, 0x3a5f9a, 0x9c9a96]),
   headwear: hex([0x1c1c22, 0xe9e4da, 0x1f2a44, 0x6a1e2a, 0x3f5e5a, 0xb59a72, 0x5a5e66, 0xc77d4a]),
+  eyes: hex([0x1b110e, 0x391d01, 0x59442f, 0x104d74, 0x816234, 0x587560, 0x4a82a8, 0x7d8188, 0x938a64, 0xb9882c, 0x87a192, 0x75b1cb]),
+  dyes: hex([0xf1e7d2, 0xc5601a, 0x5f0d37, 0xdf9ec5, 0x573d7c, 0x4285c7, 0x257d71]),
+  lips: hex([0xe0909f, 0xe89c7c, 0xea6a50, 0x9c6a8e, 0xd61c7c, 0xbe1230, 0xcc6680, 0xb04a2c, 0x7a3020, 0x8c1c54, 0x5e1226, 0x52224e]),
+  shades: hex([0x1c1a1d, 0x4a2f25, 0xc06a32, 0x6b3358, 0x27407a, 0x3f5f3a, 0xb59ad6]),
+  blushes: hex([0xe88fa0, 0xf0946c, 0xd0506e, 0xe8553a, 0xa8244e]),
+  metals: hex([0xffdf97, 0xfdd7bf, 0xfcfaf6, 0xc2bcb3, 0x555559]),
 }
 /**
  * Every palette end to end, as the material's one uniform array holds them, and where each begins in it. WebGPU
@@ -962,7 +968,7 @@ export class CrowdView {
     const hair = mix(pick(PALETTE.hair, h(2)), vec3(0.6, 0.6, 0.58), step(0.9, h(9)))
     let top: V3, bottom: V3, shirt: V3, shoes: V3
     if (variant === 0) {
-      top = pick(PALETTE.suits, h(3)); bottom = top; shirt = pick(PALETTE.shirts, h(4)); shoes = pick(PALETTE.menShoes, h(6))
+      top = pick(PALETTE.suits, h(3)); bottom = top; shirt = pick(PALETTE.shirts, h(5)); shoes = pick(PALETTE.menShoes, h(6))
     } else if (variant === 1) {
       top = pick(PALETTE.blazers, h(3)); bottom = pick(PALETTE.chinos, h(4)); shirt = pick(PALETTE.casualShirts, h(5)); shoes = pick(PALETTE.casualShoes, h(6))
     } else if (variant === 2) {

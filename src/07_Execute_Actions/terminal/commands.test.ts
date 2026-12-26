@@ -18,7 +18,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, continuationPrompt, formatHardware, formatRecording, formatStats,
+  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_DYE_ARGS, LOOK_EYE_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SHUFFLE_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, continuationPrompt, formatHardware, formatRecording, formatStats,
   closesOpenConsole, isToggleKey, motd, recallsHistory, redactForHistory, replSession, run, runsWhole, scrubSecrets, type CommandResult, type Line,
 } from './commands.ts'
 import {
@@ -29,7 +29,7 @@ import {
 import { SKILLS } from '../../03_Spawn_Agents/skills.ts'
 import { VEHICLE_KINDS } from '../car.ts'
 import { BUILD_PRESETS, BUILD_SLOT_NAMES } from '../carBuild.ts'
-import { LOOK_BODIES, LOOK_BUILDS, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_PRESETS, LOOK_SLOTS, WARDROBE, lookOptions } from '../../03_Spawn_Agents/look.ts'
+import { LOOK_BODIES, LOOK_BUILDS, LOOK_COLOUR_NAMES, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_PRESETS, LOOK_SECTIONS, LOOK_SLOTS, WARDROBE, lookOptions } from '../../03_Spawn_Agents/look.ts'
 import { PING_KINDS, PING_WORDS } from '../../08_Swarm/ping.ts'
 import { apiDoc, exec, scriptApi, type SimControls } from '../operator.ts'
 import { createSwarm } from '../../08_Swarm/orchestrator.ts'
@@ -842,7 +842,7 @@ test('help lists every command with usage, in two groups; help <cmd> explains on
   assert.match(all, /captions \[on\|off\]/)
   assert.match(all, /haptics \[on\|off\]/)
   assert.match(all, /ping \[go\|look\|gather\|wait\|clear\]/)
-  assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|reset\]/)
+  assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|shuffle <section> \[<seed>\]\|reset\]/)
   assert.match(all, /car \[show \[<body style>\]\|style <body style\|auto>\|parts \[<slot>\]\|<slot> <n\|name>\|buy \[<slot> <n\|name>\]\|preset <name>\|code <code>\|random \[<seed>\]\|reset\]/)
   assert.match(all, /boot \[gui\|tty\|status\]/)
   assert.match(all, /r0 <words\.\.\.>\|r0 reset\|r0 words/)
@@ -1862,14 +1862,14 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('haptics '), ['haptics off', 'haptics on'])
   assert.deepEqual(complete('ping '), ['ping clear', 'ping gather', 'ping go', 'ping look', 'ping wait'])
   assert.deepEqual(complete('ping g'), ['ping gather', 'ping go'])
-  assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
+  assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show', 'shuffle'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
   assert.deepEqual(complete('car '), [...['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'], ...CAR_SLOT_ARGS].sort().map((a) => `car ${a}`))
   assert.deepEqual(complete('car s'), ['car show', 'car skirts', 'car spoiler', 'car style'])
   assert.deepEqual(complete('car style '), ['auto', ...CAR_STYLE_ARGS].sort().map((a) => `car style ${a}`))
   assert.deepEqual(complete('car style co'), ['car style coach', 'car style coupe', 'car style courier'])
   assert.deepEqual(complete('car preset '), [...CAR_PRESET_ARGS].sort().map((a) => `car preset ${a}`))
   assert.deepEqual(complete('car preset c'), ['car preset chameleon', 'car preset crimson-noir'])
-  assert.deepEqual(complete('look b'), ['look bag', 'look bagStyle', 'look body', 'look bottom', 'look bottomCut', 'look bottomWeave', 'look brow', 'look build'])
+  assert.deepEqual(complete('look b'), ['look bag', 'look bagStyle', 'look birthmark', 'look birthmarkTone', 'look blush', 'look blushPlace', 'look body', 'look bottom', 'look bottomCut', 'look bottomWeave', 'look brow', 'look build'])
   assert.deepEqual(complete('look bottomCut p'), ['look bottomCut palazzo', 'look bottomCut panelled', 'look bottomCut pencil', 'look bottomCut piped seam', 'look bottomCut pleated', 'look bottomCut pleated turn-ups', 'look bottomCut pressed crease'])
   assert.deepEqual(complete('look topWeave h'), ['look topWeave herringbone', 'look topWeave houndstooth'])
   assert.deepEqual(complete('look bottomWeave m'), ['look bottomWeave matching', 'look bottomWeave merino'])
@@ -1882,7 +1882,7 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('look skin mst-1'), ['look skin mst-10'])
   assert.deepEqual(complete('look vitiligo h'), ['look vitiligo hands', 'look vitiligo hands and face'])
   assert.deepEqual(complete('look freckles '), ['look freckles dense', 'look freckles light', 'look freckles medium', 'look freckles none'])
-  assert.deepEqual(complete('look h'), ['look hairColour', 'look hairStyle', 'look head', 'look headphones', 'look headwear', 'look headwearColour', 'look hearing', 'look heel', 'look height', 'look hips'])
+  assert.deepEqual(complete('look h'), ['look hairColour', 'look hairStyle', 'look head', 'look headphones', 'look headwear', 'look headwearColour', 'look hearing', 'look heel', 'look height', 'look highlight', 'look highlightColour', 'look hips'])
   assert.deepEqual(complete('look u'), ['look umbrella', 'look undertone'])
   assert.deepEqual(complete('look body '), LOOK_BODY_ARGS.map((a) => `look body ${a}`))
   assert.deepEqual(complete('look body s'), ['look body skirt suit', 'look body smart casual', 'look body suit'])
@@ -2418,6 +2418,32 @@ test('look: the look worn (or a pedestrian\'s), a slot by number or name, a pres
   assert.deepEqual(complete('look skin '), lookOptions(0, 'skin').slice(8).map((o) => `look skin ${o.name}`), 'the Monk tones by their scale names')
   assert.deepEqual([...LOOK_WEAVE_ARGS], [...WARDROBE.weave].sort(), 'the weaves by their names')
   assert.deepEqual(complete('look bottomWeave '), [...new Set([...lookOptions(0, 'bottomWeave'), ...lookOptions(1, 'bottomWeave')].map((o) => o.name))].sort().map((n) => `look bottomWeave ${n}`), 'the bottom\'s weaves: matching on a suit, plain on chinos')
+})
+
+test('look eyes, makeup, marks, studs, dyes and highlights: each row completes the wardrobe\'s own names; shuffle names a section and may take a seed', () => {
+  // The lists the console offers are the wardrobe's own (look.ts, which the console must not import): every option that has a name.
+  const named = (slot: (typeof LOOK_SLOTS)[number]) => lookOptions(0, slot).map((o) => o.name).filter((n) => !n.startsWith('#')).sort().map((n) => `look ${slot} ${n}`)
+  for (const slot of ['highlight', 'highlightColour', 'hairColour', 'iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal'] as const) {
+    assert.deepEqual(complete(`look ${slot} `), named(slot), `${slot}: the wardrobe's names`)
+    for (const body of [1, 2, 3] as const) assert.deepEqual(lookOptions(body, slot), lookOptions(0, slot), `${slot}: the same options on every body`)
+  }
+  assert.deepEqual([...LOOK_EYE_ARGS], [...LOOK_COLOUR_NAMES.eyes].sort())
+  assert.deepEqual([...LOOK_DYE_ARGS], ['grey', ...LOOK_COLOUR_NAMES.dyes].sort(), 'grey and the dyes have names; the natural colours are swatches')
+  assert.deepEqual([...LOOK_SHUFFLE_ARGS], LOOK_SECTIONS.filter((x) => x.shuffle).map((x) => x.name).sort(), 'the sections a shuffle may draw again')
+  assert.deepEqual(complete('look shuffle '), LOOK_SHUFFLE_ARGS.map((a) => `look shuffle ${a}`))
+  assert.deepEqual(complete('look shuffle m'), ['look shuffle makeup'])
+  const b = fake()
+  run('look shuffle makeup', b, [])
+  run('look shuffle hair 41', b, [])
+  run('look iris amber', b, [])
+  run('look irisLeft light blue', b, [])
+  assert.deepEqual(b.look.changes, [
+    { kind: 'shuffle', section: 'makeup', seed: Number.NaN }, { kind: 'shuffle', section: 'hair', seed: 41 },
+    { kind: 'slot', slot: 'iris', value: 'amber' }, { kind: 'slot', slot: 'irisLeft', value: 'light blue' },
+  ], 'a shuffle without a seed leaves the draw to the host; a slot\'s value reaches the host as typed')
+  for (const l of ['look shuffle', 'look shuffle hair 1 2']) assert.deepEqual(texts(run(l, b, [])), ['usage: look shuffle <accessories|clothes|face|hair|makeup|tattoos> [<seed>]'], l)
+  assert.deepEqual(texts(run('look shuffle hair x', b, [])), ["look: the seed must be a number, not 'x'"])
+  assert.equal(b.look.changes.length, 4, 'a refused line touches nothing')
 })
 
 test('look tattoos: the eight zones complete the designs by name, the ink its eight, the sleeves full or rolled and the legs as hashed, bare, sheer or opaque, the lists are the wardrobe\'s; a design, a 1-based number, none, an ink, the sleeves and the legs reach the host as typed', () => {

@@ -139,6 +139,25 @@ function slotLabel(slot: LookSlot, body: LookBody, layer: number = LAYER.jacket)
     case 'legwear': return 'Legs'
     case 'tattooCalf': return 'Left calf'
     case 'tattooAnkleR': return 'Right ankle'
+    // The hair's second colour, the eyes, the makeup, the skin's marks and the studs (each side the person's own).
+    case 'highlight': return 'Highlights'
+    case 'highlightColour': return 'Highlight colour'
+    case 'iris': return 'Eye colour'
+    case 'irisLeft': return 'Left eye'
+    case 'lipColour': return 'Lip colour'
+    case 'lipFinish': return 'Lip finish'
+    case 'eyeMakeup': return 'Eye makeup'
+    case 'eyeShade': return 'Eye shade'
+    case 'blush': return 'Blush'
+    case 'blushPlace': return 'Blush placement'
+    case 'mole': return 'Mole'
+    case 'scar': return 'Scar'
+    case 'scarTone': return 'Scar tone'
+    case 'birthmark': return 'Birthmark'
+    case 'birthmarkTone': return 'Birthmark tone'
+    case 'earStuds': return 'Ear studs'
+    case 'noseStud': return 'Nose stud'
+    case 'studMetal': return 'Stud metal'
   }
 }
 
