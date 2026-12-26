@@ -1614,10 +1614,12 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   while shown. The tiles come forward one after another (the others dim, the one forward takes a crimson edge) and
   clear by themselves; a touch or a click clears them sooner, and so do Esc, a walking key, getting into a car and
   anything that hides Sloane (the console, the wardrobe, a shop's or a home's card). A touch on a tile is taken by
-  the tiles: it clears them and presses nothing under them. When they go, their box stays a moment longer, unseen,
-  so a touch that was already on its way on a slow phone presses nothing either; a finger still down keeps it until
-  the lift. A touch in their first moment clears nothing: a quick second tap on the button does not shut what it
-  opened. Held upright they stand from under the top bar to the foot of the screen, over the thumb controls;
+  the tiles: it clears them and presses nothing under them. However they go, their box stays a moment longer, unseen
+  (about a third of a second after a lift, more on a page that answers late, and under a second when their time was
+  up), so a second tap, or a touch that was already on its way on a slow phone, presses nothing either; a finger that
+  came down in that moment keeps it until the lift, three seconds at the most, and a press after that moment is a new
+  one that the box does not wait for. A touch in their first moment clears nothing, on the tiles or off them: a quick
+  second tap on the button does not shut what it opened. Held upright they stand from under the top bar to the foot of the screen, over the thumb controls;
   sideways they stand at the foot, and on a desktop in the middle, or beside the first walk's card while that
   stands. A tile that does not fit is left out whole, so at a larger text size a small phone shows fewer: at 200 %
   on a 320 by 568 screen none, and her line alone gives the clock and the people. A screen reader lands on the
@@ -3349,9 +3351,9 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
 - **Names (the town preview).** Opened with `?town=1`, the people of the crowd go by a name that stays
   (`08_Swarm/resident.ts`): the crowd row picks one of 4,096 pairs of a given and a family name from two lists of 64
   made for this city, the same on every visit and every device and different for each of the first 4,095 people.
-  That covers the Lite profile's crowd (2,500); the other profiles' crowds are larger (5,000 to 14,000 unless the
-  link sets one), so there the names come round again, up to four people to a name at 14,000, and the number in the
-  panel tells two of them apart. The label and the **Talk to …** chip show the name (`Nasim Lindrow`), and the line
+  That covers the Lite profile's crowd (2,500); the other crowds are larger (5,000 to 14,000, and 32,768 on a
+  workstation, unless the link sets one), so there the names come round again, up to four people to a name at 14,000
+  and eight at 32,768, and the number in the panel tells two of them apart. The label and the **Talk to …** chip show the name (`Nasim Lindrow`), and the line
   under it says what the person is doing now: `Out walking`, `Waiting to cross`, `Crossing`, `Stepping back`,
   `Coming over`, `Standing by`, `At work` (with the room for someone at a station: `Rust · At work, Fleet Bay`) or
   `To or from work`. It is read from the crowd a few times a second and changes only once the same new reading has

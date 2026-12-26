@@ -59,40 +59,47 @@ test('the tiles stand in place of the card, clear when her layer is hidden or th
   const chip = CONCIERGE.indexOf("\n  if (view === 'chip') {\n")
   assert.ok(hidden > 0 && tiles === hidden + '\n  if (!visible) return null'.length && tiles < chip, 'after every hook, straight after the hidden layer\'s return and before the chip: one Sloane on screen')
   assert.equal(count(CONCIERGE, '<CityTiles '), 1)
-  // The card's own rules cover the new view with no new line: any view but the chip listens for Esc, the walking keys
-  // and a touch outside, getting into a car settles it, and a nudge waits its turn.
+  // The card's own rules cover the new view: any view but the chip listens for Esc and the walking keys (for the
+  // tiles even where another listener took the key's default), getting into a car settles it, and a nudge waits its
+  // turn. A press outside is the tiles' own to judge (their first moment), so the card's listener leaves it.
   assert.match(CONCIERGE, /\n {2}const listening = visible && view !== 'chip'\n/)
-  assert.match(CONCIERGE, /if \(e\.pointerType === 'mouse' \|\| cardRef\.current\?\.contains\(e\.target as Node\) \|\| insideKeys\(e\.target\)\) return\n/)
+  assert.match(CONCIERGE, /if \(\(e\.defaultPrevented && view !== 'show'\) \|\| e\.isComposing \|\| isEditable\(e\.target\)\) return\n/)
+  assert.match(CONCIERGE, /const onWindowPointer = useEffectEvent\(\(e: PointerEvent\) => \{\n\s+if \(view === 'show'\) return\n\s+if \(e\.pointerType === 'mouse' \|\| cardRef\.current\?\.contains\(e\.target as Node\) \|\| insideKeys\(e\.target\)\) return\n\s+settle\(\)\n/)
   assert.match(CONCIERGE, /if \(view === 'chip' \|\| view === 'greet' \|\| view === 'help' \|\| view === 'nudge'\) open\('nudge'\)/, 'a nudge does not open over the tiles')
   assert.match(CONCIERGE, /if \(!visible \|\| \(view !== 'greet' && view !== 'nudge' && !padAsk\)\) return\n/, 'her own settle timer leaves the tiles to theirs')
   assert.equal(count(CONCIERGE, '.answer('), 2, 'no new call of a model')
 })
 
-test('the layer: one zoomed root that takes no pointer, a box that does, and a clear on the click that ends the tap', () => {
+test('the layer: one zoomed root that takes no pointer, a box that does, and nothing that goes on a press', () => {
   assert.equal(count(TILES, 'className="ui-zoom pointer-events-none absolute inset-0 z-30 '), 1)
   assert.match(TILES, /<section\n\s+ref=\{boxRef\}\n\s+aria-label=\{CITY_WORDS\.button\}\n\s+aria-describedby=\{lineId\}\n\s+aria-hidden=\{gone \|\| undefined\}\n\s+tabIndex=\{-1\}\n\s+data-city-tiles=\{place\}\n/)
-  assert.match(TILES, /className=\{`@container pointer-events-auto absolute flex touch-none flex-col outline-none select-none \$\{BOX_AT\[place\]\} \$\{gone \? 'opacity-0' : ''\}`\}\n\s+onClick=\{click\}\n\s+onPointerDown=\{down\}\n\s+onPointerUp=\{up\}\n\s+onPointerCancel=\{up\}\n/)
+  assert.match(TILES, /className=\{`@container pointer-events-auto absolute flex touch-none flex-col outline-none select-none \$\{BOX_AT\[place\]\} \$\{gone \? 'opacity-0' : ''\}`\}\n\s+onClick=\{click\}\n\s+onPointerDown=\{down\}\n\s+onPointerUp=\{up\}\n\s+onPointerCancel=\{up\}\n\s+onLostPointerCapture=\{lost\}\n/)
   assert.doesNotMatch(TILES, /onTouchStart|onTouchEnd|onMouseDown/)
   const down = TILES.slice(TILES.indexOf('  const down = '), TILES.indexOf('  const up = '))
   assert.ok(down.length > 0 && !/leave\(|clearRef|setGone/.test(down), 'nothing goes on the press: the box is still there when the finger lifts')
-  assert.match(TILES, /if \(e\.pointerType === 'mouse' && e\.target instanceof Node && !boxRef\.current\?\.contains\(e\.target\)\) clearRef\.current\(\)/, 'a mouse press outside clears (the card\'s listener leaves the mouse alone)')
+  assert.match(TILES, /if \(!\(e\.target instanceof Node\) \|\| boxRef\.current\?\.contains\(e\.target\) \|\| early\(e\)\) return\n\s+clearRef\.current\(\)\n/, 'a press outside, by a finger or a mouse, clears at once: all but one in the first moment')
   assert.doesNotMatch(TILES, /data-concierge|data-fade/, 'not Sloane\'s card to anything that looks for it, and not a piece of the quiet screen')
 })
 
 test('however the tiles go, their box outlasts them: a touch already on its way finds the box, never the control under it', () => {
-  // By themselves, and on a lift: out of sight at once (leave), the box kept. Only the click that ends a tap, or the
-  // wait's end, takes the box.
-  assert.match(TILES, /if \(stepAt\(ms\)\.done\) \{ leave\(\); return \}/, 'their time being up does not take the box')
-  assert.match(TILES, /\n {2}const up = \(e: ReactPointerEvent<HTMLElement>\) => \{\n {4}held\.current\.delete\(e\.pointerId\)\n {4}lastUp\.current = performance\.now\(\)\n {4}if \(!early\(e\)\) leave\(\)\n {2}\}\n/)
-  assert.match(TILES, /\n {4}if \(goneRef\.current \? held\.current\.size === 0 : !early\(e\)\) clearRef\.current\(\)\n/, 'the click: once they are out of sight it takes the box unless another finger is down; before that only past the first moment')
+  // By themselves, on a lift and on a click with no lift: out of sight at once (leave), the box kept for its moment.
+  // Nothing on the box takes the box: only the wait's end does.
+  assert.match(TILES, /if \(stepAt\(ms\)\.done\) \{ leave\(performance\.now\(\) \+ CITY_SHOW\.catchMs\); return \}/, 'their time being up does not take the box')
+  assert.match(TILES, /\n {2}const up = \(e: ReactPointerEvent<HTMLElement>\) => \{\n {4}const kept = held\.current\.delete\(e\.pointerId\)\n {4}if \(goneRef\.current\) \{ if \(kept\) until\.current = afterLift\(performance\.now\(\), lateBy\(performance\.now\(\), e\.nativeEvent\.timeStamp\), until\.current\) \}\n {4}else if \(!early\(e\.nativeEvent\)\) leave\(moment\(e\.nativeEvent\)\)\n {2}\}\n/,
+    'the lift: the tiles go and the box waits; the lift of a finger the unseen box kept moves its moment on, any other lift moves nothing')
+  assert.match(TILES, /\n {4}if \(!goneRef\.current && !early\(e\.nativeEvent\)\) leave\(moment\(e\.nativeEvent\)\)\n/, 'the click: a lift with no finger; once they are out of sight it changes nothing')
+  assert.match(TILES, /const moment = \(e: Event\): number => \{ const now = performance\.now\(\); return liftMoment\(now, lateBy\(now, e\.timeStamp\)\) \}\n/, 'after a lift the moment is releaseMs and as much again as the page was late with it')
+  assert.match(TILES, /\n {4}if \(goneRef\.current && !keptPress\(e\.nativeEvent\.timeStamp, until\.current\)\) return\n {4}held\.current\.add\(e\.pointerId\)\n/, 'a press that begins after the box\'s moment is not kept: a new push is never held up by it')
+  assert.match(TILES, /\n {2}const lost = \(e: ReactPointerEvent<HTMLElement>\) => \{ held\.current\.delete\(e\.pointerId\) \}\n/, 'a finger taken away with no lift is no longer down')
   const leave = TILES.slice(TILES.indexOf('  const leave = useCallback('), TILES.indexOf('  const [elapsed, setElapsed]'))
   assert.match(leave, /if \(goneRef\.current\) return\n/, 'once')
-  assert.match(leave, /const busy = held\.current\.size > 0 \|\| now - lastUp\.current < CITY_SHOW\.releaseMs\n\s+if \(busy && now - from < CITY_SHOW\.heldMs\) \{ tail\.current = window\.setTimeout\(wait, CITY_SHOW\.releaseMs\); return \}\n\s+clearRef\.current\(\)\n/, 'a finger still down, or only just lifted, keeps the box; to a limit')
-  assert.match(leave, /tail\.current = window\.setTimeout\(wait, CITY_SHOW\.catchMs\)\n/)
-  assert.equal(count(TILES, 'clearRef.current()'), 3, 'the box goes in three places only: the wait\'s end, the click, a mouse press outside')
+  assert.match(leave, /const went = performance\.now\(\)\n\s+until\.current = end\n/)
+  assert.match(leave, /if \(boxStays\(now, went, until\.current, held\.current\.size\)\) \{\n\s+tail\.current = window\.setTimeout\(wait, held\.current\.size > 0 \? 100 : Math\.max\(1, Math\.ceil\(until\.current - now\)\)\)\n\s+return\n\s+\}\n\s+clearRef\.current\(\)\n/, 'the rules are cityNow.ts\'s; the layer only looks again')
+  assert.match(leave, /tail\.current = window\.setTimeout\(wait, Math\.max\(1, Math\.ceil\(end - went\)\)\)\n/)
+  assert.equal(count(TILES, 'clearRef.current()'), 2, 'the box goes in two places only: the wait\'s end, and a press outside it')
   assert.match(TILES, /useEffect\(\(\) => \(\) => window\.clearTimeout\(tail\.current\), \[\]\)/, 'and the wait dies with the layer')
   // The first moment: by the event's own time against the moment the tiles stood.
-  assert.match(TILES, /const early = \(e: \{ nativeEvent: Event \}\): boolean => e\.nativeEvent\.timeStamp < openedAt\.current \+ CITY_SHOW\.openMs\n/)
+  assert.match(TILES, /const early = \(e: Event\): boolean => e\.timeStamp < openedAt\.current \+ CITY_SHOW\.openMs\n/)
   assert.match(TILES, /openedAt\.current = performance\.now\(\)\n\s+boxRef\.current\?\.focus\(\{ preventScroll: true \}\)\n/, 'and a reader lands on the box, which her line describes')
   assert.match(TILES, /<p id=\{lineId\} /)
   assert.match(TILES, /if \(document\.activeElement === boxRef\.current\) boxRef\.current\?\.blur\(\)\n/, 'never hidden from a reader while it holds the reader\'s place')
@@ -100,7 +107,7 @@ test('however the tiles go, their box outlasts them: a touch already on its way 
 
 test('the layer keeps its promises to a slow phone: the real clock, no observer, no model, the box measured on open, on resize and on a new place', () => {
   assert.match(TILES, /const from = performance\.now\(\)\n/)
-  assert.match(TILES, /const ms = performance\.now\(\) - from\n\s+if \(stepAt\(ms\)\.done\) \{ leave\(\); return \}\n\s+setElapsed\(ms\)\n\s+id = window\.setTimeout\(tick, untilNextStep\(ms\)\)\n/)
+  assert.match(TILES, /const ms = performance\.now\(\) - from\n\s+if \(stepAt\(ms\)\.done\) \{ leave\(performance\.now\(\) \+ CITY_SHOW\.catchMs\); return \}\n\s+setElapsed\(ms\)\n\s+id = window\.setTimeout\(tick, untilNextStep\(ms\)\)\n/)
   assert.match(TILES, /\n {2}if \(place !== placed\) \{\n {4}setPlaced\(place\)\n {4}setFit\(null\)\n {2}\}\n/, 'a turned phone: the new place comes after its resize was handled, and is measured for itself')
   assert.match(TILES, /\n {2}beside: 'top-1\/2 right-\[calc\(max\(1\.25rem,env\(safe-area-inset-right\)\)_\+_20\.75rem\)\] left-\[15\.25rem\] mx-auto /, 'beside the first walk\'s card: the two sides of WIDE_BESIDE')
   assert.match(CONCIERGE, /left-\[15\.25rem\] right-\[calc\(max\(1\.25rem,env\(safe-area-inset-right\)\)_\+_20\.75rem\)\] mx-auto /, 'which are these')

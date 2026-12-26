@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { BAR_ORDER, CITY_SHOW, CITY_WORDS, TILE_ORDER, cityFigures, cityShow, figure, stepAt, untilNextStep, type CityFigures, type CitySource } from './cityNow.ts'
+import { BAR_ORDER, CITY_SHOW, CITY_WORDS, TILE_ORDER, afterLift, boxStays, cityFigures, cityShow, figure, keptPress, lateBy, liftMoment, stepAt, untilNextStep, type CityFigures, type CitySource } from './cityNow.ts'
 
 const SRC = readFileSync(new URL('./cityNow.ts', import.meta.url), 'utf8')
 /** The file's code: no comments, so a word in a comment is not taken for a call. */
@@ -132,7 +132,7 @@ test('figures that cannot be read: three empty tiles and a line with no number; 
 })
 
 test('the schedule: all three stand at once, each comes forward in turn, none at the end, and they clear at 12 s', () => {
-  assert.deepEqual({ ...CITY_SHOW }, { firstMs: 1_500, eachMs: 3_000, clearMs: 12_000, openMs: 700, catchMs: 700, releaseMs: 350, heldMs: 5_000 })
+  assert.deepEqual({ ...CITY_SHOW }, { firstMs: 1_500, eachMs: 3_000, clearMs: 12_000, openMs: 700, catchMs: 700, releaseMs: 350, heldMs: 3_000 })
   const at = (ms: number) => stepAt(ms)
   assert.deepEqual(at(0), { forward: null, done: false })
   assert.deepEqual(at(1_499), { forward: null, done: false })
@@ -158,6 +158,88 @@ test('the schedule: all three stand at once, each comes forward in turn, none at
   assert.equal(untilNextStep(11_999.5), 1)
   assert.equal(untilNextStep(12_000), 1)
   assert.equal(untilNextStep(Number.NaN), 1)
+})
+
+/**
+ * The unseen box as CityTiles.tsx keeps it, on a clock the test moves: when the tiles went, the end of its moment,
+ * and the fingers it kept. `press` and `lift` are the layer's own two lines (a lift handled at `now` that happened
+ * at `at`); `stands` is its wait.
+ */
+function unseenBox(went: number, until: number) {
+  const held = new Set<number>()
+  return {
+    press(at: number, id: number): boolean { const kept = keptPress(at, until); if (kept) held.add(id); return kept },
+    lift(now: number, id: number, at = now): void { if (held.delete(id)) until = afterLift(now, lateBy(now, at), until) },
+    stands: (now: number): boolean => boxStays(now, went, until, held.size),
+  }
+}
+
+test('the unseen box: it stands for its moment, keeps a finger that was on its way until the lift, and is never kept by a new press', () => {
+  // Their time was up and nobody touched: the box stands catchMs, and no longer.
+  const alone = unseenBox(12_000, 12_000 + CITY_SHOW.catchMs)
+  assert.ok(alone.stands(12_000) && alone.stands(12_699))
+  assert.ok(!alone.stands(12_700))
+  // A touch already on its way lands in that moment: kept until it lifts, then releaseMs more for its click.
+  const late = unseenBox(12_000, 12_000 + CITY_SHOW.catchMs)
+  assert.equal(late.press(12_400, 1), true)
+  assert.ok(late.stands(12_700) && late.stands(12_999), 'past its moment while the finger is down')
+  late.lift(13_000, 1)
+  assert.ok(late.stands(13_349))
+  assert.ok(!late.stands(13_350))
+  // The tiles went on a lift (a drag over the stick) on a page that is on time: releaseMs. The visitor pushes the
+  // stick again 400 ms later and holds: a new press, not kept, and the box has gone by then.
+  const push = unseenBox(0, liftMoment(0, lateBy(0, 0)))
+  assert.ok(push.stands(349) && !push.stands(350))
+  assert.equal(push.press(400, 2), false)
+  assert.ok(!push.stands(400))
+  // A second tap inside the moment is taken (a double tap presses nothing), and its lift gives its click the same.
+  const twice = unseenBox(0, liftMoment(0, 0))
+  assert.equal(twice.press(200, 2), true)
+  twice.lift(260, 2)
+  assert.ok(twice.stands(600) && !twice.stands(610))
+  // A slow page: the first tap's lift happened at 0 and is handled 250 ms late. The second tap happened at 150 and is
+  // handled as late, at 400: past releaseMs from the lift's handling, and still met, because the moment is longer
+  // by that lateness.
+  const slow = unseenBox(250, liftMoment(250, lateBy(250, 0)))
+  assert.ok(slow.stands(400) && slow.stands(849) && !slow.stands(850))
+  assert.equal(slow.press(150, 2), true)
+  slow.lift(460, 2, 210)
+  assert.ok(slow.stands(1_059) && !slow.stands(1_060), 'and its click gets releaseMs and the same lateness')
+  // A new press while another finger keeps the box: taken, never kept, and its lift moves nothing.
+  const two = unseenBox(0, CITY_SHOW.catchMs)
+  assert.equal(two.press(300, 1), true)
+  assert.equal(two.press(900, 2), false)
+  two.lift(1_000, 1)
+  two.lift(1_300, 2)
+  assert.ok(two.stands(1_349) && !two.stands(1_350), 'the second finger, still down or lifted, keeps nothing')
+  // A finger that never lifts: heldMs after the tiles went at the most, whatever is down.
+  const stuck = unseenBox(0, CITY_SHOW.catchMs)
+  assert.equal(stuck.press(100, 1), true)
+  assert.ok(stuck.stands(CITY_SHOW.heldMs - 1) && !stuck.stands(CITY_SHOW.heldMs))
+  // Tap after tap, each inside the moment the one before left: the same limit.
+  const drum = unseenBox(0, liftMoment(0, 0))
+  let t = 0
+  for (let id = 1; drum.stands(t + 200); id++) { t += 200; drum.press(t, id); t += 60; drum.lift(t, id) }
+  assert.ok(t < CITY_SHOW.heldMs && !drum.stands(CITY_SHOW.heldMs))
+  // The rules themselves, at their edges and with a clock that is not a number.
+  assert.equal(keptPress(699.9, 700), true)
+  assert.equal(keptPress(700, 700), false)
+  assert.equal(keptPress(Number.NaN, 700), false)
+  assert.equal(lateBy(1_000, 760), 240)
+  assert.equal(lateBy(1_000, 1_000), 0)
+  assert.equal(lateBy(1_000, 5_000), 0, 'an event from the future is on time')
+  assert.equal(lateBy(1_000, 1.7e12), 0, 'and so is one stamped by another clock')
+  assert.equal(lateBy(60_000, 0), CITY_SHOW.catchMs, 'never more than catchMs')
+  assert.equal(lateBy(Number.NaN, 0), 0)
+  assert.equal(lateBy(1_000, Number.NaN), 0)
+  assert.equal(liftMoment(1_000, 0), 1_000 + CITY_SHOW.releaseMs)
+  assert.equal(liftMoment(1_000, 240), 1_000 + CITY_SHOW.releaseMs + 240)
+  assert.equal(afterLift(1_000, 0, 900), 1_000 + CITY_SHOW.releaseMs)
+  assert.equal(afterLift(100, 0, 900), 900, 'never earlier than it was')
+  assert.equal(boxStays(Number.NaN, 0, 700, 1), false)
+  assert.equal(boxStays(10, Number.NaN, 700, 1), false)
+  assert.equal(boxStays(10, 0, Number.NaN, 0), false)
+  assert.ok(CITY_SHOW.releaseMs < CITY_SHOW.catchMs && CITY_SHOW.releaseMs + CITY_SHOW.catchMs < CITY_SHOW.heldMs)
 })
 
 test('the schedule depends on elapsed real time only: the same answer whatever the figures, and no clock of its own', () => {

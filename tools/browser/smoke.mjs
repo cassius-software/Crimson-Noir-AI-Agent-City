@@ -201,12 +201,13 @@
  * - town: the town preview's tiles, "The city now" (07_Execute_Actions/CityTiles.tsx), behind ?town=1: on a phone held
  *   upright at 360 by 552 the button stands whole on Sloane's card, a tap stands three tiles in its place with the
  *   snapshot's people and the city clock, they come forward in turn and clear by themselves on the real clock (their
- *   box outlasting them, unseen), a tap or a drag on them over a thumb control reaches no control, nor does a quick
- *   second tap on the button or the lift of a finger that was down when their time ran out, and the console hides
- *   them for good; at 412 by 915, 667 by 375 and 568 by 320 all three stand whole, and at 320 by 568 with 200 % text
- *   none fits and her line stands alone, and a turn of the phone there cuts no tile; the first walk's strip stays
- *   above them; on a desktop there is no button without the switch, a click, Esc and a walking key each clear the
- *   tiles, and with the first walk on they stand beside its card. And the preview's other half, residents' names (08_Swarm/resident.ts), on
+ *   box outlasting them, unseen), a tap, a double tap or a drag on them over a thumb control reaches no control, nor
+ *   does a quick second tap on the button (upright, and sideways where it lies outside their box) or the lift of a
+ *   finger that was down when their time ran out, a new push after they went is not held up by their box, and the
+ *   console hides them for good; at 412 by 915, 667 by 375 and 568 by 320 all three stand whole, and at 320 by 568
+ *   with 200 % text none fits and her line stands alone, and a turn of the phone there cuts no tile; the first
+ *   walk's strip stays above them; on a desktop there is no button without the switch, a click, Esc and a walking
+ *   key each clear the tiles, and with the first walk on all three stand whole beside its card. And the preview's other half, residents' names (08_Swarm/resident.ts), on
  *   the faked Android phone held upright at 360 by 800: a stand-in partner (window.__SIM__.talk) is named on the Talk
  *   chip, on the label over them and at the head of the conversation, with the line of what they are doing, their
  *   number beside the name and their given name in the transcript and on the field; no number form is left on the
@@ -5568,14 +5569,16 @@ const SCENARIOS = {
    * card; a tap stands three tiles in the card's place with the city's own figures (the people are the snapshot's);
    * her line holds the clock and the people; the field has let go; the tiles come forward in turn and clear by
    * themselves, timed by the page's own real clock, their box outlasting them unseen, and stay cleared; a tap on the
-   * tiles over a thumb control, and a drag that ends with no click, clear them and reach no control; a quick second
-   * tap on the button clears nothing; a finger down when their time is up keeps the box until it lifts, and the lift
-   * presses nothing; a touch on the top bar clears them; the console hides them for good. The same page at 412 by 915,
-   * 667 by 375 and 568 by 320: all three tiles whole and her line whole. With the first walk on: its strip stays
+   * tiles over a thumb control, and a drag that ends with no click, clear them and reach no control; a double tap
+   * there presses nothing with its second tap; a new push once their box's moment is over is not kept by the box; a
+   * quick second tap on the button clears nothing; a finger down when their time is up keeps the box until it lifts,
+   * and the lift presses nothing; a touch on the top bar clears them; the console hides them for good. The same page
+   * at 412 by 915, 667 by 375 and 568 by 320: all three tiles whole and her line whole; sideways, where the button
+   * lies outside their box, a quick second tap on it clears nothing either. With the first walk on: its strip stays
    * above the tiles' box. At 320 by 568 and 200 % text: none fits and her line stands alone; and turned from sideways
    * to upright while they stand, no tile is cut. A desktop with a mouse: no button and no such words without the
    * switch; with it, a click on a tile, Esc, a click outside and a walking key each clear, and with the first walk
-   * on the tiles stand beside its card.
+   * on all three tiles stand whole beside its card.
    * First, on a page of its own (Sloane's card keeps people from being offered): the preview's other half, residents'
    * names (08_Swarm/resident.ts). The faked Android phone held upright at 360 by 800: the person beside you is named,
    * with what they are doing now, on the chip, the label and the conversation's head, and nothing of it is cut short.
@@ -5757,7 +5760,10 @@ const SCENARIOS = {
       // By the page's own clock: 1.5 s, then 3 s each, clear at 12 s. Late by a slow frame, never early.
       const late = steps.slice(1).map((e, i) => e.ms - [1_500, 4_500, 7_500, 10_500][i])
       check(end !== undefined && late.length === 4 && late.every((ms) => ms >= -20 && ms <= 2_500) && end.ms >= 11_980 && end.ms <= 15_000, label('each step comes on the real clock, and the tiles clear by themselves 12 s after they came'), `late by ${late.join(', ')} ms; gone at ${end?.ms} ms`)
-      check(boxAfter !== undefined && boxAfter >= CITY_SHOW.catchMs - 20 && boxAfter <= CITY_SHOW.catchMs + 2_500, label('their box outlasts them, unseen, for a touch already on its way'), `the box went ${boxAfter} ms after the tiles`)
+      // Counted from when the tiles came, as the steps are, so a late frame can only add: the gap between the two
+      // sightings alone can come out short when the first of them was seen late.
+      const boxAt = end !== undefined && boxAfter !== undefined ? end.ms + boxAfter : undefined
+      check(boxAt !== undefined && boxAfter > 0 && boxAt >= CITY_SHOW.clearMs + CITY_SHOW.catchMs - 20 && boxAfter <= CITY_SHOW.catchMs + 2_500, label('their box outlasts them, unseen, for a touch already on its way'), `the box went ${boxAfter} ms after the tiles, ${boxAt} ms after they came`)
       await sleep(2_000)
       check(!(await up(p)) && await p.eval(`!!document.querySelector('[data-concierge-pill]')`), label('cleared, they stay cleared: her chip is back and nothing opens them again'))
 
@@ -5790,6 +5796,35 @@ const SCENARIOS = {
       await sleep(700)
       const dragHits = await p.eval(`window.__townHits.splice(0)`)
       check(dragOpen && dragGone && dragHits.length === 0, label('a drag over the tiles, which ends with no click, clears them too and reaches no control'), JSON.stringify(dragHits))
+      // A double tap on a tile over a round button: the first tap puts the tiles out of sight, the second meets their
+      // box, still there for a moment, and the button gets nothing. Both taps are sent before anything is waited for.
+      const dblAt = await spotOf(p, `[...document.querySelectorAll('[data-touch="tap"]')].find((b) => b.getBoundingClientRect().width > 0)`)
+      const dblOpen = dblAt !== null && await openTiles(p, true, 106)
+      const dblOver = dblOpen && await p.eval(`!!document.elementFromPoint(${dblAt?.[0]}, ${dblAt?.[1]})?.closest('[data-city-tiles]')`)
+      await p.eval(`window.__townHits.splice(0)`)
+      if (dblOver) { await tap(p, dblAt, 108); await sleep(150 - TAP_MS); await tap(p, dblAt, 109) }
+      const dblGone = dblOver && await gone(p, 5_000)
+      await sleep(700)
+      const dblHits = await p.eval(`window.__townHits.splice(0)`)
+      check(dblOver && dblGone && dblHits.length === 0, label('a double tap on a tile over a round button: the second tap meets their box, unseen, and presses nothing'), JSON.stringify({ over: dblOver, gone: dblGone, hits: dblHits }))
+      // A new push after the tiles went on a lift: the visitor drags over the stick, lifts, and pushes again once the
+      // box's moment is over (its longest: a lift handled catchMs late). The box does not wait for that finger: it is
+      // gone while the finger is still down.
+      const stickAt = await spotOf(p, `document.querySelector('[data-touch="stick"]')`)
+      const pushOpen = stickAt !== null && await openTiles(p, true, 110)
+      const pushOver = pushOpen && await p.eval(`!!document.elementFromPoint(${stickAt?.[0]}, ${stickAt?.[1]})?.closest('[data-city-tiles]')`)
+      if (pushOver) {
+        await p.touch('touchStart', [[stickAt[0], stickAt[1], 112]])
+        await p.touch('touchMove', [[stickAt[0] + 20, stickAt[1] - 30, 112]])
+        await p.touch('touchEnd', [])
+        await sleep(CITY_SHOW.releaseMs + CITY_SHOW.catchMs + 300)
+        await p.touch('touchStart', [[stickAt[0], stickAt[1], 113]])
+      }
+      const pushGone = pushOver && await gone(p, 2_500)
+      if (pushOver) await p.touch('touchEnd', [])
+      await sleep(400)
+      check(pushOver && pushGone, label('a new push on the stick after the tiles went on a lift: their box does not wait for that finger'), JSON.stringify({ over: pushOver, gone: pushGone }))
+      if (await p.eval(`!!document.querySelector('[data-city-tiles]')`)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
       // A second tap on the button a quarter of a second after the first (no answer yet on a slow phone): taken, and
       // the tiles stand. Both taps are sent before anything is waited for.
       const twiceCard = await openCard(p, true, 86)
@@ -5811,7 +5846,7 @@ const SCENARIOS = {
       await p.eval(`window.__townHits.splice(0)`)
       if (heldOver) await p.touch('touchStart', [[round[0], round[1], 92]])
       const outOfSight = heldOver && await p.waitFor(`!!document.querySelector('[data-city-tiles][data-gone]')`, 15_000).then(() => true, () => false)
-      await sleep(CITY_SHOW.catchMs + 400)
+      await sleep(CITY_SHOW.catchMs + 150)
       const kept = await p.eval(`!!document.querySelector('[data-city-tiles][data-gone]')`)
       if (heldOver) await p.touch('touchEnd', [])
       const heldGone = heldOver && await gone(p, 5_000)
@@ -5825,7 +5860,7 @@ const SCENARIOS = {
       // Hidden with her layer (the console): gone, and not back when the console closes.
       const hideOpen = await openTiles(p, true, 74)
       await p.tap('Backquote', '`', 192)
-      const hid = hideOpen && await gone(p, 10_000)
+      const hid = hideOpen && await gone(p, 5_000)
       await p.tap('Escape', 'Escape', 27)
       const back = await p.waitFor(`!!document.querySelector('[data-concierge-pill]')`, 10_000).then(() => true, () => false)
       check(hid && back && !(await up(p)), label('the console hides Sloane and the tiles with her, and when it closes her chip is back and they are not'))
@@ -5838,6 +5873,17 @@ const SCENARIOS = {
       await view(p, 568, 320)
       await fitted(p, '568 by 320', 80, 'town-568x320', 3)
       check(sideways !== null && sideways.place === 'short' && sideways.tiles.length === 3 && new Set(sideways.tiles.map((t) => t.t)).size === 1, label('held sideways the three tiles stand in one row'), JSON.stringify(sideways?.tiles.map((t) => [t.kind, t.l, t.t])))
+      // Held sideways the button is not under the tiles' box: a quick second tap on it lands outside the box, in the
+      // tiles' first moment, and shuts nothing either.
+      await view(p, 667, 375)
+      const sideCard = await openCard(p, true, 114)
+      const sideAt = sideCard ? await spotOf(p, `document.querySelector('[data-city-now]')`, `document.querySelector('aside[data-concierge]')`) : null
+      if (sideAt) { await tap(p, sideAt, 115); await sleep(250 - TAP_MS); await tap(p, sideAt, 116) }
+      const sideCame = sideAt !== null && await p.waitFor(`!!document.querySelector('[data-city-tiles]')`, 15_000).then(() => true, () => false)
+      const sideOut = sideCame && await p.eval(`!document.elementFromPoint(${sideAt?.[0]}, ${sideAt?.[1]})?.closest('[data-city-tiles]')`)
+      await sleep(CITY_SHOW.openMs + 600)
+      check(sideCame && sideOut && await up(p), label('held sideways, where the button is not under the tiles: a quick second tap on it does not clear them either'), JSON.stringify({ came: sideCame, outside: sideOut, at: sideAt }))
+      if (await p.eval(`!!document.querySelector('[data-city-tiles]')`)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
       const heard = [...await p.windowErrors(mark), ...p.errors]
       check(heard.length === 0, label('no error on the phone from the first tap to the last'), heard.slice(0, 3).join(' | '))
 
@@ -5918,7 +5964,9 @@ const SCENARIOS = {
         const w = walk.getBoundingClientRect(), parts = [...box.querySelectorAll('[data-tile]'), box.querySelector('[data-city-line]')]
         const under = parts.filter((e) => { const r = e.getBoundingClientRect(); return r.left < w.right && r.right > w.left && r.top < w.bottom && r.bottom > w.top }).length
         return { box: true, walk: true, place: box.getAttribute('data-city-tiles'), tiles: box.querySelectorAll('[data-tile]').length, under, right: Math.round(box.getBoundingClientRect().right), walkLeft: Math.round(w.left) } })()`)
-      check(besideOpen && beside.box && beside.walk && beside.place === 'beside' && beside.tiles > 0 && beside.under === 0, label('on a desktop with the first walk on, the tiles stand beside the walk\'s card and none of them under it'), JSON.stringify(beside))
+      const besideSeen = await p.eval(READ)
+      check(besideOpen && beside.box && beside.walk && beside.place === 'beside' && beside.under === 0 && besideSeen !== null && besideSeen.tiles.length === 3 && besideSeen.cut.length === 0 && besideSeen.lineWhole,
+        label('on a desktop with the first walk on, all three tiles stand whole beside the walk\'s card, none of them under it, and her line is whole'), JSON.stringify({ ...beside, whole: besideSeen?.tiles.map((t) => [t.kind, t.l, t.t, t.r, t.b]), cut: besideSeen?.cut, lineWhole: besideSeen?.lineWhole }))
       await p.shot('town-desktop-walk')
       await p.tap('Escape', 'Escape', 27)
       await gone(p, 5_000)

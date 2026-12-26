@@ -14,7 +14,7 @@
  * Seconds each scenario took in CI's browser job (main's run for #111, 2026-11-11; `rest` from a later run, with its
  * staff steps added; `sitemodel` from its local run on SwiftShader with the page's own download added, 535 s, times
  * 1.5; `launcher` from its local run, 203 s, times 1.5; `tty` from its local run with the on-screen keys' checks, 9 s; `controls` set at 740 s, within its local runs of 462 to 845 s;
- * `bigscreen` at 400 s, its local runs of 291 to 328 s with a quarter added; `town` set at 500 s, above its local runs of 406 to 439 s). Only the balance between the parts depends on these: a stale figure
+ * `bigscreen` at 400 s, its local runs of 291 to 328 s with a quarter added; `town` set at 500 s, above its local runs of 406 to 470 s). Only the balance between the parts depends on these: a stale figure
  * moves a scenario to the other part, never out of the run.
  */
 export const SHARD_SECONDS = Object.freeze({

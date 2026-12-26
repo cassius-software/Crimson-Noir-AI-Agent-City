@@ -37,9 +37,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     21:40 and 2,499 people are in the city."), said aloud where the sound is on. Every figure is read once, at the
     tap, from the snapshot the page already keeps for the top bar, and stands still while shown; the tiles come
     forward one after another and clear by themselves, and a touch, a click, Esc, a walking key or getting into a
-    car clears them sooner. A touch on a tile clears them and presses no control under it; when they go their box
-    stays a moment, unseen, for a touch already on its way, and a quick second tap on the button does not shut
-    what it opened. A tile that does not fit is left out whole. No AI model is asked and no sound is needed
+    car clears them sooner. A touch on a tile clears them and presses no control under it; however they go their
+    box stays a moment, unseen, for a second tap or a touch already on its way, and a quick second tap on the
+    button does not shut what it opened. A tile that does not fit is left out whole. No AI model is asked and no sound is needed
     (`onboarding/cityNow.ts`, `CityTiles.tsx`).
   - **Names.** The label over the person offered, the **Talk to …** chip, the conversation's head, its transcript
     and the screen reader use a name that stays (`08_Swarm/resident.ts`: the crowd row picks a given and a family
@@ -51,10 +51,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     keep the number, and a hired agent keeps their own name.
   - The browser job gains a `town` scenario (`tools/browser/smoke.mjs`): on a faked Android phone it reads the
     names at 360 px wide, opens the tiles at 360 by 552 by touch, times each step by the page's own clock, and
-    taps and drags over the thumb controls, taps the button twice and holds a finger down as the time runs out,
-    to show no control is pressed. It checks all three tiles whole at 412 by 915, 667 by 375 and 568 by 320 and
-    on a desktop (beside the first walk's card too), and at 200 % text that none fits at 320 by 568, where her
-    line stands alone, and that a turn of the phone cuts none. Neither half has been seen on a real phone yet.
+    taps, double-taps and drags over the thumb controls, taps the button twice (upright and sideways) and holds
+    a finger down as the time runs out, to show no control is pressed and no new push is held up. It checks all
+    three tiles whole at 412 by 915, 667 by 375 and 568 by 320 and on a desktop (beside the first walk's card
+    too), and at 200 % text that none fits at 320 by 568, where her line stands alone, and that a turn of the
+    phone cuts none. Neither half has been seen on a real phone yet.
 
 ### Fixed
 

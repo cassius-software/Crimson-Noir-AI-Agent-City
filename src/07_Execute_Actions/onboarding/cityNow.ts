@@ -147,10 +147,52 @@ export function cityShow(now: CityFigures | null): CityShow {
 /** The schedule, in real milliseconds since the tap: all three tiles stand from 0; the first comes forward at firstMs
  *  and each next one eachMs after the one before; after the last has had its eachMs none is forward; at clearMs the
  *  tiles go by themselves. openMs is their first moment, when a touch clears nothing (the tap that opened them, or an
- *  impatient second one). Once they have gone their box stays catchMs more, unseen, for a touch already on its way;
- *  releaseMs is how long it waits after a finger lifts for the click that may follow, and heldMs the longest it waits
- *  for a finger still down. */
-export const CITY_SHOW = Object.freeze({ firstMs: 1_500, eachMs: 3_000, clearMs: 12_000, openMs: 700, catchMs: 700, releaseMs: 350, heldMs: 5_000 })
+ *  impatient second one). Once they have gone their box stays, unseen, for a touch already on its way: catchMs when
+ *  their time was up; releaseMs after a finger lifts (for the click that may follow, and a second tap), and as much
+ *  again as the page was late with that lift (lateBy); heldMs at most while a finger it took is still down
+ *  (boxStays, below). */
+export const CITY_SHOW = Object.freeze({ firstMs: 1_500, eachMs: 3_000, clearMs: 12_000, openMs: 700, catchMs: 700, releaseMs: 350, heldMs: 3_000 })
+
+/**
+ * The unseen box's rules, on real milliseconds of one clock (CityTiles.tsx keeps the timers and the fingers). `went`
+ * is when the tiles went out of sight and `until` the end of the box's moment: went + catchMs when their time was
+ * up, liftMoment when they went on a lift, moved on by afterLift.
+ *
+ * keptPress: whether a press that began at `at` is one the box keeps hold of until it lifts. One that began before
+ * `until` was on its way. A later one is a new press: the box takes it (it is over the box) and keeps nothing for it,
+ * so a visitor who pushes the stick again is not held up by it.
+ */
+export function keptPress(at: number, until: number): boolean {
+  return at < until
+}
+
+/**
+ * How late the page is with an event: `now` less the event's own time `at`, never below zero and never above catchMs.
+ * A page that handles a lift a quarter of a second late will handle the second tap of a double tap as late, so the
+ * box's moment after a lift is that much longer (a slow phone gets the time a fast one does not need). A time that is
+ * not a number, or one from another clock (far in the future), counts as on time.
+ */
+export function lateBy(now: number, at: number): number {
+  const late = now - at
+  return late > 0 ? Math.min(late, CITY_SHOW.catchMs) : 0
+}
+
+/** The box's moment after a lift handled at `now`, `late` after it happened (lateBy): releaseMs and that lateness
+ *  from now. */
+export function liftMoment(now: number, late: number): number {
+  return now + CITY_SHOW.releaseMs + late
+}
+
+/** The box's moment after a finger it kept has lifted: liftMoment, never earlier than it was. */
+export function afterLift(now: number, late: number, until: number): number {
+  return Math.max(until, liftMoment(now, late))
+}
+
+/** Whether the unseen box still stands at `now`: to `until`, and past it while a finger it kept is down (`down` of
+ *  them), heldMs after the tiles went at the most. A time that is not a number lets it go. */
+export function boxStays(now: number, went: number, until: number, down: number): boolean {
+  return now - went < CITY_SHOW.heldMs && (down > 0 || now < until)
+}
 
 export interface ShowStep {
   /** The tile brought forward now; null before the first, after the last and once done. */

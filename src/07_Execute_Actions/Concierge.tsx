@@ -794,7 +794,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // (in the goal dialogue, it backs out one step). Space on one of the card's own buttons (a chip reached
   // with Tab) presses it, as Enter does; it is not a step.
   const onWindowKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || isEditable(e.target)) return
+    // The tiles clear on a walking key or Esc even where another listener has taken the key's default (input.ts does
+    // for the arrows and Space once a press has left their box holding the focus).
+    if ((e.defaultPrevented && view !== 'show') || e.isComposing || isEditable(e.target)) return
     if (e.key === 'Escape') {
       if (view === 'ask') cancelAsk()
       else if (view === 'goal') backOut()
@@ -805,6 +807,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     }
   })
   const onWindowPointer = useEffectEvent((e: PointerEvent) => {
+    // The tiles have their own rule for a press outside them (CityTiles.tsx: none in their first moment, then a
+    // finger or a mouse).
+    if (view === 'show') return
     // A press on the on-screen keys is typing in the card's field, not a step away from it.
     if (e.pointerType === 'mouse' || cardRef.current?.contains(e.target as Node) || insideKeys(e.target)) return
     settle()

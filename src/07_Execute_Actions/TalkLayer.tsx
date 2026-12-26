@@ -537,7 +537,7 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
           <bdi className="block truncate text-[14px] font-semibold tracking-tight">
             {shown.title}
             {/* The town preview's bridge to the number captions and the console use; nothing is drawn without it. The
-                space is for a screen reader and a copy: the gap on screen is the margin. */}
+                space is for a screen reader and a copy; on screen it adds its width to the margin. */}
             {shown.number && ' '}
             {shown.number && <span className={`ms-1.5 text-[11px] font-normal tracking-normal ${muted}`} data-talk="number">{shown.number}</span>}
           </bdi>
