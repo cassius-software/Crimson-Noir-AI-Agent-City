@@ -30,7 +30,7 @@ import { JOB, JOB_SLOTS, RUN_MAX, boardOf, settleBoard, type GrindNews, type Job
 import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  HUD_CUE_MS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
+  HUD_CUE_MS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
   jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines,
   workBrief, workCueOf, workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
 } from './progress.ts'
@@ -1218,6 +1218,12 @@ test('the card: the three jobs with their counts and what each pays, how jobs go
   assert.deepEqual(w.jobs[1], { title: 'Drive 5,000 m', count: '1,250 of 5,000 m', share: 0.25, pays: 'Pays 6,000 credits and 240 XP', swap: 'Swap Drive 5,000 m for another kind of job' })
   assert.match(w.jobsNote, /^1 job done so far\. /)
   assert.equal(w.skills[PILOTING].mark, 'mark III · 40 more checks to mark IV')
+  // The card's Swap: said in the card's own words, and no such job refused as the keeper refuses it.
+  const said = cardSwap(p, 0)
+  assert.match(said, /^Walk 300 m swapped\. New job: .+\. It pays [\d,]+ credits and \d+ XP\.$/)
+  assert.equal(cardOf(p).jobs[0].title, said.slice('Walk 300 m swapped. New job: '.length, said.indexOf('. It pays')))
+  assert.doesNotMatch(said, /progress |<\d|slot/)
+  assert.throws(() => cardSwap(p, 3), /no job 4/)
   // The last check on the card carries the work's lines, with no console word in them.
   const c = p.earn('piloting')
   assert.ok(c)
@@ -1242,7 +1248,7 @@ test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency
     take()
     p.travel(i % 2, 8)
     for (let m = 0; m < 400; m += 8) p.travel(i % 2, 8)
-    if (i % 7 === 0) { p.swap(i % 3); take() }
+    if (i % 7 === 0) { lines.push(cardSwap(p, i % 3)); take() }
     t.now += ROUND_MS + (i % 8 === 7 ? SKILL_REST_MS : 0)
   }
   for (const uses of [0, 10, 25, 800]) lines.push(markLine(uses))

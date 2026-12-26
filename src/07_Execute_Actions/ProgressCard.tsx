@@ -3,8 +3,9 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the operator's progress as a card, for anyone who never opens the console: the
- * level and the XP toward the next, the credits, the hero points, the resolve and the round; the eight skills, each
- * with its rank, what earns it and whether it rests, and a Train button where a skill increase can be spent; the last
+ * level and the XP toward the next, the credits, the hero points, the resolve and the round; the three jobs, each
+ * with its count, a bar, what it pays and a Swap button, and the run; the eight skills, each with its rank, what
+ * earns it, whether it rests and its marks, and a Train button where a skill increase can be spent; the last
  * check as the console would print it, with a Reroll button while a hero point may reroll it; the surprises' odds,
  * the count to the sure bonus and how many there have been; and what pays in the city. Every word is the keeper's
  * (progress.ts cardOf), so the card is a view. It opens from the HUD's chip, a phone's header and the Menu, and Esc,
@@ -15,14 +16,14 @@
  * button pressed by a pointer gives the focus back to the card, since the button may be gone once it has done its
  * work; pressed by a key or a pad, the focus stays where the player is working: on that button while it stands, else
  * on the next of its kind (the next skill's Train), else on the card, and never on a button that does something else.
- * What breaks if it is removed? A phone or a pad has no way to spend a skill increase or a hero point, or to read
- * the odds, without the console.
+ * What breaks if it is removed? A phone or a pad has no way to spend a skill increase or a hero point, to swap a job,
+ * or to read the odds, without the console.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { isEditableTarget } from '../04_Connect_Hardware/input.ts'
 import { keysHost } from '../04_Connect_Hardware/keysHost.ts'
 import { padEdges, padsFor, pageHand, readPads, usePadNav } from './padNav.ts'
-import { cardOf, progressBridge, type CardSkill, type Progress } from './progress.ts'
+import { cardOf, cardSwap, progressBridge, type CardJob, type CardSkill, type Progress } from './progress.ts'
 
 export interface ProgressCardProps {
   /** Show the card (the host passes false under the veil, the console, another card or a halted city). */
@@ -66,10 +67,34 @@ function SkillRow({ k, onTrain }: { k: CardSkill; onTrain: (k: CardSkill, e: Pre
       <div className="min-w-0 flex-1">
         <div className="font-medium leading-tight">{k.title} <span className={`font-normal ${T.muted}`}>· {k.rank}</span></div>
         <div className={`text-[11px] leading-snug ${T.muted}`}>{k.does[0].toUpperCase() + k.does.slice(1)} · <span data-state>{k.state}</span></div>
+        <div className={`text-[11px] leading-snug ${T.muted}`} data-mark>{k.mark[0].toUpperCase() + k.mark.slice(1)}</div>
       </div>
       {k.train && (
         <button type="button" onClick={(e) => onTrain(k, e)} className={`rounded-full px-3 py-0.5 text-[12px] font-semibold ${T.act}`} data-action="train">{k.train}</button>
       )}
+    </li>
+  )
+}
+
+/**
+ * One job: its title and its count in words, the share done as a bar (hidden from a screen reader, which has the
+ * count), what it pays, and Swap, named in full for a reader ('Swap Drive 1,000 m for another kind of job'). The bar
+ * is titanium, as on the HUD: the crimson is the XP's.
+ */
+function JobRow({ j, slot, onSwap }: { j: CardJob; slot: number; onSwap: (slot: number, e: Press) => void }) {
+  return (
+    <li className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b py-2 last:border-b-0 ${T.rule}`} data-job={slot}>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="min-w-0 font-medium leading-tight" data-title>{j.title}</span>
+          <span className={`shrink-0 text-[11px] tabular-nums ${T.muted}`} data-count>{j.count}</span>
+        </div>
+        <div aria-hidden className="mt-1 h-1 w-full overflow-hidden rounded-full bg-noir-divider" data-bar>
+          <div className="h-full bg-noir-titanium-200" style={{ width: `${(j.share * 100).toFixed(1)}%` }} />
+        </div>
+        <div className={`mt-1 text-[11px] leading-snug ${T.muted}`} data-pays>{j.pays}</div>
+      </div>
+      <button type="button" onClick={(e) => onSwap(slot, e)} aria-label={j.swap} className={`rounded-full px-3 py-0.5 text-[12px] font-semibold ${T.pill}`} data-action="swap">Swap</button>
     </li>
   )
 }
@@ -177,6 +202,10 @@ export function ProgressCard({ visible, keeper, pad = true, padFrom, onClose }: 
   const reroll = (e: Press) => {
     try { words.reroll(); done(cardOf(keeper).last[0], e) } catch (err) { done(err instanceof Error ? err.message : String(err), e) }
   }
+  // A swap costs nothing and its button stays where it was, so a key's or a pad's focus stays on it (`kept`).
+  const swap = (slot: number, e: Press) => {
+    try { done(cardSwap(keeper, slot), e) } catch (err) { done(err instanceof Error ? err.message : String(err), e) }
+  }
 
   return (
     <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-end justify-end p-4 font-noir-text text-[13px] antialiased sm:items-center">
@@ -192,7 +221,7 @@ export function ProgressCard({ visible, keeper, pad = true, padFrom, onClose }: 
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">
             <div className="text-base font-semibold leading-tight">Your progress</div>
-            <div className={`text-[11px] uppercase tracking-wide ${T.muted}`}>Level, credits, skills and rewards</div>
+            <div className={`text-[11px] uppercase tracking-wide ${T.muted}`}>Level, credits, jobs, skills and rewards</div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] ${T.pill}`}>×</button>
         </div>
@@ -211,6 +240,13 @@ export function ProgressCard({ visible, keeper, pad = true, padFrom, onClose }: 
         </div>
 
         <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 pt-1" data-body>
+          <section className="mt-3" data-group="jobs">
+            <h3 className={T.head}>Jobs</h3>
+            <ul>{v.jobs.map((j, slot) => <JobRow key={slot} j={j} slot={slot} onSwap={swap} />)}</ul>
+            <p className="mt-1 text-[12px] leading-snug" data-run>{v.run}</p>
+            <p className={`mt-1 text-[11px] leading-snug ${T.muted}`} data-jobs-note>{v.jobsNote}</p>
+          </section>
+
           <section className="mt-3" data-group="skills">
             <h3 className={T.head}>Skills</h3>
             {v.increases && <p className="mt-1 text-[12px] leading-snug text-white" data-increases>{v.increases}</p>}

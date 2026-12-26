@@ -33,7 +33,7 @@ import {
 } from '../02_Define_The_Rules/progression.ts'
 import { DEED, DEED_METRES, DEED_STEP_MAX_M } from '../02_Define_The_Rules/cityDeeds.ts'
 import {
-  JOB, JOB_GOAL, JOB_PAY_Q8, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT, afterCheck, boardOf, jobReward,
+  JOB, JOB_GOAL, JOB_PAY_Q8, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT, afterCheck, boardOf, jobOf, jobReward,
   marksOf, runAdds, settleBoard, swapJob, toNextMark, travel as travelIn,
   type FirstRoll, type GrindNews, type Job, type JobDone,
 } from '../02_Define_The_Rules/grind.ts'
@@ -873,6 +873,18 @@ export interface CardJob {
   readonly pays: string
   /** The Swap button's name for a screen reader: 'Swap Drive 2,500 m for another kind of job'. */
   readonly swap: string
+}
+
+/**
+ * The card's Swap: the job in `slot` (0 to JOB_SLOTS - 1) swapped for another kind, and what the card says of it
+ * ('Walk 300 m swapped. New job: Earn in 2 different skills. It pays 150 credits and 40 XP.'). Throws for no such
+ * slot, as the keeper does.
+ */
+export function cardSwap(p: Progress, slot: number): string {
+  const was = jobOf(p.record, slot)
+  const job = p.swap(slot)
+  const reward = jobReward(job.size, p.record[AT.level])
+  return `${was ? `${jobTitle(was)} swapped. ` : ''}New job: ${jobTitle(job)}. It pays ${grouped(reward.credits)} credits and ${reward.xp} XP.`
 }
 
 /** The progress card as finished words: every line it shows, so the card is a view and a test can read it all. */
