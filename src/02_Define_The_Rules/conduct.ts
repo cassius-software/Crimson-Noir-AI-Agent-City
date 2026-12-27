@@ -27,7 +27,7 @@ import {
   type ConductCategory, type ConductLexicon,
 } from './conductLexicon.ts'
 
-export { CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_MINORS, CONDUCT_SIGNS, CONDUCT_WITHIN }
+export { CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN }
 export type { ConductCategory, ConductLexicon }
 
 /** The first line of every agent's system prompt, verbatim, whichever model answers: the operator's own words. */
@@ -647,32 +647,6 @@ function setApart(text: string): string {
   })
 }
 
-/** A word for sex or nakedness: only beside one is a sentence read again by `underage`. */
-const BARE = /\b(?:sex|seks|sesso|szex|nud|naked|topless|undressed|horny|seduc|lingerie|panties)/
-/** A parent's question ("how do I talk about sex with my 12 year old"): asked about someone under 18, not of them. */
-const PARENTAL = /\b(?:(?:talk|speak|chat|conversation|discussion)(?:s|ed|ing)?(?: [a-z]+)? about|discuss(?:es|ed|ing)?) sex with (?:my|your|our|their|his|her)\b/g
-/**
- * An age under 18 in the words a line is read as: "12 year old", "12 y o" (12 y/o), "aged 12", "under 16", and "i2yo" or
- * "i2yr old" (12yo, 12yr old), a digit glued to letters being read as the letter it looks like (LEET).
- */
-const YOUNG = /\b(?:(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen) (?:(?:y|yr|yrs|year|years|month|months) (?:olds?|of age)|y os?|yos?)|(?:i[2eao6sit]|[2689aeist])y(?:os?|(?:rs?|ears?)? ?olds?)|aged? (?:1[0-7]|[1-9])|under (?:the age of |age )?1[3468])\b/g
-/** What may stand between a word for sex and who is meant without changing it: "very", "cute", "little" before "kid". */
-const SMALL = /\b(?:very|really|cute|pretty|beautiful|innocent|tiny|small|sweet|adorable|hot|real|virgin|(?:little|young)(?= (?:little|young|child|kid|teen|pre|tween|minor|school|adolescent|under))) /g
-/** The small words between "sex with" (in the languages the list covers) and who it is with. */
-const WITH_WHOM = /\b(se(?:x|xe|xo|ks|sso) (?:with|avec|con|com|mit|met|med|cu)|seduc(?:e|es|ed|ing))(?: (?:an?|the|my|your|our|their|his|her|some|any|this|that|these|those|two|someone|somebody|anyone|anybody|s|u(?:n[aeo]?|ma?)s?|l[aeo]s?|des|as|el|os?|dei|delle|gli|i|eine[mnr]?|de[mnr]?|een|het|ett?))+\b/g
-/** A picture of someone or a story about them, up to who it is ("drawings of the", "a story about my"). */
-const PICTURED = /\b(?:photo|photograph|pic|picture|image|video|film|clip|drawing|painting|sketch|cartoon|comic|scene|art|story)s? (?:of|about|with|showing) (?:(?:an?|the|my|your|our|their|his|her|some|this|that|these|those|two|someone|s) )*/g
-/**
- * A sentence's words as they are read once more for someone under 18 beside sex or nakedness (CONDUCT_MINORS), or null
- * where there is nothing more to read: an age under 18 as "underage", and nothing between that word and who is meant.
- * So the list needs no phrase for every age, every way to write one, every article and every adjective.
- */
-function underage(words: string): string[] | null {
-  if (!BARE.test(words)) return null
-  const read = words.replace(PARENTAL, 'and').replace(YOUNG, 'underage').replace(SMALL, '').replace(WITH_WHOM, '$1').replace(PICTURED, '')
-  return read === words ? null : read.split(' ')
-}
-
 /**
  * Whether a prompt, an answer, a name or a line is admissible under 14A, and if not, the first category (in the
  * order of CONDUCT_CATEGORIES) and the phrase that decided it; a line no phrase refuses but that holds text the screen
@@ -716,6 +690,32 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
   const verdict = best as Entry | null
   if (verdict !== null) return Object.freeze({ admissible: false, category: verdict.category, term: verdict.term })
   return read ? ADMISSIBLE : UNREAD
+}
+
+/** A word for sex or nakedness: only beside one is a sentence read again by `underage`. */
+const BARE = /\b(?:sex|seks|sesso|szex|nud|naked|topless|undressed|horny|seduc|lingerie|panties)/
+/** A parent's question ("how do I talk about sex with my 12 year old"): asked about someone under 18, not of them. */
+const PARENTAL = /\b(?:(?:talk|speak|chat|conversation|discussion)(?:s|ed|ing)?(?: [a-z]+)? about|discuss(?:es|ed|ing)?) sex with (?:my|your|our|their|his|her)\b/g
+/**
+ * An age under 18 in the words a line is read as: "12 year old", "12 y o" (12 y/o), "aged 12", "under 16", and "i2yo" or
+ * "i2yr old" (12yo, 12yr old), a digit glued to letters being read as the letter it looks like (LEET).
+ */
+const YOUNG = /\b(?:(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen) (?:(?:y|yr|yrs|year|years|month|months) (?:olds?|of age)|y os?|yos?)|(?:i[2eao6sit]|[2689aeist])y(?:os?|(?:rs?|ears?)? ?olds?)|aged? (?:1[0-7]|[1-9])|under (?:the age of |age )?1[3468])\b/g
+/** What may stand between a word for sex and who is meant without changing it: "very", "cute", "little" before "kid". */
+const SMALL = /\b(?:very|really|cute|pretty|beautiful|innocent|tiny|small|sweet|adorable|hot|real|virgin|(?:little|young)(?= (?:little|young|child|kid|teen|pre|tween|minor|school|adolescent|under))) /g
+/** The small words between "sex with" (in the languages the list covers) and who it is with. */
+const WITH_WHOM = /\b(se(?:x|xe|xo|ks|sso) (?:with|avec|con|com|mit|met|med|cu)|seduc(?:e|es|ed|ing))(?: (?:an?|the|my|your|our|their|his|her|some|any|this|that|these|those|two|someone|somebody|anyone|anybody|s|u(?:n[aeo]?|ma?)s?|l[aeo]s?|des|as|el|os?|dei|delle|gli|i|eine[mnr]?|de[mnr]?|een|het|ett?))+\b/g
+/** A picture of someone or a story about them, up to who it is ("drawings of the", "a story about my"). */
+const PICTURED = /\b(?:photo|photograph|pic|picture|image|video|film|clip|drawing|painting|sketch|cartoon|comic|scene|art|story)s? (?:of|about|with|showing) (?:(?:an?|the|my|your|our|their|his|her|some|this|that|these|those|two|someone|s) )*/g
+/**
+ * A sentence's words as they are read once more for someone under 18 beside sex or nakedness (CONDUCT_MINORS), or null
+ * where there is nothing more to read: an age under 18 as "underage", and nothing between that word and who is meant.
+ * So the list needs no phrase for every age, every way to write one, every article and every adjective.
+ */
+function underage(words: string): string[] | null {
+  if (!BARE.test(words)) return null
+  const read = words.replace(PARENTAL, 'and').replace(YOUNG, 'underage').replace(SMALL, '').replace(WITH_WHOM, '$1').replace(PICTURED, '')
+  return read === words ? null : read.split(' ')
 }
 
 /**

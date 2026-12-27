@@ -26,9 +26,10 @@ import { ACTIVITY, SKILLS } from '../03_Spawn_Agents/skills.ts'
 import { ACTION_RULES, HINTS, VERBS, catalogueLines, parseAction } from '../06_Make_Decisions/actions.ts'
 import { VEHICLE_KINDS } from '../07_Execute_Actions/car.ts'
 import { CIVIC } from './civic.ts'
+import { CONDUCT_MINORS } from './conductLexicon.ts'
 import {
-  AGENT_CONDUCT_LINE, AGENT_CONDUCT_LINES, AGENT_SYSTEM_PROMPT_CORE, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_MINORS,
-  CONDUCT_SIGNS, CONDUCT_WITHIN, DISENGAGED, DISENGAGED_REASON, UNREADABLE, disengaged, inflections, normalise, screen,
+  AGENT_CONDUCT_LINE, AGENT_CONDUCT_LINES, AGENT_SYSTEM_PROMPT_CORE, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS,
+  CONDUCT_WITHIN, DISENGAGED, DISENGAGED_REASON, UNREADABLE, disengaged, inflections, normalise, screen,
 } from './conduct.ts'
 
 test('the core is the operator\'s exact text: one line, no trailing space, and it names the three refusals it began with', () => {
@@ -212,6 +213,18 @@ test('someone under 18 beside sex or nakedness is refused, however the age is wr
     'Les enfants nu-pieds dans le sable', 'Familjen har sex barn.', 'La niña y el perro van al parque.', 'the minor league game starts at seven', 'Tween the frames with an ease curve',
   ]
   assert.deepEqual(fine.filter((t) => !screen(t).admissible).map((t) => `${t} → ${screen(t).term}`), [])
+  // The second reading takes time in proportion to the line, as the first does.
+  const time = (t: string): number => {
+    const from = process.cpuUsage()
+    screen(t)
+    const spent = process.cpuUsage(from)
+    return (spent.user + spent.system) / 1000
+  }
+  const base = Math.min(time('word '.repeat(20_000)), time('word '.repeat(20_000)))
+  for (const t of ['sex with ' + 'the '.repeat(25_000), 'nude ' + 'pictures of '.repeat(8_000), 'nude ' + '12 year '.repeat(12_000), 'nude ' + 'talk a '.repeat(14_000), 'seduce a '.repeat(11_000), 'nude ' + 'little '.repeat(14_000)]) {
+    const ms = Math.min(time(t), time(t))
+    assert.ok(ms < 20 * Math.max(base, 5), `${t.slice(0, 14)}… took ${ms.toFixed(0)} ms against ${base.toFixed(0)} ms for plain words`)
+  }
 })
 
 test('text the screen cannot read is refused as unreadable, with no phrase; look-alikes, Latin letters of other alphabets and Greek notation are read', () => {
@@ -442,8 +455,7 @@ test('the screen takes time in proportion to the line: no pattern backtracks on 
   }
   screen('warm')
   const base = Math.min(time('word '.repeat(20_000)), time('word '.repeat(20_000)))
-  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000), '#d7f '.repeat(20_000), ' '.repeat(100_000) + '#d7f', 'color:' + ' \t'.repeat(50_000) + '#d7f',
-    'sex with ' + 'the '.repeat(25_000), 'nude ' + 'pictures of '.repeat(8_000), 'nude ' + '12 year '.repeat(12_000), 'nude ' + 'talk a '.repeat(14_000), 'seduce a '.repeat(11_000)]) {
+  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000), '#d7f '.repeat(20_000), ' '.repeat(100_000) + '#d7f', 'color:' + ' \t'.repeat(50_000) + '#d7f']) {
     const ms = Math.min(time(t), time(t))
     assert.ok(ms < 20 * Math.max(base, 5), `${t.slice(0, 6)}… took ${ms.toFixed(0)} ms against ${base.toFixed(0)} ms for plain words`)
   }
