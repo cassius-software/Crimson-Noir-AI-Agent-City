@@ -47,6 +47,9 @@ const CUSTOMIZER = read('../07_Execute_Actions/Customizer.tsx')
 const WARDROBE_WORDS = read('../07_Execute_Actions/wardrobeWords.ts')
 const ONBOARDING = read('../07_Execute_Actions/onboarding/Onboarding.tsx')
 const ONBOARDING_SCRIPT = read('../07_Execute_Actions/onboarding/script.ts')
+const FIRST_WALK = read('../09_Cognition/firstWalk.ts')
+const FIRST_WALK_HOOK = read('../07_Execute_Actions/onboarding/useFirstWalk.ts')
+const FIRST_WALK_CARD = read('../07_Execute_Actions/onboarding/FirstWalk.tsx')
 const MENU_ITEMS = read('../04_Connect_Hardware/menuItems.ts')
 const COMMANDS = read('../07_Execute_Actions/terminal/commands.ts')
 const CONSOLE_BRIDGE = read('../07_Execute_Actions/terminal/consoleBridge.ts')
@@ -99,9 +102,14 @@ test('every surface with catalog words subscribes and makes its words while draw
   // The first-visit card: before its first state, and the script makes its words when asked (lineFor, said), so a
   // switch of language redraws the whole conversation; its choices' memo holds the step's list, not words.
   assert.match(between(ONBOARDING, 'export function Onboarding(', 'const [step, setStep]'), /\n {2}const lang = useLang\(\)\n/)
+  // The first walk: its hook before its first state (a switch turns the card and Sloane's newest line), its card before
+  // anything it draws; the walk's script makes its words when asked (cardFor, lineOf), never at load.
+  assert.match(between(FIRST_WALK_HOOK, 'export function useFirstWalk(', 'const walk = useRef'), /\n {2}const lang = useLang\(\)\n/)
+  assert.match(between(FIRST_WALK_CARD, 'export function FirstWalkCard(', 'const compact = useSyncExternalStore'), /\n {2}useLang\(\)\n/)
+  assert.ok(!/\bmemo\(/.test(FIRST_WALK_CARD), 'no part of the first walk\'s card is memoised past a switch of language')
   assert.ok(!/\bmemo\(/.test(ONBOARDING), 'no part of the first-visit card is memoised past a switch of language')
   // A word made at load would stay in the language of the moment the page started.
-  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS], ['HomeCard.tsx', HOME_CARD], ['furnishVisit.ts', FURNISH_VISIT], ['glyphs.ts', GLYPHS], ['Customizer.tsx', CUSTOMIZER], ['wardrobeWords.ts', WARDROBE_WORDS], ['Onboarding.tsx', ONBOARDING], ['onboarding/script.ts', ONBOARDING_SCRIPT]] as const) {
+  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS], ['HomeCard.tsx', HOME_CARD], ['furnishVisit.ts', FURNISH_VISIT], ['glyphs.ts', GLYPHS], ['Customizer.tsx', CUSTOMIZER], ['wardrobeWords.ts', WARDROBE_WORDS], ['Onboarding.tsx', ONBOARDING], ['onboarding/script.ts', ONBOARDING_SCRIPT], ['firstWalk.ts', FIRST_WALK], ['useFirstWalk.ts', FIRST_WALK_HOOK], ['FirstWalk.tsx', FIRST_WALK_CARD]] as const) {
     assert.doesNotMatch(code(src), /^(?:export )?(?:const|let|var) [^\n]*\btr(?:Parts)?\(/m, `${name}: no catalog word at load`)
   }
 })

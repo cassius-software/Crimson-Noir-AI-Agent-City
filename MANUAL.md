@@ -6845,18 +6845,20 @@ on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as p
 question, the greetings, the goal dialogue's frame, the conversation's waits, the ways to get a model and the chip)
 and the wardrobe's own words (its tabs, slot names, views, buttons, tattoo zones and what covers one, the shop locks,
 the look code row and an agent's frame and voice rows) and the first-visit card (Sloane's four questions and last
-line, the answers, the button that walks in, the build's progress and the skip link), with numbers in the language's
-own digits and separators. The
+line, the answers, the button that walks in, the build's progress and the skip link) and the first walk (each card's
+title, what Sloane asks, her hints, the plain words, the five questions' answers, the lent hand, the machine card,
+the strip and the markers' labels), with numbers in the language's own digits and separators. The
 wardrobe's choices are shown translated too (garments, cuts, accessories, designs, pronouns, voices), while what is
 stored, a look code and the console's `look set` keep the English names, so a code or a command works in every
 language. Sloane's goal chips are shown translated and send the English
 goal the engine reads; a goal typed in another language is not understood yet, and the card says so. Names
 stay as they are (a shop's, its lines', a home's, a person's). Words the city hands them ready made (a district's
 name, a toast, a caption, a quality tier's name, Sloane's team line, what an agent proposes, where a home stands, a
-rest's words, why a home waits, the goal engine's questions and plan, a mentor's nudge, the model's own words),
-Sloane's voice, the first walk and the console still speak English, and are next. On the first-visit card in another
-language Sloane's voice speaks the English of the line shown, as a film keeps its voices and subtitles the rest, and
-a configured model rewords English lines only (the card keeps the translated script's line).
+rest's words, why a home waits, the goal engine's questions and plan, a mentor's nudge, the model's own words, the
+touch buttons' labels, the readout of where Sloane thinks), Sloane's voice and the console still speak English, and
+are next. On the first-visit card and the first walk in another language Sloane's voice speaks the English of the
+line shown, as a film keeps its voices and subtitles the rest, and a configured model rewords English lines only
+(the card keeps the translated script's line).
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's

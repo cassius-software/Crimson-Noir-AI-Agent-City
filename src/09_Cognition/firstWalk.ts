@@ -17,12 +17,17 @@
  * this reads the simulation and never writes to it, and every moment comes from the clock values it is given, never
  * from Date.now, so a test can walk the six stages in a microsecond. The React side
  * (07_Execute_Actions/onboarding/useFirstWalk.ts, FirstWalk.tsx) feeds it and shows it.
+ * Its words are lines of the walk's catalog (src/lang/en/walk.ts and each language's): the card shows them in the
+ * page's language, and Sloane says them in English (`trEnglish`: the voice and a model's rewording are English), so
+ * each line Sloane says can be said again in the page's language from what made it (`lineOf`).
  * The look stage teaches what the city has for it: the wardrobe card (Customizer.tsx), on a map with shops
  * (01_Initialize_World/storefronts.ts) the shops' cards (StoreCard.tsx), and on a map with homes
  * (01_Initialize_World/properties.ts) a home's doorstep card (HomeCard.tsx); any one of them put away after it was open
  * finishes it, so its place in the order and the exit stay as they are.
  * What breaks if it is removed? The first run has no stages, no words and no notion of having been passed.
  */
+import type { MsgKey } from '../lang/catalog.ts'
+import { tr, trEnglish, type Say } from '../lang/store.ts'
 import type { InputFamily } from './tutorial.ts'
 
 export type { InputFamily } from './tutorial.ts'
@@ -68,7 +73,11 @@ export interface ControlWords {
   console: string
 }
 
-/** The nearest workplace from where the visitor stands, for the hint. */
+/**
+ * The nearest workplace from where the visitor stands, for the hint: its own name (as the city has it, without a
+ * leading "The": the line puts its own article before it), how far it is, metres, and which way on the compass
+ * ('north', 'south', 'east' or 'west').
+ */
 export interface WalkPlace { readonly name: string; readonly metres: number; readonly bearing: string }
 
 export interface FirstWalkOptions {
@@ -122,9 +131,18 @@ export interface Beat {
   readonly id: number
   readonly stage: Stage
   readonly kind: 'ask' | 'hint' | 'passed'
+  /** The line in English: Sloane speaks it, and a model's rewording (English too) may take its place. */
   readonly text: string
   /** The words a model's rewording must keep (a key, a button, a command). */
   readonly keep: readonly string[]
+  /** The workplace a hint on the indoor stage named (null for every other line), so the line can be said again in another language. */
+  readonly place: WalkPlace | null
+  /**
+   * The line as the card shows it in the page's language where that is not English (`lineOf`, set by the page:
+   * onboarding/useFirstWalk.ts); null in English, where the card shows `text`, which stays the English that is
+   * spoken and reworded.
+   */
+  readonly shown: string | null
 }
 
 /** What the card shows for a stage. */
@@ -144,36 +162,42 @@ export interface StageCard {
   readonly show: string
 }
 
-/** What the visitor does to turn the head and walk, in their own device's words. */
-function lookHow(o: FirstWalkOptions): { text: string; keep: string } {
-  switch (o.family) {
-    case 'keyboard': return { text: 'hold the mouse button down and drag', keep: 'drag' }
-    case 'pad': return { text: `push the ${o.words.look} stick`, keep: o.words.look }
-    case 'touch': return { text: 'drag one finger across the screen', keep: 'drag' }
-  }
+/** A stage's title, its button, what it is and the answers to its five W's: lines of the walk's catalog (src/lang/en/walk.ts). */
+const TITLE = { move: 'walk.titleMove', voice: 'walk.titleVoice', fleet: 'walk.titleFleet', work: 'walk.titleWork', style: 'walk.titleStyle', console: 'walk.titleConsole' } as const satisfies Record<Stage, MsgKey>
+const SHOW = { move: 'walk.showMove', voice: 'walk.showVoice', fleet: 'walk.showFleet', work: 'walk.showWork', style: 'walk.showStyle', console: 'walk.showConsole' } as const satisfies Record<Stage, MsgKey>
+const ELI5 = { move: 'walk.eli5Move', voice: 'walk.eli5Voice', fleet: 'walk.eli5Fleet', work: 'walk.eli5Work', style: 'walk.eli5Style', console: 'walk.eli5Console' } as const satisfies Record<Stage, MsgKey>
+const ANSWERS = {
+  move: ['walk.moveWho', 'walk.moveWhat', 'walk.moveWhen', 'walk.moveWhere', 'walk.moveWhy'],
+  voice: ['walk.voiceWho', 'walk.voiceWhat', 'walk.voiceWhen', 'walk.voiceWhere', 'walk.voiceWhy'],
+  fleet: ['walk.fleetWho', 'walk.fleetWhat', 'walk.fleetWhen', 'walk.fleetWhere', 'walk.fleetWhy'],
+  work: ['walk.workWho', 'walk.workWhat', 'walk.workWhen', 'walk.workWhere', 'walk.workWhy'],
+  style: ['walk.styleWho', 'walk.styleWhat', 'walk.styleWhen', 'walk.styleWhere', 'walk.styleWhy'],
+  console: ['walk.consoleWho', 'walk.consoleWhat', 'walk.consoleWhen', 'walk.consoleWhere', 'walk.consoleWhy'],
+} as const satisfies Record<Stage, readonly [MsgKey, MsgKey, MsgKey, MsgKey, MsgKey]>
+
+/** The visitor's name as a line takes it: whether there is one ({named}), and the name itself. */
+function named(name: string | undefined): { named: string; name: string } {
+  const n = name?.trim() ?? ''
+  return { named: n ? 'yes' : 'no', name: n }
 }
-function walkHow(o: FirstWalkOptions): { text: string; keep: string } {
-  switch (o.family) {
-    case 'keyboard': return { text: `walk a few steps with ${o.words.move} or the arrow keys`, keep: o.words.move }
-    case 'pad': return { text: `walk a few steps with the ${o.words.move} stick`, keep: o.words.move }
-    case 'touch': return { text: 'walk a few steps with the stick in the corner', keep: 'stick' }
-  }
+
+/**
+ * What the visitor does to turn the head and walk, in their own device's words (a piece of a sentence, put into the
+ * stage's line), and the word a model's rewording of the English line must keep.
+ */
+function lookHow(o: FirstWalkOptions, say: Say): { text: string; keep: string } {
+  return { text: say('walk.lookHow', { family: o.family, control: o.words.look }), keep: o.family === 'pad' ? o.words.look : 'drag' }
 }
-function pressHow(o: FirstWalkOptions, action: string): string {
-  return o.family === 'touch' ? `tap ${action}` : `press ${action}`
+function walkHow(o: FirstWalkOptions, say: Say): { text: string; keep: string } {
+  return { text: say('walk.walkHow', { family: o.family, control: o.words.move }), keep: o.family === 'touch' ? 'stick' : o.words.move }
 }
-const tap = (o: FirstWalkOptions): string => (o.family === 'touch' ? 'Tap' : 'Click')
 /** How a shop's card opens from inside the shop: B on a keyboard (E too, with no car near), the face button that enters a car on a pad, the Browse chip on touch. */
-function browseHow(o: FirstWalkOptions): string {
-  switch (o.family) {
-    case 'keyboard': return 'press B'
-    case 'pad': return `press ${o.words.interact}`
-    case 'touch': return 'tap Browse'
-  }
+function browseHow(o: FirstWalkOptions, say: Say): string {
+  return say('walk.browseHow', { family: o.family, control: o.words.interact })
 }
 /** How a home's doorstep card opens from inside the home: the shop's keys (B, E with no car near; the pad's enter button), and on touch the chip, which reads For sale. */
-function doorstepHow(o: FirstWalkOptions): string {
-  return o.family === 'touch' ? 'tap For sale' : browseHow(o)
+function doorstepHow(o: FirstWalkOptions, say: Say): string {
+  return say('walk.doorstepHow', { family: o.family, control: o.words.interact })
 }
 
 /**
@@ -210,12 +234,11 @@ const CONSOLE: readonly AssistControl[] = Object.freeze(['console'])
 const NONE: readonly AssistControl[] = Object.freeze([])
 
 /** The card's offer while it lends a hand (shown beside the keys, not spoken: Sloane's spoken hint comes later). */
-export function assistLine(s: Stage, o: Pick<FirstWalkOptions, 'family'>): string {
-  const button = o.family === 'touch' ? 'tap the button below' : 'use the button below'
+export function assistLine(s: Stage, o: Pick<FirstWalkOptions, 'family'>, say: Say = tr): string {
   switch (s) {
-    case 'fleet': return `Want a hand? Follow the marker to a parked car, or ${button} and I’ll take you there.`
-    case 'work': return `Want a hand? Follow the marker to a doorway, or ${button} and I’ll take you in.`
-    default: return `Want a hand? ${button.charAt(0).toUpperCase()}${button.slice(1)} and I’ll do it for you.`
+    case 'fleet': return say('walk.assistFleet', { family: o.family })
+    case 'work': return say('walk.assistWork', { family: o.family })
+    default: return say('walk.assist', { family: o.family })
   }
 }
 
@@ -234,81 +257,74 @@ export function available(s: Stage, city: FirstWalkOptions['city']): boolean {
 }
 
 /** The title of a stage, as the card's header shows it. */
-export function titleOf(s: Stage): string {
-  switch (s) {
-    case 'move': return 'Look and walk'
-    case 'voice': return 'Talk to Sloane'
-    case 'fleet': return 'The parked fleet'
-    case 'work': return 'Inside a workplace'
-    case 'style': return 'Your look'
-    case 'console': return 'The console'
-  }
+export function titleOf(s: Stage, say: Say = tr): string {
+  return say(TITLE[s])
 }
 
 /** The accessible path's button, per stage. */
-export function showOf(s: Stage): string {
-  switch (s) {
-    case 'move': return 'Walk for me'
-    case 'voice': return 'Plan one for me'
-    case 'fleet': return 'Take me to a car'
-    case 'work': return 'Take me inside'
-    case 'style': return 'Open the wardrobe'
-    case 'console': return 'Open the console'
-  }
+export function showOf(s: Stage, say: Say = tr): string {
+  return say(SHOW[s])
 }
 
-/** Sloane's line at a stage's start: the one thing to do, in the device's words, and the words a rewording must keep. */
-export function askFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readonly string[] } {
-  const name = o.name?.trim() ? `, ${o.name.trim()}` : ''
+/**
+ * Sloane's line at a stage's start: the one thing to do, in the device's words, and the words a rewording must keep
+ * (the English line's: a model rewords English only). Sentences the map adds or the device chooses are lines of their
+ * own, joined with a space.
+ */
+export function askFor(s: Stage, o: FirstWalkOptions, say: Say = tr): { text: string; keep: readonly string[] } {
   switch (s) {
     case 'move': {
-      const l = lookHow(o), w = walkHow(o)
-      return { text: `Welcome in${name}. Let’s start with your eyes and your feet: ${l.text} and the whole view turns with you; then ${w.text}.`, keep: [l.keep] }
+      const l = lookHow(o, say), w = walkHow(o, say)
+      return { text: say('walk.askMove', { ...named(o.name), look: l.text, walk: w.text }), keep: [l.keep] }
     }
     case 'voice':
-      return { text: `Now talk to me${name}. ${tap(o)} my name on the chip and tell me a goal in your own words, like “make it night”. I may ask a few questions to be sure what you mean, then I do what can be done now.`, keep: ['chip'] }
+      return { text: say('walk.askVoice', { ...named(o.name), family: o.family }), keep: ['chip'] }
     case 'fleet':
-      return { text: `See the cars? Find one that is parked, stand right by its door until a prompt appears, and ${pressHow(o, o.words.interact)} to get in. Drive a little; the car will not let you hurt anyone.`, keep: [o.words.interact] }
+      return { text: say('walk.askFleet', { family: o.family, control: o.words.interact }), keep: [o.words.interact] }
     case 'work':
-      return { text: 'Now go indoors. Sixteen workplaces have open doors on the street, from a robotics lab, a warehouse and a kitchen to a greenhouse, a control tower and a server vault. Step through any one of them.', keep: ['door'] }
+      return { text: say('walk.askWork'), keep: ['door'] }
     case 'style': {
-      const shops = o.city.stores === true ? ` Or walk into one of the shops on the street and ${browseHow(o)} to try its lines on; trying on is free.` : ''
-      const homes = o.city.homes === true ? ` Or step into a home for sale, a glass room on its own lot, and ${doorstepHow(o)} to read its deed; the smallest is free to claim.` : ''
-      return { text: `Now choose how you look${name}. ${tap(o)} Look at the end of my chip: pick your clothes and their colours, your hair, your skin, your face and your build, then press Done.${shops}${homes}`, keep: ['Look', 'Done'] }
+      const lines = [say('walk.askStyle', { ...named(o.name), family: o.family })]
+      if (o.city.stores === true) lines.push(say('walk.askStyleShops', { browse: browseHow(o, say) }))
+      if (o.city.homes === true) lines.push(say('walk.askStyleHomes', { doorstep: doorstepHow(o, say) }))
+      return { text: lines.join(' '), keep: ['Look', 'Done'] }
     }
-    case 'console':
-      if (o.family === 'touch') return { text: `Last one${name}, and then the city is yours. Open the Menu in the corner and tap Console: the city’s command line, where the city answers to typed words. The moment it opens, everything here is open to you.`, keep: ['Menu', 'Console'] }
+    case 'console': {
       // A pad has no ~ key: its own menu opens the console too, and the on-screen keys rise with it to type on.
-      if (o.family === 'pad') return { text: `Last one${name}, and then the city is yours. Open the console with the button on this card, or press ${o.words.console} and choose Console: the city’s command line, where the city answers to typed words, on keys that rise with it. The moment it opens, everything here is open to you.`, keep: ['console'] }
-      return { text: `Last one${name}, and then the city is yours. Press the ${o.words.console} key to open the console: the city’s command line, where the city answers to typed words. The moment it opens, everything here is open to you.`, keep: [o.words.console] }
+      const how = o.family === 'touch' ? say('walk.askConsoleTouch') : say(o.family === 'pad' ? 'walk.askConsolePad' : 'walk.askConsoleKeys', { control: o.words.console })
+      const keep = o.family === 'touch' ? ['Menu', 'Console'] : o.family === 'pad' ? ['console'] : [o.words.console]
+      return { text: [say('walk.askConsoleLast', named(o.name)), how, say('walk.askConsoleOpen')].join(' '), keep }
+    }
   }
 }
 
 /** Sloane's hint for a stage with no progress: the how again, more plainly. */
-export function hintFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readonly string[] } {
+export function hintFor(s: Stage, o: FirstWalkOptions, say: Say = tr): { text: string; keep: readonly string[] } {
   switch (s) {
     case 'move': {
-      const l = lookHow(o), w = walkHow(o)
-      return { text: `Nothing has moved yet. First ${l.text}, then ${w.text}; three steps is plenty.`, keep: [l.keep] }
+      const l = lookHow(o, say), w = walkHow(o, say)
+      return { text: say('walk.hintMove', { look: l.text, walk: w.text }), keep: [l.keep] }
     }
     case 'voice':
-      return { text: `My chip is the small card with my name on it. ${tap(o)} it, choose a goal, type a few words and send them; “make it night” works.`, keep: ['chip'] }
+      return { text: say('walk.hintVoice', { family: o.family }), keep: ['chip'] }
     case 'fleet':
-      return { text: `Cars park along the kerbs. Walk up to one until the prompt appears at the bottom of the screen, then ${pressHow(o, o.words.interact)}; the button on this card takes you to the nearest one.`, keep: [o.words.interact] }
+      return { text: say('walk.hintFleet', { family: o.family, control: o.words.interact }), keep: [o.words.interact] }
     case 'work': {
       const p = o.place?.() ?? null
-      const where = p ? `The nearest is ${p.name}, about ${Math.max(1, Math.round(p.metres))} metres to the ${p.bearing}; its door faces the street.` : 'A workplace is a low building with a wide open doorway on the street.'
-      return { text: `${where} Walk through the doorway and stop inside; the button on this card takes you there.`, keep: ['doorway'] }
+      const where = p ? say('walk.hintWorkNear', { room: p.name, metres: Math.max(1, Math.round(p.metres)), bearing: p.bearing }) : say('walk.hintWorkAny')
+      return { text: `${where} ${say('walk.hintWork')}`, keep: ['doorway'] }
     }
     case 'style': {
-      const shops = o.city.stores === true ? ` A shop works too: walk in, ${browseHow(o)}, and press Done when you have looked.` : ''
-      const homes = o.city.homes === true ? ` So does a home: step inside, ${doorstepHow(o)}, and press Done when you have read its deed.` : ''
-      return { text: `Look is the small word at the end of my chip. ${tap(o)} it, change anything you like or nothing at all, and press Done.${shops}${homes} The button on this card opens the wardrobe for you.`, keep: ['Look', 'Done'] }
+      const lines = [say('walk.hintStyle', { family: o.family })]
+      if (o.city.stores === true) lines.push(say('walk.hintStyleShops', { browse: browseHow(o, say) }))
+      if (o.city.homes === true) lines.push(say('walk.hintStyleHomes', { doorstep: doorstepHow(o, say) }))
+      lines.push(say('walk.hintStyleButton'))
+      return { text: lines.join(' '), keep: ['Look', 'Done'] }
     }
     case 'console':
-      if (o.family === 'touch') return { text: 'The Menu is the button marked Menu in the corner. Tap it, then tap Console at the top of the list; the button on this card opens it too.', keep: ['Menu', 'Console'] }
-      if (o.family === 'pad') return { text: `The button on this card opens the console; so does ${o.words.console}, then Console, with keys that rise with it. On a keyboard it is the key left of 1, under Esc.`, keep: ['console'] }
-      return { text: `The ${o.words.console} key is the one left of 1, under Esc. Press it once and the console drops down from the top of the screen; the button on this card opens it too.`, keep: [o.words.console] }
+      if (o.family === 'touch') return { text: say('walk.hintConsoleTouch'), keep: ['Menu', 'Console'] }
+      if (o.family === 'pad') return { text: say('walk.hintConsolePad', { control: o.words.console }), keep: ['console'] }
+      return { text: say('walk.hintConsoleKeys', { control: o.words.console }), keep: [o.words.console] }
   }
 }
 
@@ -316,100 +332,79 @@ export function hintFor(s: Stage, o: FirstWalkOptions): { text: string; keep: re
  * What a stage is, explained as to a five-year-old: two or three short sentences in small words, all true of the city
  * as it runs; the look stage names the shops and the homes only on a map that has them (`city.stores`, `city.homes`).
  */
-export function eli5Of(s: Stage, city?: FirstWalkOptions['city']): string {
-  switch (s) {
-    case 'move': return 'This is you, in the city. Turn your head to look around, and walk to go somewhere. The picture goes where you go.'
-    case 'voice': return 'I’m Sloane, the city’s helper. Tell me what you want in your own words, and I’ll do what I can.'
-    case 'fleet': return 'The city has cars. Find a parked one, get in and drive. Your car will never hurt anyone.'
-    case 'work': return 'The people of the city have jobs. Walk through an open door and watch them at work.'
-    case 'style': return `You choose how you look: your clothes, your hair, your skin, your face and your shape.${city?.stores === true ? ' Shops on the street sell clothes too, and trying them on is free.' : ''}${city?.homes === true ? ' You can even have a home: the homes on the street are for sale, and the smallest one is free.' : ''}`
-    case 'console': return 'The console is where you type to the city. Type a word, press Enter, and the city answers.'
-  }
+export function eli5Of(s: Stage, city?: FirstWalkOptions['city'], say: Say = tr): string {
+  if (s !== 'style') return say(ELI5[s])
+  return [say(ELI5.style), ...(city?.stores === true ? [say('walk.eli5StyleShops')] : []), ...(city?.homes === true ? [say('walk.eli5StyleHomes')] : [])].join(' ')
 }
 
-/** The five W's, in the order the card asks them. */
+/** The five W's, in the order the card asks them (names, not words: `askW` gives the question as the card shows it). */
 export const FIVE_WS = Object.freeze(['Who', 'What', 'When', 'Where', 'Why'] as const)
 export type W = (typeof FIVE_WS)[number]
 /** One of the five W's of a stage: the question word and its answer. */
 export interface FiveW { readonly w: W; readonly answer: string }
 
+/** One of the five W's as a question, in the page's language: "Who?". */
+export function askW(w: W, say: Say = tr): string {
+  return say('walk.w', { w: w.toLowerCase() })
+}
+
 /**
  * The five W's of a stage (who, what, when, where, why), each answered in a five-year-old's words, and nothing in them
  * that the city does not do (the shops only where `city.stores`, the homes only where `city.homes`).
  */
-export function fiveWsOf(s: Stage, city?: FirstWalkOptions['city']): readonly FiveW[] {
+export function fiveWsOf(s: Stage, city?: FirstWalkOptions['city'], say: Say = tr): readonly FiveW[] {
   const shops = city?.stores === true
   const homes = city?.homes === true
-  return Object.freeze(answersOf(s, shops, homes).map((answer, i) => Object.freeze({ w: FIVE_WS[i]!, answer })))
+  return Object.freeze(answersOf(s, shops, homes, say).map((answer, i) => Object.freeze({ w: FIVE_WS[i]!, answer })))
 }
 
 /** The answers to who, what, when, where and why, in that order. */
-function answersOf(s: Stage, shops: boolean, homes: boolean): readonly string[] {
-  switch (s) {
-    case 'move': return [
-      'You. You are a person in this city, standing on the street like everyone else, not a camera floating in the sky.',
-      'Looking and walking. Turn your head and the whole picture turns with you; walk, and you move through the city.',
-      'Right now, and any time after. There is no rush: if nothing happens for a few seconds, I show you which control to use.',
-      'Anywhere on the streets and pavements, and in through any open door.',
-      'Because everything else in the city is somewhere, and you have to get there first.',
-    ]
-    case 'voice': return [
-      'Me, Sloane, the city’s concierge. That is a grown-up word for a helper who looks after visitors like you.',
-      'A goal, in your own words, like “make it night”. I may ask you a few questions to be sure what you mean, then I change what I can, like the time of day, the picture or the sound, and write the rest down for you.',
-      'Whenever you want me. I am on my chip during this walk, and after it too.',
-      'On my chip: the small card with my name on it. Open it and tell me there.',
-      'Because the city is yours to direct, and that starts with me understanding what you want.',
-    ]
-    case 'fleet': return [
-      'The people of the city, and you. Cars of eight kinds drive, park and wait for a driver, and flying craft hop between pads on the rooftops.',
-      'A car you can drive. Before any car moves, it checks the city’s First Law: if a person is in the way, it stops. Yours keeps people safe too: while you drive, it passes right through them, and nobody is pushed.',
-      'When a car is parked. A parked car stays where it is until someone stands at its door and gets in; nobody drives off in one on their own.',
-      'Along the kerbs, where cars park. Stand right by a door until a prompt appears at the bottom of the screen, then do what it says.',
-      'Because it shows the city keeps its promise: the law sits under every wheel, so nobody gets hurt, and a readout counts every time a law steps in.',
-    ]
-    case 'work': return [
-      'The people of the city, at work. Some of them are agents: computer helpers that do real work, reading and answering, not pretending.',
-      'Jobs. They type, check things and talk at their stations, by a bench, a table or a bed, and the HUD counts who is at work.',
-      'Whenever you ask the city for something: the job ends up at a station like these, and you can walk in and watch it being done.',
-      'In sixteen kinds of workplace with open doors on the street, from a robotics lab, a warehouse and a kitchen to a greenhouse, a control tower and a server vault.',
-      'Because every job needs a place to be done. A robot, real or make-believe, can drive a body here too, over the joint bridge: this is where the make-believe and the real meet.',
-    ]
-    case 'style': return [
-      'You, and everyone else. Everyone on the street is dressed from the same wardrobe as you, and each person gets their own look, across all ten skin tones, with freckles on some and vitiligo on a few. Your own agents get a tab each, with a voice and a look.',
-      'Your look: your clothes and their colours, your hair, skin, face and build. It all comes from the city’s own business-casual wardrobe: suits, smart casual, pantsuits and skirt suits, with a jacket, shirt sleeves or a coat.',
-      'Any time. Look, at the end of my chip, opens the wardrobe during this walk and after it. Your look has a short code, so you can take it to another device or give it to a friend.',
-      `On the wardrobe card, which draws you just as you look on the street.${shops ? ' In a shop, while its card is open, the camera steps out and circles you like a mirror (not in a headset or a shared room).' : ''}${homes ? ' Inside a home for sale, its doorstep card shows the deed: the paper that says who owns it.' : ''}`,
-      `Because the city is yours, so you should look like you. Only the city’s own wardrobe can be worn: no typed word${shops ? ', no shared code and no shop' : ' and no shared code'} can dress anyone in anything else.${homes ? ' A home works the same way: its deed is one line in the city’s catalogue, kept in one place, so every card agrees on what is yours.' : ''}`,
-    ]
-    case 'console': return [
-      'You and the city. You type the words, and the city answers: the clock, the people, the cars, and the kernel underneath it all.',
-      'A command line: a place to tell the computer exactly what you mean, in words. help lists every command, and the console has its own language too, Crimson Noir Script: type noir and a line to try it.',
-      'Now, to finish this walk: the moment the console opens, the whole city is yours. After that, open it whenever you like.',
-      'At the top of the screen. It drops down over the city when you open it, and goes away again when you close it.',
-      'Because this city is a coding tool you live in, and telling a computer exactly what you mean is what you will do most here. Nothing you type can switch the laws off: underneath, a kernel called Ring-0 holds four laws in rank order, and every car, agent and command goes through them.',
-    ]
-  }
+function answersOf(s: Stage, shops: boolean, homes: boolean, say: Say): readonly string[] {
+  const [who, what, when, where, why] = ANSWERS[s]
+  if (s !== 'style') return [say(who), say(what), say(when), say(where), say(why)]
+  return [
+    say(who),
+    say(what),
+    say(when),
+    [say(where), ...(shops ? [say('walk.styleWhereShops')] : []), ...(homes ? [say('walk.styleWhereHomes')] : [])].join(' '),
+    [say(why, { shops: shops ? 'yes' : 'no' }), ...(homes ? [say('walk.styleWhyHomes')] : [])].join(' '),
+  ]
 }
 
-/** The card for a stage. */
-export function cardFor(s: Stage, o: FirstWalkOptions): StageCard {
-  return Object.freeze({ stage: s, index: STAGES.indexOf(s) + 1, count: STAGES.length, title: titleOf(s), ask: askFor(s, o).text, eli5: eli5Of(s, o.city), ws: fiveWsOf(s, o.city), show: showOf(s) })
+/** The card for a stage, in the page's language (`say`). */
+export function cardFor(s: Stage, o: FirstWalkOptions, say: Say = tr): StageCard {
+  return Object.freeze({ stage: s, index: STAGES.indexOf(s) + 1, count: STAGES.length, title: titleOf(s, say), ask: askFor(s, o, say).text, eli5: eli5Of(s, o.city, say), ws: fiveWsOf(s, o.city, say), show: showOf(s, say) })
 }
 
 /** Sloane's line when the city opens. */
-export function passedLine(name?: string): string {
-  const n = name?.trim() ? `, ${name.trim()}` : ''
-  return `The city is yours${n}. Everything you just did, you can do again any time; and I am on the chip whenever you want me.`
+export function passedLine(name?: string, say: Say = tr): string {
+  return say('walk.passed', named(name))
 }
 
-/** What the console prints when the walk ends: Sloane's line, where to go from here (its Close button on touch, where there is no Esc), and the way to Stage 2, the console lessons. */
+/**
+ * What the console prints when the walk ends: Sloane's line, where to go from here (its Close button on touch, where
+ * there is no Esc), and the way to Stage 2, the console lessons. The console speaks English in every language, so
+ * Sloane's line here is the English one.
+ */
 export function passedBanner(name?: string, family: InputFamily = 'keyboard'): readonly string[] {
   const away = family === 'touch' ? 'Close puts the console away' : 'Esc closes the console'
   return Object.freeze([
-    `Sloane: ${passedLine(name)}`,
+    `Sloane: ${passedLine(name, trEnglish)}`,
     `The city is open: nothing is held back any more. ${away}; help lists every command.`,
     'When you like, tutorial lists sixteen short lessons: Crimson Noir Script, then files and the shell.',
   ])
+}
+
+/**
+ * One of Sloane's lines said again in another language (`say`), from what made it: the stage's ask, its hint (naming
+ * the workplace the hint named when it was said, not the one nearest now) or the line when the walk is passed. The
+ * walk says its lines in English (they are spoken, and a model rewords English only); the card shows them this way in
+ * the page's language.
+ */
+export function lineOf(b: Pick<Beat, 'stage' | 'kind' | 'place'>, o: FirstWalkOptions, say: Say = tr): string {
+  if (b.kind === 'passed') return passedLine(o.name, say)
+  if (b.kind === 'hint') return hintFor(b.stage, { ...o, place: () => b.place }, say).text
+  return askFor(b.stage, o, say).text
 }
 
 /**
@@ -453,7 +448,7 @@ export class FirstWalk {
     this.#started = now
     this.#progress = now
     this.#since = now
-    this.#pending = this.#beat('ask', this.stage, askFor(this.stage, this.options))
+    this.#pending = this.#beat('ask', this.stage, askFor(this.stage, this.options, trEnglish))
   }
 
   get started(): boolean {
@@ -474,7 +469,7 @@ export class FirstWalk {
     return this.#done
   }
 
-  /** What the card shows now. */
+  /** What the card shows now, in the page's language. */
   get card(): StageCard {
     return cardFor(this.stage, this.options)
   }
@@ -564,12 +559,14 @@ export class FirstWalk {
     if (Number.isFinite(this.#lastSaid) && now - this.#lastSaid < (o.cooldownMs ?? WALK.cooldownMs)) return null
     this.#hinted.add(s)
     this.#lastSaid = now
-    return this.#beat('hint', s, hintFor(s, o))
+    // The workplace is asked once, and kept with the line: said again in another language, it names the same one.
+    const place = s === 'work' ? (o.place?.() ?? null) : null
+    return this.#beat('hint', s, hintFor(s, { ...o, place: () => place }, trEnglish), place)
   }
 
-  #beat(kind: Beat['kind'], stage: Stage, line: { text: string; keep: readonly string[] }): Beat {
+  #beat(kind: Beat['kind'], stage: Stage, line: { text: string; keep: readonly string[] }, place: WalkPlace | null = null): Beat {
     this.#said++
-    return Object.freeze({ id: this.#said, stage, kind, text: line.text, keep: Object.freeze([...line.keep]) })
+    return Object.freeze({ id: this.#said, stage, kind, text: line.text, keep: Object.freeze([...line.keep]), place, shown: null })
   }
 
   /** A stage is done: the next one starts, and Sloane says it (the console is finished only by `#pass`). */
@@ -586,7 +583,7 @@ export class FirstWalk {
     this.#assisting = false
     // Arriving at the last stage with the console already open is reaching it: the walk is passed at once.
     if (next === 'console' && this.#last?.consoleOpen === true) { this.#pass(); return }
-    this.#pending = this.#beat('ask', next, askFor(next, this.options))
+    this.#pending = this.#beat('ask', next, askFor(next, this.options, trEnglish))
   }
 
   /** The city is the visitor's: every stage counts as done, the hand is withdrawn, and Sloane says so. */
@@ -595,7 +592,7 @@ export class FirstWalk {
     this.#passed = true
     this.#assisting = false
     for (const s of STAGES) this.#done.add(s)
-    this.#pending = this.#beat('passed', 'console', { text: passedLine(this.options.name), keep: [] })
+    this.#pending = this.#beat('passed', 'console', { text: passedLine(this.options.name, trEnglish), keep: [] })
   }
 }
 

@@ -8,7 +8,10 @@
  * inside one of the workplaces, or at the console) and what the page reports outright (a goal sent to Sloane, a
  * console line run, the wardrobe, a shop's card or a home's doorstep card put away, the exit program's doors), asks it
  * once a second whether there is something to say and whether to lend a hand, and hands the line to the card and the
- * voice, in the model's rewording when one answers in time and keeps the words the line needs. When the walk is passed
+ * voice, in the model's rewording when one answers in time and keeps the words the line needs. The card's words are in
+ * the page's language; Sloane's lines are said in English (the voice is English, and a model rewords English only),
+ * and in another language each one is shown said again in it (`lineOf`, Beat.shown), with no rewording asked for; a
+ * language chosen mid-walk turns the card and the newest line at once. When the walk is passed
  * (the console reached) it writes the one record that keeps the city open on the next visit. It also reads the
  * visitor's machine for the first card (`machineOf`) and finds the walk's marker (`beaconOf`: the nearest parked car,
  * the nearest workplace's doorway), as plain data the host draws. It listens only; nothing here writes to the engine
@@ -24,7 +27,10 @@ import type { Engine } from '../engine.ts'
 import { glyph, isPadFamily, padMenuWord, type GlyphFamily } from '../glyphs.ts'
 import type { PadHand } from '../../04_Connect_Hardware/gamepad.ts'
 import { pageHand } from '../padNav.ts'
-import { FirstWalk, type Beat, type ControlWords, type Stage, type StageCard, type WalkEvent, type WalkPlace, type WalkReading } from '../../09_Cognition/firstWalk.ts'
+import { FirstWalk, lineOf, type Beat, type ControlWords, type Stage, type StageCard, type WalkEvent, type WalkPlace, type WalkReading } from '../../09_Cognition/firstWalk.ts'
+import { SOURCE } from '../../lang/locales.ts'
+import { tr } from '../../lang/store.ts'
+import { useLang } from '../../lang/useLang.ts'
 import { saveFirstWalkPassed } from './firstWalkStore.ts'
 import { familyOf } from './useMentor.ts'
 import { mustKeep, type Voice } from './voice.ts'
@@ -43,12 +49,15 @@ export function bearingOf(x0: number, z0: number, x: number, z: number): string 
   return Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 'east' : 'west') : dz >= 0 ? 'south' : 'north'
 }
 
-/** The nearest workplace's door from (x, z), named for the hint, or null when there is none. */
+/**
+ * The nearest workplace's door from (x, z), named for the hint, or null when there is none. The name is the room's own
+ * without a leading "The" (the hint's line puts its own article before it: "the Sanctuary", not "the The Sanctuary").
+ */
 export function nearestPlace(rooms: readonly { name: string; door: { x: number; z: number } }[], x: number, z: number): WalkPlace | null {
   let best: WalkPlace | null = null
   for (const r of rooms) {
     const metres = Math.hypot(r.door.x - x, r.door.z - z)
-    if (best === null || metres < best.metres) best = { name: `the ${r.name}`, metres, bearing: bearingOf(x, z, r.door.x, r.door.z) }
+    if (best === null || metres < best.metres) best = { name: r.name.replace(/^The /, ''), metres, bearing: bearingOf(x, z, r.door.x, r.door.z) }
   }
   return best
 }
@@ -80,17 +89,18 @@ export interface MachineReading {
   readonly level: number
 }
 
-const DEVICE_WORDS: Record<HardwareClass, string> = { phone: 'A phone', desktop: 'A laptop or desktop', workstation: 'A workstation' }
-const GRAPHICS_WORDS: Record<DeviceProfile['gpuClass'], string> = { mobile: 'phone graphics', integrated: 'built-in graphics', discrete: 'its own graphics card', unknown: '' }
 /** The quality tiers' range (governor.ts: −1 Lite up to 5 Peak). */
 const TIER_LOW = -1, TIER_HIGH = 5
 
-/** The machine as the first card says it: what the engine sized the city for and the tier it runs at now. */
+/**
+ * The machine as the first card says it, in the page's language (the walk's catalog: machineDevice, machineGraphics):
+ * what the engine sized the city for and the tier it runs at now (the tier's own name, as the governor gives it).
+ */
 export function machineOf(hardware: HardwareClass, gpu: DeviceProfile['gpuClass'], quality: { label: string; tier: number }): MachineReading {
   const tier = Number.isFinite(quality.tier) ? Math.min(TIER_HIGH, Math.max(TIER_LOW, Math.round(quality.tier))) : TIER_LOW
   return Object.freeze({
-    device: DEVICE_WORDS[hardware] ?? 'A computer',
-    graphics: GRAPHICS_WORDS[gpu] ?? '',
+    device: tr('walk.machineDevice', { device: hardware }),
+    graphics: gpu === 'mobile' || gpu === 'integrated' || gpu === 'discrete' ? tr('walk.machineGraphics', { gpu }) : '',
     picture: quality.label,
     level: (tier - TIER_LOW + 1) / (TIER_HIGH - TIER_LOW + 1),
   })
@@ -114,12 +124,14 @@ const percent = (done: number, total: number): number => (total > 0 ? Math.min(1
  */
 export function sloaneOf(b: BrainReadout): SloaneRow {
   const d = b.default
-  const text = b.brain === 'page' || b.brain === 'app' ? 'Thinking on this device'
-    : b.brain === 'server' ? (b.gateway ? 'Thinking off this machine' : 'Thinking with a model on this machine')
-      : d?.state === 'getting' ? `${d.step === 'keep' ? 'Keeping' : 'Getting'} her model, ${percent(d.done, d.total)}%`
-        : d?.state === 'checking' ? `The app checks her model, ${percent(d.done, d.total)}%`
-          : 'Ready to plan'
-  return Object.freeze({ text, detail: b.where })
+  const state = b.brain === 'page' || b.brain === 'app' ? 'device'
+    : b.brain === 'server' ? (b.gateway ? 'off' : 'server')
+      : d?.state === 'getting' ? (d.step === 'keep' ? 'keeping' : 'getting')
+        : d?.state === 'checking' ? 'checking'
+          : 'ready'
+  // The share as the language writes a percentage (42% in English, 42 % in French), from the whole percent counted.
+  const pct = d && (d.state === 'getting' || d.state === 'checking') ? percent(d.done, d.total) / 100 : 0
+  return Object.freeze({ text: tr('walk.brain', { state, pct }), detail: b.where })
 }
 
 /** The walk's marker: a place over the world and on the minimap the stage sends the visitor to (engine.ts setBeacon). */
@@ -144,7 +156,7 @@ export function beaconOf(stage: Stage | null, city: BeaconCity, x: number, z: nu
       const d = Math.hypot(c.x - x, c.z - z) + (c.mode === 'parked' ? 0 : 1e6)
       if (d < near) { near = d; best = c }
     }
-    return best ? { x: best.x, z: best.z, label: best.mode === 'parked' ? 'Parked car' : 'Car' } : null
+    return best ? { x: best.x, z: best.z, label: tr('walk.beacon', { kind: best.mode === 'parked' ? 'parked' : 'car' }) } : null
   }
   if (stage === 'work') {
     let best: BeaconCity['rooms'][number] | null = null, near = Number.POSITIVE_INFINITY
@@ -154,7 +166,7 @@ export function beaconOf(stage: Stage | null, city: BeaconCity, x: number, z: nu
     }
     // One short word for every room: the names run to fifty letters, too wide for a chip over the world on a phone
     // (Sloane's hint names the nearest one in full).
-    return best ? { x: best.door.x, z: best.door.z, label: 'Workplace door' } : null
+    return best ? { x: best.door.x, z: best.door.z, label: tr('walk.beacon', { kind: 'door' }) } : null
   }
   return null
 }
@@ -204,6 +216,10 @@ const PERF_NOW = (): number => performance.now()
 const WALL_NOW = (): number => Date.now()
 
 export function useFirstWalk({ active, engine, hud, family, name, voice, termOpen, now = PERF_NOW, wallClock = WALL_NOW, timing }: FirstWalkProps): FirstWalkState {
+  // The page's language: the card's words follow it. Sloane's lines are said in English (the voice is English, and a
+  // model rewords English only) and, in another language, shown in it (Beat.shown).
+  const lang = useLang()
+  const english = lang.tag === SOURCE
   const walk = useRef<FirstWalk | null>(null)
   const [beat, setBeat] = useState<Beat | null>(null)
   const [stage, setStage] = useState<Stage | null>(null)
@@ -212,8 +228,8 @@ export function useFirstWalk({ active, engine, hud, family, name, voice, termOpe
   const [passed, setPassed] = useState(false)
   /** The pass written once, whatever renders follow. */
   const kept = useRef(false)
-  const latest = useRef({ hud, family, name, voice, timing, termOpen, wallClock })
-  useEffect(() => { latest.current = { hud, family, name, voice, timing, termOpen, wallClock } }, [hud, family, name, voice, timing, termOpen, wallClock])
+  const latest = useRef({ hud, family, name, voice, timing, termOpen, wallClock, english })
+  useEffect(() => { latest.current = { hud, family, name, voice, timing, termOpen, wallClock, english } }, [hud, family, name, voice, timing, termOpen, wallClock, english])
 
   /** The React state follows the walk (its stage, whether it lends a hand, the pass), without a render per reading. */
   const sync = useCallback(() => {
@@ -274,8 +290,12 @@ export function useFirstWalk({ active, engine, hud, family, name, voice, termOpe
       const b = w.tick(now())
       sync()
       if (!b) { if (w.passed) window.clearInterval(id); return }
-      setBeat(b)
+      const inEnglish = latest.current.english
+      setBeat(inEnglish ? b : { ...b, shown: lineOf(b, w.options) })
       ctl?.abort()
+      ctl = null
+      // A model rewords English lines only: in another language the card keeps the script's line, in that language.
+      if (!inEnglish) return
       const own = new AbortController()
       ctl = own
       void latest.current.voice.say(b.text, own.signal).then((s) => {
@@ -288,6 +308,15 @@ export function useFirstWalk({ active, engine, hud, family, name, voice, termOpe
       ctl?.abort()
     }
   }, [ready, engine, now, sync])
+
+  // A language chosen mid-walk: the card's words, and Sloane's newest line said again in it (or the English line again,
+  // the model's rewording if one came).
+  useEffect(() => {
+    const w = walk.current
+    if (!w) return
+    setCard(w.passed ? null : w.card)
+    setBeat((cur) => (cur === null ? null : english ? (cur.shown === null ? cur : { ...cur, shown: null }) : { ...cur, shown: lineOf(cur, w.options) }))
+  }, [lang, english])
 
   const note = useCallback((e: WalkEvent) => { walk.current?.note(e, now()); sync() }, [now, sync])
   const line = useCallback((_text: string) => { note('console') }, [note])

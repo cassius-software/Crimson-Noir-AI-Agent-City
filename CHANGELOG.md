@@ -17,6 +17,24 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, seventh slice: the first walk.** The first walk's words come from the catalogs
+  (`src/lang/en/walk.ts`, 105 lines): each of the six cards' title and button, what Sloane asks and her hints for
+  every kind of control, the plain words, the five questions and their answers, the lent hand's line, the machine
+  card (the device, its graphics and how Sloane thinks), the strip, the count, the markers' labels and the line that
+  says the walk has no skip. The walk's script makes each line when asked (`09_Cognition/firstWalk.ts` `lineOf`, `cardFor`),
+  so a switch of language turns the card and Sloane's newest line at once. As on the first-visit card, Sloane's voice
+  says the English of each line and a configured model rewords English lines only; the card shows the line in the
+  page's language. What the city hands the walk ready made stays as it is: a workplace's name, a quality tier's
+  name, the touch buttons' labels (a line quotes "Enter car" as the button prints it), the readout of where Sloane
+  thinks (the console's line, marked as English for a screen reader) and the line printed in the console when the
+  walk is passed. A goal is still read in English, and the walk says so where it asks for one. English reads word for
+  word as before but for two fixes: "about 1 metre" (it said "1 metres"), and a workplace whose name starts with
+  "The" is no longer "the The Sanctuary"; a long way is written with its comma ("1,234 metres").
+  `09_Cognition/firstWalkWords.test.ts` holds every line to the old templates over each stage, kind of control,
+  name, map and workplace (more than 2,000 lines), and a sample in each language. French, Spanish, Brazilian
+  Portuguese and German have every line, still previews written by Claude and not yet read by a native speaker.
+  Photographed in a local browser: French at 1280x720, and German on an upright phone (390x844) switched to English
+  from the Menu's Language item, with no error and nothing overflowing.
 - **Languages, sixth slice: the first visit.** The first-visit card's words come from the catalogs
   (`src/lang/en/onboarding.ts`, 42 lines): Sloane's four questions and last line, the answers a newcomer taps (the
   five parts of the city, the three times of day, sound on or off) and what is said of each, the name field, the

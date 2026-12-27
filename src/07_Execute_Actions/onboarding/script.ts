@@ -14,8 +14,7 @@ import { REGIONS, ZONE, type Zone } from '../../01_Initialize_World/lakefront.ts
 import { zoneOf } from '../../01_Initialize_World/lakefrontPack.ts'
 import type { Profile } from '../../05_Observe_Environment/profile.ts'
 import type { MsgKey } from '../../lang/catalog.ts'
-import type { Args } from '../../lang/message.ts'
-import { tr } from '../../lang/store.ts'
+import { tr, type Say } from '../../lang/store.ts'
 
 /** The concierge's name: Sloane (they/them), the one voice the page greets, guides and nudges with. */
 export const CONCIERGE_NAME = 'Sloane'
@@ -56,8 +55,6 @@ export const NO_ANSWERS: Answers = Object.freeze({ name: '', place: null, hour: 
 /** What English calls the visitor who would rather not give a name (another language may use no word for them). */
 export const NO_NAME = 'friend'
 
-/** How a line's words are made: `tr` (the language in use, the default) or `trEnglish` (English, for the voice). */
-export type Say = (key: MsgKey, args?: Args) => string
 
 /**
  * Sloane's line for a step, given the answers so far (plain words, one or two short sentences), in the language in

@@ -125,6 +125,12 @@ export function tr(key: MsgKey, args?: Args): string {
 }
 
 /**
+ * A way of saying a line: `tr` (the page's language) or `trEnglish` (English, for a line spoken aloud or handed to a
+ * model). Code that builds sentences from lines takes one, so the same code writes the card's words and the voice's.
+ */
+export type Say = (key: MsgKey, args?: Args) => string
+
+/**
  * A line in English whatever the language in use, as tr would write it in English: for words that go where only
  * English is read or heard (a configured model, which is asked and answers in English; Sloane's voice, which speaks
  * English while the card shows the player's language). The key itself where the line is missing or will not format.

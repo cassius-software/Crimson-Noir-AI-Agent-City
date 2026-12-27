@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { BRAIN_UNKNOWN, type BrainDefault, type BrainReadout } from '../../09_Cognition/brainReadout.ts'
 import { PROGRAM } from '../../09_Cognition/firstWalk.ts'
+import { EN } from '../../lang/en/index.ts'
 import { TICK_MS, beaconOf, bearingOf, machineOf, nearestPlace, sloaneOf, wordsOf } from './useFirstWalk.ts'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -33,8 +34,11 @@ test('the hook\'s readers: the device\'s words from the glyphs, a bearing, the n
   assert.equal(bearingOf(0, 0, 1, -10), 'north')
   assert.equal(bearingOf(0, 0, 1, 10), 'south')
   const rooms = [{ name: 'Medical Triage Clinic', door: { x: 100, z: 0 } }, { name: 'Executive Boardroom', door: { x: 0, z: -30 } }]
-  assert.deepEqual(nearestPlace(rooms, 0, 0), { name: 'the Executive Boardroom', metres: 30, bearing: 'north' })
-  assert.deepEqual(nearestPlace(rooms, 90, 0), { name: 'the Medical Triage Clinic', metres: 10, bearing: 'east' })
+  // The room's own name: the hint's line puts the article before it (walk hintWorkNear, "the {room}"), so a name that
+  // starts with one loses it there ("the Sanctuary", never "the The Sanctuary").
+  assert.deepEqual(nearestPlace(rooms, 0, 0), { name: 'Executive Boardroom', metres: 30, bearing: 'north' })
+  assert.deepEqual(nearestPlace(rooms, 90, 0), { name: 'Medical Triage Clinic', metres: 10, bearing: 'east' })
+  assert.equal(nearestPlace([{ name: 'The Sanctuary: Ring-0 Executive Console Deck', door: { x: 0, z: 5 } }], 0, 0)?.name, 'Sanctuary: Ring-0 Executive Console Deck')
   assert.equal(nearestPlace([], 0, 0), null)
   assert.equal(TICK_MS, 1000)
 })
@@ -350,9 +354,10 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /const strip = visible && foldable && slot !== null && createPortal\(\n\s+<>\n\s+<button\n/)
   // Beside the strip, a live region tells each new line, folded or open (the open card's line is then not one too),
   // and an unread line is in the strip's name; a fold that takes the focused card away gives the focus to the strip.
-  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{CONCIERGE_NAME\}: \{line\}<\/span>/)
+  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{speaker\} \{line\}<\/span>/)
+  assert.match(card, /const speaker = tr\('walk\.speaker', \{ concierge: CONCIERGE_NAME \}\)/)
   assert.match(card, /aria-live=\{foldable \? undefined : 'polite'\} data-walk-line>/)
-  assert.match(card, /\$\{unread \? ` A new line from \$\{CONCIERGE_NAME\}\.` : ''\}/)
+  assert.match(card, /\.\.\.\(unread \? \[tr\('walk\.stripUnread', \{ concierge: CONCIERGE_NAME \}\)\] : \[\]\)/)
   assert.match(card, /if \(!document\.activeElement \|\| document\.activeElement === document\.body\) stripRef\.current\?\.focus\(\{ preventScroll: true \}\)/)
   assert.match(card, /if \(!shown \|\| !open\) return strip \|\| null\n/)
   assert.match(card, /<>\n\s+\{strip\}\n/)
@@ -382,12 +387,12 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /const below = !pill \|\| el\.getBoundingClientRect\(\)\.top >= pill\.getBoundingClientRect\(\)\.bottom - 1\n/)
   assert.match(card, /\$\{through \? 'pointer-events-none' : 'pointer-events-auto'\}/)
   assert.match(card, /<div className="flex shrink-0 flex-wrap items-center gap-2 \[&>button\]:pointer-events-auto">/)
-  assert.match(card, /\{foldable && <button type="button" onClick=\{\(\) => setMore\(\(m\) => !m\)\} aria-expanded=\{more\} className="noir-button" data-walk-more>\{more \? 'Less' : 'More'\}<\/button>\}/)
+  assert.match(card, /\{foldable && <button type="button" onClick=\{\(\) => setMore\(\(m\) => !m\)\} aria-expanded=\{more\} className="noir-button" data-walk-more>\{more \? tr\('walk\.less'\) : tr\('walk\.more'\)\}<\/button>\}/)
   // A fold is not a close: nothing in the card ends the walk or reports to it but the stage's own button (the hook's
   // props), and the strip stays on screen with the stage's number and title.
   const calls = [...shown(card).matchAll(/\bon[A-Z]\w*\(/g)].map((m) => m[0])
   assert.deepEqual([...new Set(calls)].sort(), ['onOutside(', 'onShow('].sort())
-  assert.match(card, /\{card\.index\} of \{card\.count\}<\/span>\n\s+<span className="min-w-0 truncate font-semibold text-noir-titanium-100">\{card\.title\}<\/span>/)
+  assert.match(card, /\{tr\('walk\.count', \{ index: card\.index, count: card\.count \}\)\}<\/span>\n\s+<span className="min-w-0 truncate font-semibold text-noir-titanium-100">\{card\.title\}<\/span>/)
   // The HUD's layer stands over the touch layer and under Sloane's, so the strip (and the HUD's other few buttons)
   // take their taps on a phone, where the look area covers half the screen.
   const hudZ = Number(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-noir-text /.exec(hud)?.[1])
@@ -438,8 +443,8 @@ test('the card has no close, no skip and no key that puts it away; every stage h
   assert.doesNotMatch(src, /<button[^>]*>\s*(?:Close|Skip|Dismiss|Later|Not now)\b/i)
   assert.match(src, /data-walk-show/)
   // The five W's, one at a time: the button names the next one (Who? What? When? Where? Why?), and each answer shows its W.
-  assert.match(src, /data-walk-w=\{card\.ws\[ws\]!\.w\}>\{card\.ws\[ws\]!\.w\}\?<\/button>/)
-  assert.match(src, /\{w\.w\}\?<\/span> \{w\.answer\}/)
+  assert.match(src, /data-walk-w=\{card\.ws\[ws\]!\.w\}>\{askW\(card\.ws\[ws\]!\.w\)\}<\/button>/)
+  assert.match(src, /\{askW\(w\.w\)\}<\/span> \{w\.answer\}/)
   assert.match(src, /\{card\.eli5\}/)
   assert.doesNotMatch(src, /data-walk-why|card\.whys|eli8|And why\?/, 'the five W\'s, not five whys')
   assert.doesNotMatch(src, /data-walk-run|data-walk-line-button|onType|onRun/, 'no program on the card any more')
@@ -457,10 +462,14 @@ test('the card has no close, no skip and no key that puts it away; every stage h
   assert.match(src, /const brain = useSyncExternalStore\(subscribeBrain, readBrain, readBrain\)\s+const row = sloaneOf\(brain\)/)
   assert.match(src, /data-walk-brain=\{brain\.brain \?\? 'unknown'\} data-walk-where=\{row\.detail\}/)
   // The line once to a screen reader: the shown words and their title hidden from it, the words and the line said once.
-  assert.match(src, /<span aria-hidden="true" title=\{row\.detail\}>\{row\.text\}<\/span>\s+<span className="sr-only">\{row\.text\}: \{row\.detail\}<\/span>/)
+  // The readout's line is English on every page (the console's words): a reader is told so, and voices it as English.
+  assert.match(src, /<span aria-hidden="true" title=\{row\.detail\}>\{row\.text\}<\/span>\n[^\n]*\{\/\*[^\n]*\*\/\}\n\s+<span className="sr-only">\{row\.text\}: <span lang="en">\{row\.detail\}<\/span><\/span>/)
   assert.match(src, /<SloaneBrainRow \/>/)
   assert.doesNotMatch(src, /installed\(|\.answer\(|\.load\(|job\.start|bindBrain|lookState|\.models\(/, 'the card reads the readout and nothing else of the mind')
   const text = shown(src)
   assert.doesNotMatch(text, /[Tt]utorial|lesson/, 'Sloane calls it a walk')
-  assert.match(text, /No skip: the city opens the moment you reach the console, on the last card\./)
+  // The walk's words are in its catalog (src/lang/en/walk.ts), and none of them calls it a tutorial or a lesson either.
+  for (const [key, line] of Object.entries(EN.walk)) assert.doesNotMatch(line, /[Tt]utorial|[Ll]esson/, `walk.${key}: Sloane calls it a walk`)
+  assert.match(src, /\{tr\('walk\.noSkip'\)\}/)
+  assert.equal(EN.walk.noSkip, 'No skip: the city opens the moment you reach the console, on the last card.')
 })

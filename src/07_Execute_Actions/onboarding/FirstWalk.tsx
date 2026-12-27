@@ -29,12 +29,15 @@
  * stage is, the five W's). That short card takes touches on its buttons only: a finger dragged across its words turns the
  * view, as the first stage asks, and folds it. Folding puts nothing away for good: the strip has no close either, and
  * the walk still ends only at the console.
+ * Its words are in the page's language (the walk's catalog, src/lang/en/walk.ts): the stage's card as the hook hands it
+ * over, Sloane's line as shown (`beat.shown`, said again in the page's language; the English line where that is
+ * English) and the card's own words; Sloane's voice says the English line (`beat.text`) in every language.
  * What breaks if it is removed? The walk has no face: Sloane's lines are heard but never seen, and a visitor without
  * a keyboard or a mouse has no way through it.
  */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react'
 import { createPortal } from 'react-dom'
-import { assistControlsOf, assistLine, type AssistControl, type Beat, type StageCard } from '../../09_Cognition/firstWalk.ts'
+import { askW, assistControlsOf, assistLine, type Beat, type StageCard } from '../../09_Cognition/firstWalk.ts'
 import { besideRoom } from '../Concierge.tsx'
 import { glyph, glyphKind, type GlyphFamily } from '../glyphs.ts'
 import { GlyphKey } from '../Hud.tsx'
@@ -45,9 +48,8 @@ import { sloaneOf, type MachineReading } from './useFirstWalk.ts'
 import { familyOf } from './useMentor.ts'
 import { FOLD_METRES, UNMEASURED, fitLines } from './walkFold.ts'
 import { insideKeys } from '../../04_Connect_Hardware/keyboardSense.ts'
-
-/** What each key the card shows while it lends a hand does, in a word or two. */
-const CONTROL_WORD: Record<AssistControl, string> = { look: 'Look', move: 'Walk', interact: 'Get in', console: 'Console' }
+import { tr } from '../../lang/store.ts'
+import { useLang } from '../../lang/useLang.ts'
 
 /** Where the card stands (full class strings, so Tailwind sees them). The card is inside the text size's zoom
  *  (index.css `.ui-zoom`), like the HUD it keeps clear of: the HUD's wide readout is 18 rem wide and about 14 rem tall
@@ -123,7 +125,8 @@ function SloaneBrainRow(): JSX.Element {
       <dt className="text-noir-titanium-300">{CONCIERGE_NAME}</dt>
       <dd className="text-noir-titanium-100" data-walk-brain={brain.brain ?? 'unknown'} data-walk-where={row.detail}>
         <span aria-hidden="true" title={row.detail}>{row.text}</span>
-        <span className="sr-only">{row.text}: {row.detail}</span>
+        {/* The readout's line is the console's, in English on every page: marked so a reader voices it as English. */}
+        <span className="sr-only">{row.text}: <span lang="en">{row.detail}</span></span>
       </dd>
     </>
   )
@@ -174,6 +177,7 @@ export interface FirstWalkCardProps {
 }
 
 export function FirstWalkCard({ visible, card, beat, assisting = false, family = 'keyboard', machine = null, overlay, termOpen, onShow, onSay, crowded = false, driving = false, zoom = 1, travelled }: FirstWalkCardProps): JSX.Element | null {
+  useLang()
   const compact = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const sideways = useSyncExternalStore(SIDEWAYS.subscribe, SIDEWAYS.matches, SIDEWAYS.server)
   const tight = squeezedAt(zoom)
@@ -265,7 +269,9 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
   // The strip, in the HUD's own column under its header (a portal: it is drawn with the HUD's panels and zoomed with
   // them, and stays while Sloane's open card has this card step aside): the stage's number and title, and a tap opens
   // or folds the card. It is not shown where the card itself is put away whole (the wardrobe, a shop's card, a halt).
-  const line = beat && beat.stage === card.stage ? beat.text : card.ask
+  const line = beat && beat.stage === card.stage ? (beat.shown ?? beat.text) : card.ask
+  const region = tr('walk.region', { index: card.index, count: card.count, title: card.title })
+  const speaker = tr('walk.speaker', { concierge: CONCIERGE_NAME })
   // With the strip the line is told from beside it (a live region that stays while the card folds and opens), so a
   // reader hears each new line, folded or not; the open card's own line is then not a live region too.
   const strip = visible && foldable && slot !== null && createPortal(
@@ -275,20 +281,20 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
       type="button"
       onClick={() => { setFolded(open && shown); setUnread(false) }}
       aria-expanded={open && shown}
-      aria-label={`Your first walk, ${card.index} of ${card.count}: ${card.title}.${unread ? ` A new line from ${CONCIERGE_NAME}.` : ''} ${open && shown ? 'Fold' : 'Show'} ${CONCIERGE_NAME}’s line.`}
+      aria-label={[`${region}.`, ...(unread ? [tr('walk.stripUnread', { concierge: CONCIERGE_NAME })] : []), tr('walk.stripToggle', { open: open && shown ? 'yes' : 'no', concierge: CONCIERGE_NAME })].join(' ')}
       data-walk-strip={card.stage}
       data-walk-unread={unread || undefined}
       data-walk-assist={assisting || undefined}
       className="noir-glass pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 rounded-noir-panel px-3 py-1.5 text-start font-noir-text text-[12px] leading-4 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
     >
       <span className={`inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson ${unread || assisting ? 'animate-pulse motion-reduce:animate-none' : ''}`} aria-hidden="true" />
-      <span className="shrink-0 tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
+      <span className="shrink-0 tabular-nums text-noir-titanium-300">{tr('walk.count', { index: card.index, count: card.count })}</span>
       <span className="min-w-0 truncate font-semibold text-noir-titanium-100">{card.title}</span>
       <svg viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 text-noir-titanium-300 ${open && shown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M2.5 4.5 6 8l3.5-3.5" />
       </svg>
     </button>
-    <span className="sr-only" role="status" aria-live="polite" data-walk-told>{CONCIERGE_NAME}: {line}</span>
+    <span className="sr-only" role="status" aria-live="polite" data-walk-told>{speaker} {line}</span>
     </>,
     slot,
   )
@@ -347,7 +353,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
         <section
           ref={cardRef}
           role="region"
-          aria-label={`Your first walk, ${card.index} of ${card.count}: ${card.title}`}
+          aria-label={region}
           data-walk={card.stage}
           data-walk-index={card.index}
           data-walk-through={through || undefined}
@@ -359,8 +365,8 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             <>
               <header className="flex items-center gap-2">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson" aria-hidden="true" />
-                <span className="noir-label">Your first walk</span>
-                <span className="ms-auto text-[12px] tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
+                <span className="noir-label">{tr('walk.yourFirstWalk')}</span>
+                <span className="ms-auto text-[12px] tabular-nums text-noir-titanium-300">{tr('walk.count', { index: card.index, count: card.count })}</span>
               </header>
               <div className="flex gap-1" aria-hidden="true">
                 {Array.from({ length: card.count }, (_, i) => (
@@ -371,15 +377,15 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             </>
           )}
           <p ref={lineRef} className={`shrink-0 text-[15px] leading-5 text-noir-titanium-100 ${brief ? 'line-clamp-3' : ''}`} style={brief ? { WebkitLineClamp: fit.lines } : undefined} aria-live={foldable ? undefined : 'polite'} data-walk-line>
-            <span className="text-noir-titanium-300">{CONCIERGE_NAME}: </span>{line}
+            <span className="text-noir-titanium-300">{speaker} </span>{line}
           </p>
           {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-200">{card.eli5}</p>}
 
           {!brief && machine && card.index === 1 && (
-            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label="Your machine" data-walk-machine>
-              <dt className="text-noir-titanium-300">Device</dt>
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label={tr('walk.yourMachine')} data-walk-machine>
+              <dt className="text-noir-titanium-300">{tr('walk.device')}</dt>
               <dd className="text-noir-titanium-100">{machine.device}{machine.graphics ? `, ${machine.graphics}` : ''}</dd>
-              <dt className="text-noir-titanium-300">Picture</dt>
+              <dt className="text-noir-titanium-300">{tr('walk.picture')}</dt>
               <dd className="flex items-center gap-2 text-noir-titanium-100">
                 <span className="tabular-nums">{machine.picture}</span>
                 <span className="h-1 w-16 overflow-hidden rounded-full bg-noir-control-edge" aria-hidden="true">
@@ -395,7 +401,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
               {keys.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
                   {keys.map((k) => (
-                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c, family)} />{CONTROL_WORD[k.c]}</span>
+                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c, family)} />{tr('walk.control', { control: k.c })}</span>
                   ))}
                 </div>
               )}
@@ -404,19 +410,19 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
           )}
 
           {!brief && ws > 0 && (
-            <ol className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-noir-titanium-200" aria-label="Who, what, when, where and why" data-walk-ws={ws}>
-              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-s-2 border-noir-control-edge ps-2.5"><span className="font-semibold text-noir-titanium-100">{w.w}?</span> {w.answer}</li>)}
+            <ol className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-noir-titanium-200" aria-label={tr('walk.fiveWs')} data-walk-ws={ws}>
+              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-s-2 border-noir-control-edge ps-2.5"><span className="font-semibold text-noir-titanium-100">{askW(w.w)}</span> {w.answer}</li>)}
             </ol>
           )}
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 [&>button]:pointer-events-auto">
             {!brief && ws < card.ws.length && (
-              <button type="button" onClick={() => setWs((n) => n + 1)} className="noir-button" data-walk-w={card.ws[ws]!.w}>{card.ws[ws]!.w}?</button>
+              <button type="button" onClick={() => setWs((n) => n + 1)} className="noir-button" data-walk-w={card.ws[ws]!.w}>{askW(card.ws[ws]!.w)}</button>
             )}
             <button type="button" onClick={onShow} className={`noir-button ${assisting ? 'is-active walk-assist' : ''}`} data-walk-show data-walk-assist={assisting || undefined}>{card.show}</button>
-            {foldable && <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="noir-button" data-walk-more>{more ? 'Less' : 'More'}</button>}
+            {foldable && <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="noir-button" data-walk-more>{more ? tr('walk.less') : tr('walk.more')}</button>}
           </div>
-          {!brief && <p className="text-[11px] leading-4 text-noir-titanium-300">No skip: the city opens the moment you reach the console, on the last card.</p>}
+          {!brief && <p className="text-[11px] leading-4 text-noir-titanium-300">{tr('walk.noSkip')}</p>}
         </section>
       </div>
     </>
