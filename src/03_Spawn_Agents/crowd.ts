@@ -36,7 +36,7 @@ import { bodyTalk, bodyVertex, crowdHash } from './crowdBody.ts'
 import { faceHair, faceScar, faceSkin } from './crowdFace.ts'
 import { tattoo, tattooZones } from './crowdTattoo.ts'
 import { PLAYER_INDEX, VARIANTS, agentQuota } from './crowdCompute.ts'
-import { LIP_BARE, STUD_METALNESS } from './faceMarks.ts'
+import { LIP_BARE, LUMA, SCAR_BROWS, STUD_METALNESS } from './faceMarks.ts'
 import { BODY_NAMES, BONE, FACE, GARMENT, HEIGHT_BASE, JACKET_HEM, LANDMARK, LOWER_PAINT, PIECE, RIG_REST, RIG_WEAR, SLOT, humanoidMesh, type HumanoidMesh } from './humanoid.ts'
 import {
   FACIAL_HAIR, HAIR_PIECE_STYLES, HAIR_TEXTURE, HAIR_TEXTURE_BITS, HAIR_TEXTURE_STYLES, HEADWEAR, HEARING, LAYER, LOOK_HASHED_HEARING, PROSTHETIC, LOOK_FIELD, LOOK_FIELD_HIGH, LOOK_HASHED_COLOUR,
@@ -45,7 +45,7 @@ import {
   FOOTWEAR, FOOTWEAR_FEATURES, FOOTWEAR_STREET_PACKED, FRAMES, FRAME_FINISH, TORTOISE_LIGHT, WATCH, LAPEL_PIN, SLEEVES, LEGWEAR, LEGWEAR_VEIL,
   SHOE_FINISH_ROUGHNESS, SHOE_FINISH_SHADE, SHOE_FINISH_STREET_PACKED, TIE_STYLE, BAG_STYLE, BAG_STYLE_ROUGHNESS, BAG_STREET_PACKED,
   UMBRELLA, HEADPHONES, HEEL, LOOK_HASHED_UMBRELLA, LOOK_HASHED_HEADPHONES, LOOK_HASHED_HEEL, STREET_HEEL_BODIES,
-  DYE_FROM, DYED_BROW, LIP_FINISH_COVER, LIP_FINISH_ROUGHNESS, STUD_ROUGHNESS,
+  DYE_FROM, DYED_BROW, HIGHLIGHT, LIP_FINISH_COVER, LIP_FINISH_ROUGHNESS, STUD_ROUGHNESS,
   type LookFaceSlider, type LookSlider, type LookSlot, type PaletteName,
 } from './look.ts'
 import { TATTOO_INK, TATTOO_LEG_ZONES, TATTOO_SLEEVE } from './tattoo.ts'
@@ -105,6 +105,8 @@ export function bodyGeometry(variant: number, detailed = true): BufferGeometry {
 
 /** Metres per step of the height slider (look.ts WARDROBE.stature). */
 const STATURE_STEP = (WARDROBE.stature.max - WARDROBE.stature.min) / (WARDROBE.stature.steps - 1)
+/** The wardrobe varying's last bit, over the wardrobe word's eight, the hair's paint and the headwear's three: a bob over long hair. */
+const LAYERED_BIT = 8 + HAIR_TEXTURE_BITS + 3
 
 const hex = (list: number[]) => list.map((c) => new Color(c))
 /**
@@ -729,8 +731,8 @@ export class CrowdView {
     // need flat interpolation, and 32 bits exceed a float's mantissa); every vertex of a body carries the same value.
     const vLookLo = varyingProperty('float', 'vAgentLookLo')
     const vLookHi = varyingProperty('float', 'vAgentLookHi')
-    // The wardrobe word worn (the look's or the hash's, resolved once here so the pieces and their dyes agree), eight
-    // bits in a float.
+    // The wardrobe word worn (the look's or the hash's, resolved once here so the pieces and their dyes agree), with
+    // the hair's paint, the headwear and the layered cut above it: sixteen bits in a float.
     const vWardrobe = varyingProperty('float', 'vAgentWardrobe')
     const woman = variant >= 2
     const m = new MeshStandardNodeMaterial()
@@ -923,9 +925,11 @@ export class CrowdView {
       vLookLo.assign(float(word.bitAnd(uint(0xffff))))
       vLookHi.assign(float(word.shiftRight(uint(16))))
       // The wardrobe word's eight bits, then the hair's paint (look.ts HAIR_TEXTURE_STYLES: four bits, the hashed
-      // styles' are all plain) and the headwear worn (three bits), so the fragment stage paints what the pieces show.
+      // styles' are all plain), the headwear worn (three bits) and whether a bob lies over long hair (one: the layered
+      // cut's), so the fragment stage paints what the pieces show.
       const texture = HAIR_TEXTURE_STYLES.reduce((t: U1, set, bit) => t.bitOr(uint(set).shiftRight(style).bitAnd(uint(1)).shiftLeft(uint(bit))), uint(0))
-      vWardrobe.assign(float(wardrobe.bitAnd(uint(0xff)).bitOr(select(custom, texture, uint(0)).shiftLeft(uint(8))).bitOr(headwear.shiftLeft(uint(8 + HAIR_TEXTURE_BITS)))))
+      vWardrobe.assign(float(wardrobe.bitAnd(uint(0xff)).bitOr(select(custom, texture, uint(0)).shiftLeft(uint(8))).bitOr(headwear.shiftLeft(uint(8 + HAIR_TEXTURE_BITS)))
+        .bitOr(select(custom.and(wears('bob')).and(wears('longHair')), uint(1 << LAYERED_BIT), uint(0)))))
       // The fragment stage reads the code dissolve's amount from this varying (both passes: the shadow map drops the
       // same cells).
       vDissolve.assign(dissolve)
@@ -971,7 +975,7 @@ export class CrowdView {
     const hair = mix(pick(PALETTE.hair, h(2)), vec3(0.6, 0.6, 0.58), step(0.9, h(9)))
     let top: V3, bottom: V3, shirt: V3, shoes: V3
     if (variant === 0) {
-      top = pick(PALETTE.suits, h(3)); bottom = top; shirt = pick(PALETTE.shirts, h(5)); shoes = pick(PALETTE.menShoes, h(6))
+      top = pick(PALETTE.suits, h(3)); bottom = top; shirt = pick(PALETTE.shirts, h(4)); shoes = pick(PALETTE.menShoes, h(6))
     } else if (variant === 1) {
       top = pick(PALETTE.blazers, h(3)); bottom = pick(PALETTE.chinos, h(4)); shirt = pick(PALETTE.casualShirts, h(5)); shoes = pick(PALETTE.casualShoes, h(6))
     } else if (variant === 2) {
@@ -1033,6 +1037,8 @@ export class CrowdView {
     const tone = select(custom, field('undertone'), uint(h(LOOK_HASHED_COLOUR.undertone).mul(WARDROBE.undertone.length - 0.001)))
     const tint = select(tone.equal(uint(1)), vec3(1.04, 1.0, 0.94), select(tone.equal(uint(2)), vec3(0.97, 0.99, 1.05), select(tone.equal(uint(3)), vec3(0.98, 1.02, 0.92), vec3(1, 1, 1))))
     const toned = pickedSkin.mul(tint)
+    // Its luminance with nothing on it yet (the age's fade below keeps it): a scar's tone goes by it (faceMarks.ts SCAR_SPLIT).
+    const plain = near ? dot(toned, vec3(...LUMA)).toVar() as unknown as F1 : null
     // Vitiligo and freckles (look.ts WARDROBE.vitiligo, WARDROBE.freckles: the skin word's, or the fragment chain's as
     // lookFromSeed draws them), painted over the skin from the rest position so they keep their place as the body
     // moves; where they fall on a person is the person's own (an offset from their seed, like the iris).
@@ -1069,14 +1075,19 @@ export class CrowdView {
     // The hair's paint and the headwear the vertex stage resolved (the look's, or the hash's), above the wardrobe's bits.
     const hairTexture = wardrobe.shiftRight(uint(8)).bitAnd(uint((1 << HAIR_TEXTURE_BITS) - 1))
     const headwear = wardrobe.shiftRight(uint(8 + HAIR_TEXTURE_BITS)).bitAnd(uint(7))
+    const layered = wardrobe.shiftRight(uint(LAYERED_BIT)).bitAnd(uint(1)).equal(uint(1))
     const curl = select(custom, gene(LOOK_FIELD.curl), uint(h(LOOK_HASHED_COLOUR.curl).mul(WARDROBE.curl.length - 1 - 0.001)).add(uint(1)))
     // The head's hair: a dye as it is (the age greys natural hair alone), then the look's second colour by its pattern
-    // (look.ts HIGHLIGHT, crowdFace.ts faceHair: the cloth word's, so both bodies wear it, the far one as one flat
-    // mix). The brows (the face's piece) and a beard keep the natural colour.
+    // (look.ts HIGHLIGHT, crowdFace.ts faceHair: the cloth word's, so both bodies wear it, in the same pattern and with
+    // the same average). The brows (the face's piece) and a beard keep the natural colour. A layered cut's bob lies over
+    // long hair, whose ends hang below it: dipped ends are the long hair's, and the bob over them stays as it is.
     const hairTone = (i: U1): V3 => select(i.greaterThanEqual(uint(DYE_FROM)), at(PALETTE.dyes, i.sub(uint(DYE_FROM))), mix(natural(i), grey, smoothstep(0.5, 1, age)))
-    const ownFace = rig.z.greaterThan(PIECE.FACE - 0.5).and(rig.z.lessThan(PIECE.FACE + 0.5)).or(rig.z.greaterThan(PIECE.BEARD - 0.5).and(rig.z.lessThan(PIECE.BEARD + 0.5)))
-    const headHair = select(ownFace, greyed, faceHair(select(dyed, at(PALETTE.dyes, hairAt.sub(uint(DYE_FROM))), greyed), hairTone(gene(LOOK_FIELD.highlightColour)), positionGeometry, rig.z,
-      select(custom, gene(LOOK_FIELD.highlight), uint(0)), footprint) as unknown as V3).toVar() as unknown as V3
+    const pieceIs = (p: number) => rig.z.greaterThan(p - 0.5).and(rig.z.lessThan(p + 0.5))
+    const ownFace = pieceIs(PIECE.FACE).or(pieceIs(PIECE.BEARD))
+    const dye = select(dyed, at(PALETTE.dyes, hairAt.sub(uint(DYE_FROM))), greyed).toVar() as unknown as V3
+    const chosenHighlight = select(custom, gene(LOOK_FIELD.highlight), uint(0))
+    const highlight = select(ownFace.or(layered.and(pieceIs(PIECE.BOB)).and(chosenHighlight.equal(uint(HIGHLIGHT.ends)))), uint(0), chosenHighlight).toVar() as unknown as U1
+    const headHair = select(highlight.equal(uint(0)), select(ownFace, greyed, dye), faceHair(dye, hairTone(gene(LOOK_FIELD.highlightColour)), positionGeometry, rig.z, highlight, footprint) as unknown as V3).toVar() as unknown as V3
     const wornHair = hairPaint(headHair, wornSkin, hairTexture, curl, rig, slot, near).toVar() as unknown as V3
     // The makeup word and the marks word (look.ts LOOK_FIELD's words 9 and 10), the near body's alone: past the flat
     // varying's four words, so read from crowd.figure (the person's third quad, beside word 8 below), and zero for
@@ -1085,8 +1096,15 @@ export class CrowdView {
     const word9 = near ? select(custom, faceWords.y, uint(0)).toVar() as unknown as U1 : uint(0)
     const word10 = near ? select(custom, faceWords.z, uint(0)).toVar() as unknown as U1 : uint(0)
     const made = (word: U1, [, shift, width]: readonly [number, number, number]): U1 => word.shiftRight(uint(shift)).bitAnd(uint((1 << width) - 1))
-    // A scar through a brow parts it (crowdFace.ts faceScar): the brow's hair gives way to the healed line.
-    const browCut = near ? (faceScar(wornSkin, positionGeometry, word10, footprint) as unknown as V4).toVar() as unknown as V4 : null
+    // The face word (the person's first quad), read only for someone who wears a mark or makeup: how far the brow's and
+    // the eyes' sliders have moved them over skin that stays (humanoid.ts FACE), which the paint on them follows.
+    const painted = word9.bitOr(word10).notEqual(uint(0))
+    const faceWord = near ? select(painted, b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS))).y, uint(0)).toVar() as unknown as U1 : uint(0)
+    const moved = (slot: 'brow' | 'eyes', most: number): F1 => float(made(faceWord, LOOK_FIELD[slot])).sub(LOOK_SLIDER_MIDDLE.slider).mul(most / LOOK_SLIDER_MIDDLE.slider)
+    // A scar through a brow parts it (crowdFace.ts faceScar): the brow's hair gives way to the healed line, where the
+    // brow now lies over it.
+    const browScar = SCAR_BROWS.map((k) => made(word10, LOOK_FIELD.scar).equal(uint(k))).reduce((on, one) => on.or(one))
+    const browCut = plain ? (select(pieceIs(PIECE.FACE).and(browScar), faceScar(wornSkin, positionGeometry.add(vec3(0, moved('brow', FACE.brow.lift), 0)), word10, footprint, plain), vec4(wornSkin, 0)) as unknown as V4).toVar() as unknown as V4 : null
     // The headwear's cloth (the look's, or the colours' chain's), a head wrap's print in two shades of it, a beanie's
     // ribs; a kippah painted on the crown over the hair or the scalp; on the far body, which has no headwear pieces,
     // the hair's cap under any cover in the cloth.
@@ -1095,13 +1113,12 @@ export class CrowdView {
     const print = step(0.5, positionGeometry.y.mul(48).add(positionGeometry.x.mul(30)).add(positionGeometry.z.mul(30)).fract())
     const ribs = positionGeometry.x.mul(160).add(positionGeometry.z.mul(160)).sin().mul(0.05).add(1)
     const fabric = select(hw(HEADWEAR.headWrap), mix(headCloth, headCloth.mul(1.35).min(vec3(1)), print.mul(0.6)), select(hw(HEADWEAR.beanie), headCloth.mul(ribs), headCloth))
-    const pieceIs = (p: number) => rig.z.greaterThan(p - 0.5).and(rig.z.lessThan(p + 0.5))
     const onHead = rig.x.greaterThan(BONE.HEAD - 0.5).and(rig.x.lessThan(BONE.HEAD + 0.5))
     const crownDisc = vec3(positionGeometry.x, 0, positionGeometry.z.add(0.015)).length().lessThan(0.058).and(positionGeometry.y.greaterThan(1.735))
     const kippah = hw(HEADWEAR.kippah).and(onHead).and(crownDisc).and(pieceIs(PIECE.TOP_BUN).not()).and(pieceIs(PIECE.FACE).not())
     const covered = headwear.notEqual(uint(HEADWEAR.none)).and(hw(HEADWEAR.kippah).not())
     const farCover = near ? float(0) : select(covered.and(pieceIs(PIECE.HAIR_CAP)), float(1), float(0))
-    const hairOrCut = browCut ? mix(wornHair, browCut.xyz, select(pieceIs(PIECE.FACE), browCut.w, float(0))) : wornHair
+    const hairOrCut = browCut ? mix(wornHair, browCut.xyz, browCut.w) : wornHair
     const hairShown = mix(select(kippah, headCloth, hairOrCut), fabric, farCover)
     // Facial hair (the look's, or a man's from the colours' chain: stubble to a full beard) in the hair's colour.
     const facialHair = select(custom, gene(LOOK_FIELD.facialHair), woman ? uint(0)
@@ -1192,12 +1209,11 @@ export class CrowdView {
     const inked = near ? (tattoo(wornSkin, positionGeometry, rig.x, inkSlot, select(custom, genome.w, uint(0x80000000)), word8, vSeed, footprint) as unknown as V4).toVar() as unknown as V4 : null
     // The face's marks and makeup and the studs (crowdFace.ts faceSkin), the near body's alone, over the inked skin and
     // under the facial hair: the look's blush, eye shade and stud metal from the palette, and how far the eyes' slider
-    // has moved each eye outward (the face word, the person's first quad: humanoid.ts FACE.eyes), so the eye makeup
-    // stays round the eye. Its fourth component is how much of the fragment is a stud's metal, for the sheen below.
-    const eyeShift = float(b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS))).y.shiftRight(uint(LOOK_FIELD.eyes[1])).bitAnd(uint((1 << LOOK_FIELD.eyes[2]) - 1)))
-      .sub(LOOK_SLIDER_MIDDLE.slider).mul(FACE.eyes.spread / LOOK_SLIDER_MIDDLE.slider)
-    const madeUp = inked ? (faceSkin(inked.xyz, positionGeometry, rig.x, slot, word9, word10, eyeShift, at(PALETTE.blushes, made(word9, LOOK_FIELD.blush).sub(uint(1))),
-      at(PALETTE.shades, made(word9, LOOK_FIELD.eyeShade)), at(PALETTE.metals, made(word10, LOOK_FIELD.studMetal)), footprint) as unknown as V4).toVar() as unknown as V4 : null
+    // has moved each eye outward, so the eye makeup stays round the eye. Its fourth component is how much of the fragment
+    // is a stud's metal, for the sheen below. The colours are read inside the branch: a passer-by, who wears none of it,
+    // pays for one test.
+    const madeUp = inked && plain ? (select(painted, faceSkin(inked.xyz, positionGeometry, rig.x, slot, word9, word10, moved('eyes', FACE.eyes.spread), at(PALETTE.blushes, made(word9, LOOK_FIELD.blush).sub(uint(1))),
+      at(PALETTE.shades, made(word9, LOOK_FIELD.eyeShade)), at(PALETTE.metals, made(word10, LOOK_FIELD.studMetal)), footprint, plain), vec4(inked.xyz, 0)) as unknown as V4).toVar() as unknown as V4 : null
     const skinShown = select(kippah, headCloth, facialPaint(madeUp ? madeUp.xyz : wornSkin, greyed, facialHair, rig, slot, near)).toVar() as unknown as V3
     const weave = step(0.5, positionGeometry.x.add(positionGeometry.z).mul(140).fract()).add(step(0.5, positionGeometry.y.mul(140).fract())).mod(2)
     const fin = (k: number) => finish.equal(uint(k))
@@ -1571,7 +1587,7 @@ export class CrowdView {
     // shows) and the hair as painted, the shirt's, the bottom's and the top's cloths, the colour. Each paint still pays
     // for its marks under its own branches.
     // (The variables are the call's inputs, so the colour graph is still walked from colorNode: lookWiring.test.ts.)
-    const shared = [footprint, ...links.values(), cut, bottomCut, footwear, shoeCloth, ...(near ? [frames, watch, lapelPin, shoeFinish, bagStyle, finishedShoe] : []), ...(near && variant === 0 ? [tieStyle] : []), skinSlot, veil, wornSkin, ...(inked && inkShown ? [inked, inkShown] : []), greyed, headHair, wornHair, ...(near ? [word9, word10] : []), ...(browCut ? [browCut] : []), ...(madeUp ? [madeUp] : []), skinShown, shirt, bottom, topCloth, woven, sheen, color.toVar()] as unknown as Node[]
+    const shared = [footprint, ...links.values(), cut, bottomCut, footwear, shoeCloth, ...(near ? [frames, watch, lapelPin, shoeFinish, bagStyle, finishedShoe] : []), ...(near && variant === 0 ? [tieStyle] : []), skinSlot, veil, wornSkin, ...(plain ? [plain] : []), ...(inked && inkShown ? [inked, inkShown] : []), greyed, dye, highlight, headHair, wornHair, ...(near ? [word9, word10, faceWord] : []), ...(browCut ? [browCut] : []), ...(madeUp ? [madeUp] : []), skinShown, shirt, bottom, topCloth, woven, sheen, color.toVar()] as unknown as Node[]
     const declared = Fn((nodes: Node[]) => {
       for (const n of nodes) (n as unknown as { toStack(): unknown }).toStack()
       return nodes[nodes.length - 1]

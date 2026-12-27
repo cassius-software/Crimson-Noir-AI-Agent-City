@@ -8,9 +8,9 @@
  * the wardrobe promises: a passer-by's skin comes back to the bit; every mark lands on skin a viewer sees, where the
  * catalogue's name says, on the side it says, and nowhere else; none sits at the centre of the forehead or under an
  * eye, and no scar is red; every mark and every blush shows on the lightest skin and the deepest; both cheeks and both
- * eyes are made up alike and the eyes' slider takes the paint with it; a stud, a mole or a streak smaller than a pixel
- * dims instead of flickering; the card's swatches are the shader's colours; the include table covers every call; and
- * the text keeps to what every WGSL compiler takes.
+ * eyes are made up alike and the eyes' slider takes the paint with it; whatever is on a face keeps its weight as the
+ * person walks away, neither growing nor blinking; a scar is one tone along its length; the card's swatches are the
+ * shader's colours; the include table covers every call; and the text keeps to what every WGSL compiler takes.
  * What breaks if it is removed? A mole could move to the brow, a scar turn red, makeup sit beside an eye that moved,
  * or a call missing from the includes build here and fail only when a GPU compiles the stage.
  */
@@ -21,7 +21,7 @@ import { crowdHash } from './crowdBody.ts'
 import { FACE_INCLUDES, FACE_WGSL } from './crowdFace.ts'
 import {
   BIRTHMARKS, BIRTHMARK_TINTS, BLUSH_PLACES, BLUSH_STRENGTH, EYE_PAINT, FACE_FRAME, HIGHLIGHT_PAINT, LIP_BARE, MOLE_COVER, MOLE_RADIUS, MOLE_SPOTS,
-  SCAR_BROWS, SCAR_LINES, STUDS, STUD_METALNESS, birthmarkSwatch, blushSwatch, hangAt, linearOf, lipSwatch, lumaOf, mixOf, moleSwatch, restOf, scarSwatch, swatchOf, tintOf,
+  SCAR_BROWS, SCAR_LINES, SCAR_SPLIT, STUDS, STUD_METALNESS, birthmarkSwatch, blushSwatch, hangAt, linearOf, lipSwatch, lumaOf, mixOf, moleSwatch, restOf, scarSwatch, swatchOf, tintOf,
   type FacePoint,
 } from './faceMarks.ts'
 import { BONE, FACE, FACE_NEUTRAL, HAIRLINE, PIECE, SHAPE_NEUTRAL, SLOT, faceRings, humanoidMesh } from './humanoid.ts'
@@ -52,10 +52,13 @@ const word = (w: number, of: Partial<Record<LookSlot, number>>): number =>
     return at === w ? (bits | (v! << shift)) >>> 0 : bits
   }, 0)
 
-/** faceSkin() itself on the head's skin: (colour, stud), for a look's fields at a rest point. */
-const paint = (of: Partial<Record<LookSlot, number>>, rest: V3, over: { skin?: V3; bone?: number; slot?: number; shift?: number; px?: number; shade?: V3; blush?: V3 } = {}): number[] =>
+/** faceSkin() itself on the head's skin: (colour, stud), for a look's fields at a rest point. `plain` is the luminance of the person's unmarked skin: `skin`'s own unless told. */
+const paint = (of: Partial<Record<LookSlot, number>>, rest: V3, over: { skin?: V3; bone?: number; slot?: number; shift?: number; px?: number; shade?: V3; blush?: V3; plain?: number } = {}): number[] =>
   host.call('faceSkin', (over.skin ?? MID).map(f32), rest.map(f32), over.bone ?? BONE.HEAD, over.slot ?? SLOT.SKIN, word(9, of), word(10, of), f32(over.shift ?? 0),
-    (over.blush ?? PIGMENT.blush).map(f32), (over.shade ?? PIGMENT.shade).map(f32), PIGMENT.metal.map(f32), f32(over.px ?? 0.0003)) as number[]
+    (over.blush ?? PIGMENT.blush).map(f32), (over.shade ?? PIGMENT.shade).map(f32), PIGMENT.metal.map(f32), f32(over.px ?? 0.0003), f32(over.plain ?? lumaOf(over.skin ?? MID))) as number[]
+/** faceScar() alone at a rest point: the healed line's colour and its cover. */
+const scarAt = (of: Partial<Record<LookSlot, number>>, rest: V3, skin: V3 = MID, plain = lumaOf(skin)): number[] =>
+  host.call('faceScar', skin.map(f32), rest.map(f32), word(10, of), f32(0.0003), f32(plain)) as number[]
 /** A frame place on the front of the head (the paint reads z only for its sign, but for the studs). */
 const front = (p: FacePoint): number[] => [...restOf(p), 0.09]
 /** How far a colour is from another, linear. */
@@ -70,15 +73,15 @@ const lab = (rgb: V3): [number, number, number] => {
 const deltaE = (a: V3, b: V3): number => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) }
 
 const MESH = humanoidMesh(0, true)
-/** The head as seen from the front with a short crop on: the slot and the piece of the surface nearest the viewer at (x, y), or null past the head. */
-const seen = (x: number, y: number): { slot: number; piece: number; z: number } | null => {
+/** The head as seen from the front, with a short crop on unless told: the slot and the piece of the surface nearest the viewer at (x, y), or null past the head. */
+const seen = (x: number, y: number, worn: readonly number[] = [PIECE.NONE, PIECE.FACE, PIECE.HAIR_CAP]): { slot: number; piece: number; z: number } | null => {
   let best: { slot: number; piece: number; z: number } | null = null
   const { position: p, rig, index } = MESH as unknown as { position: Float32Array; rig: Float32Array; index?: ArrayLike<number> | null; vertexCount: number }
   const n = index ? index.length : MESH.vertexCount
   for (let t = 0; t < n; t += 3) {
     const [a, b, c] = [0, 1, 2].map((k) => (index ? index[t + k] : t + k))
     const piece = rig[a * 3 + 2]
-    if (rig[a * 3] !== BONE.HEAD || (piece !== PIECE.NONE && piece !== PIECE.FACE && piece !== PIECE.HAIR_CAP)) continue
+    if (rig[a * 3] !== BONE.HEAD || !worn.includes(piece)) continue
     const [ax, ay, bx, by, cx, cy] = [p[a * 3], p[a * 3 + 1], p[b * 3], p[b * 3 + 1], p[c * 3], p[c * 3 + 1]]
     const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
     if (Math.abs(area) < 1e-12) continue
@@ -89,6 +92,8 @@ const seen = (x: number, y: number): { slot: number; piece: number; z: number } 
   }
   return best
 }
+/** The same with a bob on: the piece of the surface nearest the viewer. */
+const bobbed = (x: number, y: number) => seen(x, y, [PIECE.NONE, PIECE.FACE, PIECE.HAIR_CAP, PIECE.BOB])
 const isBrow = (s: { slot: number; piece: number } | null): boolean => s !== null && s.slot === SLOT.HAIR && s.piece === PIECE.FACE
 const isSkin = (s: { slot: number } | null): boolean => s !== null && s.slot === SLOT.SKIN
 
@@ -188,7 +193,7 @@ test('a passer-by, and a chosen look with nothing chosen, keeps the skin to the 
   for (const slot of ['mole', 'scar', 'birthmark', 'earStuds', 'noseStud', 'blush', 'eyeMakeup', 'lipColour'] as const) assert.equal((WARDROBE as unknown as Record<string, readonly string[]>)[slot]?.[0] ?? 'none', 'none')
 })
 
-test('each mole is a round dot of its own tint at its place and nowhere else, and dims instead of shrinking away when a pixel is wider than it', () => {
+test('each mole is a round dot of its own tint at its place and nowhere else', () => {
   MOLE_SPOTS.forEach((p, i) => {
     const of = { mole: i + 1 }
     const at = paint(of, front(p))
@@ -201,15 +206,6 @@ test('each mole is a round dot of its own tint at its place and nowhere else, an
     }
     MOLE_SPOTS.forEach((q, j) => { if (j !== i) assert.ok(isBare(paint(of, front(q))), `not at ${WARDROBE.mole[j + 1]}`) })
   })
-  // The dot's whole effect (how much it darkens, times its area) holds as the pixel grows past it.
-  const effect = (px: number): number => {
-    const n = 81, span = 0.5, p = MOLE_SPOTS[2]
-    let sum = 0
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) sum += gap(paint({ mole: 3 }, front([p[0] + (x / (n - 1) - 0.5) * span, p[1] + (y / (n - 1) - 0.5) * span]), { px }), MID)
-    return sum
-  }
-  const close = effect(0.0003)
-  for (const px of [0.001, 0.003, 0.006]) assert.ok(Math.abs(effect(px) / close - 1) < 0.35, `at ${px * 1000} mm a pixel the dot keeps its effect: ${(effect(px) / close).toFixed(2)}`)
 })
 
 test('each scar follows its line, tapers to its ends and leaves the skin beside it alone; its tone is the look\'s, or by the skin the darker on light skin and the lighter on deep; over a brow it is the same line the hair is cut by', () => {
@@ -219,11 +215,10 @@ test('each scar follows its line, tapers to its ends and leaves the skin beside 
       assert.ok(gap(paint(of, front(line(s, t))), MID) > 0.02, `${WARDROBE.scar[i + 1]} at ${t}`)
       const [x, y] = line(s, t), across = ((s.tilt + 90) * Math.PI) / 180
       for (const side of [-1, 1]) assert.ok(isBare(paint(of, front([x + side * 0.04 * Math.cos(across), y + side * 0.04 * Math.sin(across)]))), 'the skin beside it')
-      const cut = host.call('faceScar', MID.map(f32), front(line(s, t)).map(f32), word(10, of), f32(0.0003)) as number[]
-      assert.ok(cut[3] > 0.95, 'the brow\'s cut is as wide')
+      assert.ok(scarAt(of, front(line(s, t)))[3] > 0.95, 'the brow\'s cut is as wide')
     }
     for (const t of [-1.3, 1.3]) assert.ok(isBare(paint(of, front(line(s, t)))), 'past its ends')
-    assert.equal((host.call('faceScar', MID.map(f32), [...restOf(s.at), -0.05].map(f32), word(10, of), f32(0.0003)) as number[])[3], 0, 'none on the back of the head')
+    assert.equal(scarAt(of, [...restOf(s.at), -0.05])[3], 0, 'none on the back of the head')
   })
   const [light, deep] = [linearOf(LOOK_PALETTE.monk[2]), linearOf(LOOK_PALETTE.monk[7])]
   const at = front(SCAR_LINES[4].at)
@@ -231,6 +226,65 @@ test('each scar follows its line, tapers to its ends and leaves the skin beside 
   assert.ok(tone(light, SCAR_TONE.bySkin) < 0 && tone(deep, SCAR_TONE.bySkin) > 0, 'by the skin')
   // Or as chosen: the darker is darker than every skin the wardrobe offers and the lighter lighter, the palest included.
   for (const hex of SKINS) assert.ok(tone(linearOf(hex), SCAR_TONE.darker) < 0 && tone(linearOf(hex), SCAR_TONE.lighter) > 0, `#${hex.toString(16)}`)
+})
+
+test('a scar left to the skin is one tone along its length: it goes by the person\'s unmarked skin, whatever freckle, patch or birthmark it crosses, and the undertone never turns it the other way from the card\'s', () => {
+  const at = front(SCAR_LINES[4].at)
+  // Fair skin just above the split, with a freckle's darker skin under one point of the line: still the darker tone there.
+  const fair = linearOf(LOOK_PALETTE.skin[2]), freckle = fair.map((v) => v * 0.7)
+  assert.ok(lumaOf(fair) > SCAR_SPLIT && lumaOf(freckle) < SCAR_SPLIT, 'the two sides of the split')
+  const on = (skin: V3, plain?: number) => lumaOf(paint({ scar: 5 }, at, { skin, plain })) - lumaOf(skin)
+  assert.ok(on(fair) < 0 && on(freckle, lumaOf(fair)) < 0, 'darker on the skin and on the freckle')
+  assert.ok(on(freckle) > 0, 'where going by the freckle itself would have paled it')
+  assert.ok(scarAt({ scar: 1 }, front(SCAR_LINES[0].at), freckle, lumaOf(fair))[0] < freckle[0], 'the line that parts a brow too')
+  // A dark birthmark under the whole line: the patch's colour darkened, not paled.
+  const patch = lumaOf(paint({ birthmark: 1, birthmarkTone: BIRTHMARK_TONE.dark }, at, { skin: fair }))
+  assert.ok(patch < SCAR_SPLIT && lumaOf(paint({ birthmark: 1, birthmarkTone: BIRTHMARK_TONE.dark, scar: 5 }, at, { skin: fair })) < patch, 'over a birthmark')
+  // The card decides by the skin's swatch, the crowd by the skin under its undertone (crowd.ts `toned`): the same way for all.
+  const CROWD = read('./crowd.ts')
+  const tints = [...(/const tint = select\(([\s\S]*?)\n/.exec(CROWD)?.[1] ?? '').matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number))
+  assert.equal(tints.length, WARDROBE.undertone.length, 'the four undertones were read')
+  for (const hex of SKINS) for (const t of tints) {
+    const skin = linearOf(hex)
+    assert.equal(lumaOf(skin.map((v, i) => v * t[i])) > SCAR_SPLIT, lumaOf(skin) > SCAR_SPLIT, `#${hex.toString(16)} under (${t.join(', ')})`)
+  }
+})
+
+/** Every mark and every makeup by name, as a look's fields, in the pigment that shows it most. */
+const PAINTS: Readonly<Record<string, Partial<Record<LookSlot, number>>>> = {
+  mole: { mole: 3 },
+  ...Object.fromEntries(SCAR_LINES.map((_, i) => [`scar, ${WARDROBE.scar[i + 1]}`, { scar: i + 1, scarTone: SCAR_TONE.darker }])),
+  ...Object.fromEntries(BIRTHMARKS.map((_, i) => [`birthmark, ${WARDROBE.birthmark[i + 1]}`, { birthmark: i + 1, birthmarkTone: BIRTHMARK_TONE.dark }])),
+  ...Object.fromEntries(Object.entries(BLUSH_PLACE).map(([name, blushPlace]) => [`blush, ${name}`, { blush: 3, blushPlace }])),
+  ...Object.fromEntries(Object.entries(EYE_MAKEUP).filter(([, k]) => k > 0).map(([name, eyeMakeup]) => [`eyes, ${name}`, { eyeMakeup, eyeShade: 0 }])),
+}
+
+test('whatever is on a face keeps its weight as the person walks away: its darkening times its area holds from close up to a pixel wider than the eye, on average and between two pixels, so nothing grows, breaks up or blinks', () => {
+  const skin = linearOf(LOOK_PALETTE.monk[3]), black = [0.005, 0.005, 0.005]
+  // The face from the front as a grid of pixels `p` apart, shifted by a share of one (its footprint is the diagonal's: crowd.ts); the whites of the eyes cover what is on them.
+  const weight = (of: Partial<Record<LookSlot, number>>, p: number, dx: number, dy: number): number => {
+    const n = Math.ceil(0.26 / p)
+    let sum = 0
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const [x, y] = [((i + dx - n / 2) * p) / U, (1.655 - Y + (j + dy - n / 2) * p) / U]
+      if (Math.hypot((Math.abs(x) - EYE.x) / EYE.a, y / EYE.b) < 1) continue
+      sum += lumaOf(skin) - lumaOf(paint(of, front([x, y]), { skin, shade: black, px: p * Math.SQRT2 }))
+    }
+    return sum * p * p
+  }
+  const shifts = [0, 0.25, 0.5, 0.75].flatMap((dx) => [0, 0.25, 0.5, 0.75].map((dy) => [dx, dy] as const))
+  for (const [name, of] of Object.entries(PAINTS)) {
+    const close = weight(of, 0.0008, 0.5, 0.5)
+    assert.ok(close > 0, `${name} darkens`)
+    // A line's width is under a tenth of the last of these pixels, so the grid it falls on still shows; a patch is steady.
+    const thin = /^(scar|eyes)/.test(name)
+    for (const p of [0.004, 0.009, 0.018, 0.033]) {
+      const got = shifts.map(([dx, dy]) => weight(of, p, dx, dy) / close)
+      const mean = got.reduce((a, b) => a + b, 0) / got.length
+      assert.ok(Math.abs(mean - 1) < 0.25, `${name} at ${p * 1000} mm a pixel: ${mean.toFixed(2)} of its weight`)
+      assert.ok(Math.min(...got) > (thin ? 0.15 : 0.8) && Math.max(...got) < (thin ? 2.1 : 1.35), `${name} at ${p * 1000} mm a pixel: from ${Math.min(...got).toFixed(2)} to ${Math.max(...got).toFixed(2)} as it moves by a pixel`)
+    }
+  }
 })
 
 test('each birthmark is its own patch in its tone, whole at its middle and gone past its edge, its outline neither an oval nor a star', () => {
@@ -409,7 +463,19 @@ test('the hair\'s second colour: none is the hair as it was; the split is the pe
   for (const side of [-1, 1]) {
     assert.equal(share(HIGHLIGHT.frontPieces, round(side * 0.5, 1.74)), 1, 'either side of the face')
     assert.equal(share(HIGHLIGHT.frontPieces, round(side * (frontPieces.to + 0.01), 1.74)), 0, 'not the sides')
+    // Under the hairline the hair begins beside the face: the lock runs on down past the temple, to the bob's end by the jaw.
+    for (const piece of [PIECE.HAIR_CAP, PIECE.BOB, PIECE.VOLUME]) for (const y of [frontPieces.fall.top - frontPieces.fall.over, 1.62, 1.59]) {
+      assert.equal(share(HIGHLIGHT.frontPieces, round(side * 1.3, y), piece), 1, 'beside the face')
+      assert.equal(share(HIGHLIGHT.frontPieces, round(side * 1.7, y), piece), 0, 'not behind the ear')
+    }
   }
+  // Where a head's own hair and a bob are seen from the front below the hairline is past where the window above it ends.
+  const edge = (piece: number, y: number): number => {
+    let least = Infinity
+    for (let x = 0.03; x < 0.12; x += 0.001) { const s = bobbed(x, y); if (s !== null && s.piece === piece) least = Math.min(least, Math.atan2(x, s.z - HIGHLIGHT_PAINT.axisZ)) }
+    return least
+  }
+  for (const y of [1.66, 1.62]) { const from = edge(PIECE.BOB, y); assert.ok(from > frontPieces.to && from < frontPieces.to + frontPieces.fall.by - 0.2, `a bob's front edge at ${y} is ${from.toFixed(2)} rad round`) }
   assert.equal(share(HIGHLIGHT.frontPieces, round(0, 1.74)), 0, 'a parting between them')
   assert.equal(share(HIGHLIGHT.frontPieces, round(Math.PI, 1.74)), 0)
   // The pieces the ends name are the ones the mesh has, and each really reaches below where its dip begins.
@@ -477,7 +543,7 @@ test('on the long hair and a tail the stripes run straight down with the lock, a
 
 test('FACE_INCLUDES: every faceX( and crowdHash( call in each function is an include of it (transitively), every include is a function, and the three the crowd calls reach them all', () => {
   const parts = new Map([...FACE_WGSL.matchAll(/fn (\w+)\(/g)].map((m, i, all) => [m[1], FACE_WGSL.slice(m.index, all[i + 1]?.index ?? FACE_WGSL.length)]))
-  assert.deepEqual([...parts.keys()], ['faceOval', 'faceLine', 'faceTint', 'faceScar', 'faceSkin', 'faceHair'])
+  assert.deepEqual([...parts.keys()], ['faceSpot', 'faceLine', 'faceTint', 'faceScar', 'faceSkin', 'faceHair'])
   const reach = (name: string, seen = new Set<string>()): Set<string> => {
     for (const inc of FACE_INCLUDES[name] ?? []) if (!seen.has(inc)) { seen.add(inc); reach(inc, seen) }
     return seen
@@ -506,5 +572,5 @@ test('source hygiene: the WGSL uses nothing wgslHost.ts or a GPU compiler would 
   assert.doesNotMatch(FACE_WGSL, /\blet \w+=array</, 'an array indexed at run time is a var')
   assert.equal([...FACE_WGSL.matchAll(/\bpow\(max\(/g)].length, [...FACE_WGSL.matchAll(/\bpow\(/g)].length)
   for (const m of FACE_WGSL.matchAll(/\bsqrt\((\w+)/g)) assert.ok(m[1] === 'ys' || m[1] === 'max', `sqrt of ${m[1]}: never of a negative`)
-  assert.ok(FACE_WGSL.length < 6_200, `the module is ${FACE_WGSL.length} characters: the near fragment has room for about 16 thousand more (shadowShaders.test.ts NEAR_TARGET)`)
+  assert.ok(FACE_WGSL.length < 6_600, `the module is ${FACE_WGSL.length} characters: the near fragment has room for about 13 thousand more (shadowShaders.test.ts NEAR_TARGET)`)
 })

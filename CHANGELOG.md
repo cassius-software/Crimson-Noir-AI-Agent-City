@@ -83,9 +83,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `look.ts` `foldSeed` mixes a large seed into the range the hash keeps apart. A visitor who never changed their look
   wears a new, more varied one from now on, and so does an agent of theirs given none; a look that was kept, and every
   pedestrian's, stays as it was.
-- **A street suit's shirt is the colour the wardrobe says it is.** The shader drew the shirt from the hash link next
-  to the one `lookFromSeed` reads, so `look show <agent>` named one shirt and the street showed another. The street's
-  suits change their shirts once with this.
+- **The wardrobe names a street suit's shirt as the street shows it.** `lookFromSeed` read the shirt from the hash link
+  the suit's tie is on, so `look show <agent>` named one shirt and the street showed another. It reads the street's own
+  link now, and every pedestrian is drawn as before.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only

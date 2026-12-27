@@ -85,7 +85,8 @@ export const SCAR_BROWS: readonly number[] = Object.freeze([1, 2])
  * taken toward a pale one (`toward`, linear) by `base + range × its luminance`: a small step on deep skin, where a
  * little light is a wide difference, and most of the way on the palest, where only a near-white line still reads as
  * lighter. By the skin (look.ts SCAR_TONE.bySkin) it is the darker where the skin's luminance is above SCAR_SPLIT and
- * the lighter below: the one that shows there (scars heal both ways on every skin, so both can be chosen on any).
+ * the lighter below: the one that shows there (scars heal both ways on every skin, so both can be chosen on any). The
+ * skin asked is the person's own, before a freckle, a patch or a birthmark: a scar is one tone along its length.
  */
 export const SCAR_DARKER: SkinTint = tint(1.26, 1, 0.9, 0.84)
 export const SCAR_LIGHTER = Object.freeze({ toward: Object.freeze([0.98, 0.96, 0.95] as [number, number, number]), base: 0.04, range: 0.7 })
@@ -156,19 +157,21 @@ export const EYE_PAINT = Object.freeze({
  * The studs, in rest metres (not frame units: an ear is off the face's plane). An ear stud is a small ball on the
  * lobe, seen from the side: on the ear's own skin, which lies outside `x`, a disc of radius `r` about (y, z); the
  * other ear's is its mirror. A nose stud is a dot on the side of the nostril: the nose's own skin within `r` of the
- * point (x, y, z), mirrored for the other side. Each is drawn no smaller than STUD_PIXELS of a pixel across its half,
- * dimmed in step, so a stud far off is a faint glint and not a flicker. STUD_METALNESS is short of 1 so the metal's
- * own colour still reads under the street's flat light.
+ * point (x, y, z), mirrored for the other side. STUD_METALNESS is short of 1 so the metal's own colour still reads
+ * under the street's flat light.
  */
 export const STUDS = Object.freeze({
   ear: Object.freeze({ x: 0.104, y: 1.661, z: 0.0005, r: 0.0032 }),
   nose: Object.freeze({ x: 0.0099, y: 1.634, z: 0.1149, r: 0.0022 }),
 })
-export const STUD_PIXELS = 0.75
 export const STUD_METALNESS = 0.9
 
-/** A mole is drawn no smaller than this share of a pixel across its half, dimmed in step (as the studs are). */
-export const MOLE_PIXELS = 0.75
+/**
+ * Whatever is on the face (a stud, a mole, a birthmark, blush, the paint on a lid) is drawn no smaller than this share of
+ * a pixel across its half, dimmed by as much as that enlarges it: far off it is a faint tint or glint that holds steady,
+ * and not a dot that comes and goes as the person walks between two pixels.
+ */
+export const MARK_PIXELS = 0.75
 
 /** A hanging piece's own centre line, top to bottom: at a height (m), how far behind the rest origin its centre is, and how many times wider than deep it is there. */
 export type HangRow = readonly [y: number, behind: number, wide: number]
@@ -183,8 +186,11 @@ const hang = (rows: HangRow[]): readonly HangRow[] => Object.freeze(rows.map((r)
  * out to the half and the two sides of the head carry alike), and where a pixel grows past a stripe they fade to their
  * average, so nothing shimmers far off; `streakCover` leaves a little of the hair's own colour in each. The front pieces
  * lie between two angles either side of the face (`from` to `to`, radians, with soft edges `edgeIn` and `edgeOut`), on
- * down the front of the long hair. The crown is the hair above `from` (m), full `span` higher (a full rounded style's
- * from `volumeFrom`). Dipped ends colour a length piece below `top`, full `span` lower; a bun is dipped whole.
+ * down the front of the long hair. Below the hairline the front edge of the head's own hair and of a bob is beside the
+ * face, over a radian round, so there the pieces widen by `fall.by` as they fall from the height `fall.top` over
+ * `fall.over` (m): one lock from the parting past the temple to the jaw. The crown is the hair above `from` (m), full
+ * `span` higher (a full rounded style's from `volumeFrom`). Dipped ends colour a length piece below `top`, full `span`
+ * lower; a bun is dipped whole, and a bob over long hair (a layered cut) not at all: the ends are the long hair's.
  */
 export const HIGHLIGHT_PAINT = Object.freeze({
   axisZ: -0.015,
@@ -192,7 +198,7 @@ export const HIGHLIGHT_PAINT = Object.freeze({
   wideStreaks: Object.freeze({ count: 10, half: 0.22 }),
   vary: Object.freeze({ least: 0.4, spread: 1.2, salt: 48 }),
   streakCover: 0.85,
-  frontPieces: Object.freeze({ from: 0.15, to: 0.95, edgeIn: 0.08, edgeOut: 0.12 }),
+  frontPieces: Object.freeze({ from: 0.15, to: 0.95, edgeIn: 0.08, edgeOut: 0.12, fall: Object.freeze({ top: 1.72, over: 0.06, by: 0.7 }) }),
   crown: Object.freeze({ from: 1.728, volumeFrom: 1.79, span: 0.035 }),
   hang: Object.freeze({
     longHair: hang([[1.66, 0.075, 2], [1.56, 0.1, 2.2], [1.44, 0.15, 2.667], [1.33, 0.158, 2.875]]),

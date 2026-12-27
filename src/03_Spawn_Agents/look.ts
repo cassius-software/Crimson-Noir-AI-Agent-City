@@ -1678,7 +1678,8 @@ export function lookFromSeed(seed: number): Look {
     top: pickIndex(hc(3), topSize),
     trim: above(hc(LOOK_HASHED_COLOUR.trim), LOOK_ODDS.trim) ? 1 + pickIndex(hc(LOOK_HASHED_COLOUR.trimCloth), LOOK_PALETTE.trims.length) : 0,
     bottom,
-    shirt: pickIndex(hc(5), LOOK_PALETTE[outfit.shirt].length),
+    // The suit's shirt is on link 4 (its trousers are the jacket's cloth, so the link is free, and its tie is on 5).
+    shirt: pickIndex(hc(body === 0 ? 4 : 5), LOOK_PALETTE[outfit.shirt].length),
     shoes: pickIndex(hc(6), LOOK_PALETTE[outfit.shoes].length),
     tie,
     scarf: above(hp(LOOK_HASHED_SCARF), LOOK_ODDS.scarf) ? 1 + pickIndex(hc(LOOK_HASHED_COLOUR.scarfCloth), LOOK_PALETTE.scarves.length) : 0,
