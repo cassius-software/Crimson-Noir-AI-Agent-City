@@ -27,7 +27,7 @@ import { test } from 'node:test'
 import type { Answer, Mind } from '../07_Execute_Actions/operator.ts'
 import { BRAIN_UNKNOWN, bindBrain, buildBrain, createBrainReadout, readBrain, subscribeBrain, type BrainFacts, type BrainReadout, type SiteFacts } from './brainReadout.ts'
 import { CLAUDE_GATEWAY, DEFAULT_CLAUDE_MODEL } from './claudeApi.ts'
-import { ANY_MODEL, DEFAULT_MODEL, DEFAULT_SERVER, type FetchLike } from './localCompute.ts'
+import { ANY_MODEL, DEFAULT_MODEL, DEFAULT_SERVER, localText, type FetchLike } from './localCompute.ts'
 import { createNativeMind, NO_RUNNER, type NativeHost, type NativeMind } from './nativeMind.ts'
 import { createMindRouter, INPAGE_SERVER, LLAMACPP_SERVER, OPENAI_SERVER, type MindRouter } from './router.ts'
 import { createSiteJob, type SiteJob, type SiteJobState } from './siteJob.ts'
@@ -410,6 +410,15 @@ test('buildBrain: every default state, the app runner first, and the line once',
   assert.deepEqual(buildBrain(facts()), buildBrain(facts()), 'pure: the same facts, an equal readout')
 })
 const SITE_DEFAULT = { from: 'site', file: 'site-model.gguf', title: 'Site Model', bytes: 400, step: null, done: 0, total: 0 }
+
+test('a model Ollama runs on its own cloud is not on this device: the server is, and the line says the model is not', () => {
+  for (const [name, away] of [['gpt-oss:120b-cloud', true], ['kimi-k3:cloud', true], ['cloudy:7b', false], ['cloud-writer:7b', false], [DEFAULT_MODEL, false]] as const) {
+    const b = buildBrain(facts({ provider: 'ollama', model: name }))
+    assert.deepEqual([b.settled, b.brain, b.gateway, b.server, b.model, b.local], [true, 'server', false, DEFAULT_SERVER, name, !away], name)
+    assert.equal(b.where, `Sloane answers with ollama at ${DEFAULT_SERVER} (${name}), ${away ? 'which runs that model on its own cloud, off this machine' : 'a model server on this machine'}`)
+    assert.equal(localText(name), !away, 'the names the router never picks by itself (localCompute.ts CLOUD)')
+  }
+})
 
 test('the app model as last heard: a look counts, a read asks the shell nothing, and the readout says it is being checked', async () => {
   const r = rig({}, { app: { file: 'app-model.gguf', bytes: 986, status: { state: 'preparing', done: 10, total: 986 } } })

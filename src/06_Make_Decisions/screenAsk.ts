@@ -9,9 +9,10 @@
  * - the planner (intent.ts) calls them talk. Its word lists look for wishes, so "how many people are in the city?" read
  *   as a wish about the crowd ("More people about, or fewer?"), and "what's my speed?" as a wish to drive;
  * - the conversation (07_Execute_Actions/onboarding/voice.ts) answers them from the screen's own list in the page's
- *   words (screenNow.ts factLine) and asks no model. A small model shown the same facts still gives the wrong one often
- *   enough to matter (MANUAL.md, "Sloane, your Concierge", has the figures and how they were taken), and a fixed
- *   question about a known number needs none: the answer comes at once, is the screen's, and is there with no model.
+ *   words (screenNow.ts factLine) and asks no model. A small model shown the same facts still gives a wrong one often
+ *   enough to matter (MANUAL.md, "Onboarding and the spatial HUD", has the figures and how they were taken), and a
+ *   fixed question about a known number needs none: the answer comes at once, is the screen's, and is there with no
+ *   model.
  * The forms are fixed patterns over the whole sentence, as those about her memory are (keepsake.ts), and narrow on
  * purpose: one word more that changes the question ("what's the time in London?", "how many people can you add?") and
  * it is none of these. A question that counts people or vehicles in other words ("how many people did I pass?") is

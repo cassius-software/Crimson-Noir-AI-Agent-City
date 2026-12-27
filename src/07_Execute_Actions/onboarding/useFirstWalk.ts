@@ -115,7 +115,7 @@ const percent = (done: number, total: number): number => (total > 0 ? Math.min(1
 export function sloaneOf(b: BrainReadout): SloaneRow {
   const d = b.default
   const text = b.brain === 'page' || b.brain === 'app' ? 'Thinking on this device'
-    : b.brain === 'server' ? (b.gateway ? 'Thinking off this machine' : 'Thinking with a model on this machine')
+    : b.brain === 'server' ? (b.local ? 'Thinking with a model on this machine' : 'Thinking off this machine')
       : d?.state === 'getting' ? `${d.step === 'keep' ? 'Keeping' : 'Getting'} her model, ${percent(d.done, d.total)}%`
         : d?.state === 'checking' ? `The app checks her model, ${percent(d.done, d.total)}%`
           : 'Ready to plan'

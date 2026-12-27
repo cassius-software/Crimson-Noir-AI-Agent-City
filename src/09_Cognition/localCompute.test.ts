@@ -216,16 +216,19 @@ test('a server on this machine is sent the talk prompt for a conversation, and t
 
 test('a request that says more to a model on this device: a server here is sent it, a model Ollama runs on its own cloud never', async () => {
   const signal = new AbortController().signal
-  const ask = { tethers: [], prompt: 'what any model may be sent', homePrompt: 'with what is kept on this device', signal, talk: true }
+  let taken = 0
+  const ask = { tethers: [], prompt: 'what any model may be sent', homePrompt: () => { taken++; return 'with what is kept on this device' }, signal, talk: true }
   const { f, calls } = fakeFetch(() => streamed(SAMPLE))
   const mind = createLocalCompute({ fetch: f })
   await mind.answer(ask, () => {})
   assert.equal(JSON.parse(String(calls[0].init?.body)).prompt, 'with what is kept on this device')
+  assert.equal(taken, 1, 'asked for once: that is how the host knows the reply may repeat it')
   for (const away of ['gpt-oss:120b-cloud', 'kimi-k3:cloud']) {
     mind.setModel(away)
     await mind.answer(ask, () => {})
     assert.equal(JSON.parse(String(calls.at(-1)?.init?.body)).prompt, 'what any model may be sent', away)
   }
+  assert.equal(taken, 1, 'and never asked for by a model elsewhere')
   assert.equal(promptHere({ prompt: 'p' }), 'p', 'nothing more to say here: the prompt as it is')
 })
 

@@ -3,31 +3,36 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? Sloane in conversation (voice.ts sloaneChat) is a small model with her framing and the
- * last turns, and until now nothing of the city: asked the time, how many people are about or which model she is, she
- * could only make an answer up. This file gives her the facts and holds her to them, in two halves:
- * - the block (screenNow, nowLine): what the person's screen shows at the moment of the ask, taken from the HUD's own
- *   snapshot (05_Observe_Environment/telemetry.ts SipocSnapshot) and the brain readout (09_Cognition/brainReadout.ts):
- *   the city's clock, where they stand, on foot or at the wheel, the people in the city and the vehicles in the
- *   streets with their units, how many of those people wait at lights, are on crosswalks or are at work indoors, the
- *   picture quality and frame rate, and which model answers. One short
- *   paragraph, built the same way every time, set just before the person's last turn (voice.ts chatPrompt), so the
- *   framing and the older turns before it stay the prefix a runtime has already read;
- * - the check (ungrounded): a reply is read for figures, a sentence at a time, and one that states a figure neither
- *   the block nor the conversation holds is not said: the model is stopped and the person gets groundedLine, the same
- *   facts in the page's own words. Three rules: a clock time anywhere must be the clock's; in a sentence about the
- *   city (it names one of the city's nouns: people, vehicles, frames, workplaces..., or the person's question did) a
- *   number of ten or more must be one of the block's, and a loose plural (dozens, hundreds, thousands) must be borne
- *   out by a count; and when the person asked how many or how fast of something in the city, or the time, every
- *   number in the answer is held to it, however small.
- * The check is arithmetic over text, not understanding. It reads digits (1204, 1,204, 21:40, 9 pm, 60 fps), plain number
- * words (sixteen, two hundred and four) and the loose plurals; a count may be rounded to one or two figures ("about
- * 1,200"), and an hour may be said alone, the next one too once the half is past. Outside a direct question, figures
- * under ten are left alone, since "two sub-agents" is an offer far more often than a claim; so are numbers in a
- * sentence that names nothing of the city ("seven days in a week"), and digits inside a name (14A, a model file's
- * name). What it cannot do: tell a true sentence from a false one that uses the block's own numbers for the wrong
- * thing, or see a count spelled some other way. Its effect on what a small model says is not measured here: the block
- * is what it is shown, and the check is what the page will not pass on. The console alone (?boot=tty) runs no city,
- * has no screen to read and is not checked.
+ * last turns. Asked the time, how many people are about or which model she is, such a model makes an answer up, and
+ * shown the facts it still gets them wrong too often to be taken at its word (MANUAL.md, "Onboarding and the spatial
+ * HUD", has the figures and how they were taken). This file holds the facts and keeps her to them. All of it works from
+ * one reading of the person's screen at the moment of the ask (screenNow), taken from the HUD's own snapshot
+ * (05_Observe_Environment/telemetry.ts SipocSnapshot) and the brain readout (09_Cognition/brainReadout.ts): the city's
+ * clock, where they stand, on foot or at the wheel, the people in the city and the vehicles in the streets, how many
+ * of those people wait at lights, are on crosswalks or are at work indoors, the picture quality and frame rate, and
+ * which model answers. Three things are made of it:
+ * - the answers (factLine): a plain question about one of those facts (06_Make_Decisions/screenAsk.ts) is answered in
+ *   the page's own words, and no model is asked;
+ * - the block (nowLine): for anything else the model is shown the facts, in one short paragraph built the same way
+ *   every time and set just before the person's last turn (voice.ts chatPrompt), so the framing and the older turns
+ *   before it stay the prefix a runtime has already read;
+ * - the check (ungrounded): the model's reply is read for figures, a sentence at a time, and one that states a figure
+ *   the screen does not show is not said: the model is stopped and the person gets groundedLine, the facts in the
+ *   page's own words. A clock time anywhere must be the clock's. In a sentence about the city (it names one of the
+ *   city's nouns: people, vehicles, frames, workplaces..., or the person's question did) a number of ten or more must
+ *   be one of the block's, and a loose plural (dozens, hundreds, thousands) must be borne out by a count. A number
+ *   whose clause says what it counts must be that thing's count (countedBy): 96 vehicles is not 96 people, 27 people
+ *   waiting at lights is not 27 at work, and 96 dogs is nothing the screen shows. And when the person asked how many
+ *   or how fast of something in the city, or the time, every number in the answer is held to it, however small.
+ * The check is arithmetic and word lists over text, not understanding. It reads digits (1204, 1,204, 21:40, 9 pm,
+ * 60 fps, a 10-story tower), plain number words (sixteen, two hundred and four) and the loose plurals; a count may be
+ * rounded to one or two figures ("about 1,200"), and an hour may be said alone, the next one too once the half is
+ * past. Outside a direct question, figures under ten are left alone, since "two sub-agents" is an offer far more often
+ * than a claim; so are numbers in a sentence that names nothing of the city ("seven days in a week"), digits inside a
+ * name (14A, a model file's name) and set phrases (24/7). What it cannot see: a false sentence with no figure in it
+ * ("the streets are empty"), a count spelled some other way, and which thing a number counts where its clause does not
+ * say (any count of the list passes there). A true figure in a sentence it cannot follow may be stopped too: the person
+ * is then told the facts instead. The console alone (?boot=tty) runs no city, has no screen to read and is not checked.
  * It is also the page's one list of the city's figures (ScreenNow, and cityCounts for the counts in their order with
  * their words): anything else that shows the person a figure of the city outside the HUD reads it from here, through
  * the same screenNow over the same snapshot, so what Sloane may say and what a card shows cannot differ. A figure that

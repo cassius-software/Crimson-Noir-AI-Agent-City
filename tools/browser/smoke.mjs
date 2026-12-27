@@ -4359,7 +4359,7 @@ const SCENARIOS = {
           `sitemodel: "remember that ..." to Sloane keeps the note in this page's storage, and her card says so in the page's own words`, `${keptLine?.state}: ${(keptLine?.line ?? '').slice(0, 120)}; stored ${JSON.stringify(notesKept)}${keptLine?.note ? `; ${keptLine.note}` : ''}`)
         // The page loaded again: she reads it back from storage.
         const recalled = await talkToSloane(r, url, `(() => { const t = ${SLOANE_TALK}; return t.state !== null && t.state !== 'waiting' && t })()`, 'what do you remember about me?')
-        check(recalled.card?.state === 'said' && recalled.card.line.includes(`You asked me to remember: "${SLOANE_NOTE}".`) && recalled.card.line.endsWith('say "forget everything" and it is gone.'),
+        check(recalled.card?.state === 'said' && recalled.card.line.includes(`You asked me to remember: "${SLOANE_NOTE}".`) && recalled.card.line.endsWith('My notes stay on this device; say "forget everything" and they are gone.'),
           'sitemodel: after a reload "what do you remember about me?" is answered from the kept note', `${recalled.card?.state}: ${(recalled.card?.line ?? '').slice(0, 200)}${recalled.notes.length ? `; ${recalled.notes.join('; ')}` : ''}`)
         // Her Help offers to erase it: one click, the note is gone from storage and she says so.
         await r.tap('Escape', 'Escape', 27)

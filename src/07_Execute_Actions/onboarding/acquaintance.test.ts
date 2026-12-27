@@ -7,7 +7,8 @@
  * never twice, old visits are counted and dropped and old notes make room, every note is hash-chained and a ledger
  * that was edited, cut or planted in storage is read only as far as it verifies, a note the 14A screen refuses is
  * never kept and never read back, the block her prompt carries and her answer to "what do you remember?" say exactly
- * what the ledger holds, "forget" removes it from storage, and a browser that refuses storage is said so plainly.
+ * what the ledger holds, "forget" removes it from storage, a second tab of the city never writes back what the person
+ * erased in the first, and a browser that refuses storage is said so plainly.
  * What breaks if it is removed? She could claim visits that never happened, keep or repeat words the screen refuses,
  * trust a note someone planted in storage, or say she has forgotten what is still kept, and nothing would say so.
  */
@@ -198,16 +199,16 @@ test('her answer to what she remembers is the whole ledger in the page\'s own wo
   assert.equal(recallLine(emptyBook(), '', now), 'Nothing yet: this is the first time we have met. Say "remember that" and what you want kept, and I will keep it on this device.')
   assert.equal(recallLine(bookOf(1), 'Sam', now), 'Only your name, Sam: this is the first time we have met. Say "remember that" and what you want kept, and I will keep it on this device.')
   assert.equal(recallLine(bookOf(3), 'Sam', now),
-    'I remember your name, Sam, and that this is visit 3, and the one before was 2 days ago. You have not asked me to keep anything. It is all kept on this device; say "forget everything" and it is gone.')
+    'I remember your name, Sam, and that this is visit 3, and the one before was 2 days ago. You have not asked me to keep anything. My notes stay on this device; say "forget everything" and they are gone.')
   assert.equal(recallLine(bookOf(1, ['I like the rain']), '', now),
-    'I remember that this is our first visit. You asked me to remember: "I like the rain". It is all kept on this device; say "forget everything" and it is gone.')
+    'I remember that this is our first visit. You asked me to remember: "I like the rain". My notes stay on this device; say "forget everything" and they are gone.')
   const many = bookOf(2, ['one fact', 'two facts', 'three facts', 'four facts', 'five facts', 'six facts'])
   assert.match(recallLine(many, '', now), /You asked me to remember: "one fact"; "two facts"; "three facts"; "four facts"; "five facts"; "six facts"\./)
   // A ledger that did not wholly check out is said so.
   assert.match(recallLine(bookOf(2), '', now, 'note 3 of 4 does not link to note 2'), /Some of what I had kept did not check out and I have left it out\.$/)
 })
 
-test('over a store: read once, written at each change, erased on forget', () => {
+test('over a store: read at the start, written at each change, erased on forget', () => {
   let clock = T0
   const store = storeOf()
   const a = createAcquaintance(store, () => clock)
@@ -229,7 +230,7 @@ test('over a store: read once, written at each change, erased on forget', () => 
   assert.equal(b.remembered('Sam'),
     '(What you know of this person from earlier: their name is Sam; this is visit 2, and the one before was 3 days ago; they asked you to remember: "I like the rain". Use it only where it helps, and never recite it.)')
   assert.equal(b.recall('Sam'),
-    'I remember your name, Sam, and that this is visit 2, and the one before was 3 days ago. You asked me to remember: "I like the rain". It is all kept on this device; say "forget everything" and it is gone.')
+    'I remember your name, Sam, and that this is visit 2, and the one before was 3 days ago. You asked me to remember: "I like the rain". My notes stay on this device; say "forget everything" and they are gone.')
   // A reload a minute later is the same visit, and writes nothing.
   clock += 60_000
   const writes = store.writes
@@ -254,6 +255,38 @@ test('over a store: read once, written at each change, erased on forget', () => 
   fresh.visit()
   assert.equal(fresh.remembered(''), '')
   assert.equal(fresh.holds(), false)
+})
+
+test('two tabs of the city: what one keeps or erases, the other knows at its next use, and an erased note is never written back', () => {
+  let clock = T0
+  const store = storeOf()
+  const a = createAcquaintance(store, () => clock)
+  a.visit()
+  a.keep('I like the rain')
+  // A second tab, a minute later: the same visit, with the same notes.
+  clock += 60_000
+  const b = createAcquaintance(store, () => clock)
+  b.visit()
+  b.keep('my cat is called Miso')
+  assert.match(a.remembered(''), /"I like the rain"; "my cat is called Miso"/, 'the first tab reads what the second kept')
+  // Erased in the second: the first has nothing either, and what it keeps next is all there is.
+  assert.match(b.forget(), /^Done: I have forgotten everything/)
+  assert.equal(a.holds(), false)
+  assert.equal(a.remembered(''), '')
+  assert.match(a.recall(''), /^Nothing yet/)
+  a.keep('I like jazz')
+  assert.deepEqual(recollect(readBook(store.kept.get(ACQUAINTANCE_KEY)!).book).notes, ['I like jazz'], 'the erased notes did not come back')
+  assert.match(b.remembered(''), /they asked you to remember: "I like jazz"\./)
+  // Erased in a tab before the other ever used it again: its very next note stands alone too.
+  b.forget()
+  a.keep('trams are fun')
+  assert.deepEqual(recollect(readBook(store.kept.get(ACQUAINTANCE_KEY)!).book).notes, ['trams are fun'])
+  // A store that takes no writes: nothing there changes, so the notes of this visit stay with the page that has them.
+  const full: NoteStore = { getItem: () => null, setItem: () => { throw new Error('quota') }, removeItem: () => {} }
+  const c = createAcquaintance(full, () => clock)
+  c.keep('I like the rain')
+  assert.match(c.remembered(''), /"I like the rain"/)
+  assert.match(c.recall(''), /You asked me to remember: "I like the rain"\./)
 })
 
 test('a note the 14A screen refuses is never kept, whoever hands it in', () => {

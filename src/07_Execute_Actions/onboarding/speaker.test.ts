@@ -4,7 +4,8 @@
 /**
  * Why does this file exist? It is the evidence for Sloane's spoken voice (speaker.ts): only a voice synthesised on this
  * machine is ever picked (a remote one is never used, whatever its name), the tier follows the sound and the switch,
- * the speech provider is preferred when it has a voice and the soundscape can place it, a provider that fails falls
+ * the speech provider is preferred when it has a voice and the soundscape can place it, one whose gateway sends the
+ * words away never gets a line that holds what she keeps of the person, a provider that fails falls
  * back to the browser's voice so the line is still heard, a new line cuts the one before, an abort cuts a line, the
  * switch and the voice are kept, and the console bridge reads it all back. A person in the street speaks through the
  * same mouth (`person`): a hired agent's own provider voice through their own output, never the source's; anyone else
@@ -93,8 +94,8 @@ test('the settings: on by default with no voice preferred; kept under one key; a
   assert.deepEqual(loadConciergeSettings(null), CONCIERGE_DEFAULTS)
 })
 
-/** A fake provider: the operator's voice and the soundscape at the player's head. */
-function fakeProvider(o: { voice?: string | null; fail?: boolean; holdDecode?: boolean } = {}) {
+/** A fake provider: the operator's voice and the soundscape at the player's head. `provider` is which one it says it is (absent: it has one only). */
+function fakeProvider(o: { voice?: string | null; fail?: boolean; holdDecode?: boolean; provider?: 'local' | 'elevenlabs' } = {}) {
   const said: string[] = []
   /** With holdDecode, each decode waits here until the test settles it. */
   const decodes: { done: (ok: boolean) => void }[] = []
@@ -102,7 +103,7 @@ function fakeProvider(o: { voice?: string | null; fail?: boolean; holdDecode?: b
   let stops = 0
   let finish: (() => void) | null = null
   const voice: Voice = {
-    settings: () => ({ server: 'http://localhost:8880', model: null, voice: o.voice === undefined ? 'v1' : o.voice, auto: false }),
+    settings: () => ({ server: 'http://localhost:8880', model: null, voice: o.voice === undefined ? 'v1' : o.voice, auto: false, ...(o.provider && { provider: o.provider }) }),
     setServer: (u) => u, setModel: (m) => m, setVoice: (v) => v, setAuto: (a) => a,
     voices: () => Promise.resolve(['v1']),
     synthesize: (text, signal) => {
@@ -275,6 +276,53 @@ test('preview: the card\'s Hear button; a profile shapes the browser\'s voice, a
   sound = false
   assert.equal(await s.preview('Quiet.', 'deep'), 'silent')
   assert.equal(synth.spoken.length, 1)
+})
+
+test('a line that holds what she keeps of the person is said by a voice made on this device: a provider that sends its words on never gets it', async () => {
+  const NOTE = 'I will remember that: "my cat is called Miso".'
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  // ElevenLabs through its gateway: an ordinary line goes to it, one with a note in it to the browser's offline voice.
+  const away = fakeProvider({ provider: 'elevenlabs' })
+  const synth = fakeSynth()
+  const s = new ConciergeSpeaker({ env: synth.env, sound: () => true, store: memoryStore(), source: () => ({ voice: away.voice, out: away.out }) })
+  const plain = s.speak('It is 21:40 in the city.')
+  await tick()
+  away.end()
+  assert.equal(await plain, 'provider')
+  assert.equal(s.tier(), 'provider')
+  assert.equal(s.tier(true), 'browser')
+  assert.equal(s.saysAway(), true, 'so no model is shown the notes meanwhile (voice.ts ChatCity away)')
+  const kept = s.speak(NOTE, undefined, true)
+  synth.end()
+  assert.equal(await kept, 'browser')
+  assert.deepEqual(synth.spoken.map((u) => u.text), [NOTE])
+  assert.deepEqual(away.said, ['It is 21:40 in the city.'], 'the note never reached the provider')
+  // No offline voice either: the line stays on the card, unsaid.
+  const mute = new ConciergeSpeaker({ env: fakeSynth([VOICES[0]]).env, sound: () => true, store: memoryStore(), source: () => ({ voice: away.voice, out: away.out }) })
+  assert.equal(await mute.speak(NOTE, undefined, true), 'silent')
+  assert.equal(away.said.length, 1)
+  // Her lines go nowhere while the city's sound or her switch is off, or no provider voice is chosen.
+  let sound = true
+  const off = new ConciergeSpeaker({ env: fakeSynth().env, sound: () => sound, store: memoryStore(), source: () => ({ voice: away.voice, out: away.out }) })
+  assert.equal(off.saysAway(), true)
+  sound = false
+  assert.equal(off.saysAway(), false)
+  sound = true
+  off.setOn(false)
+  assert.equal(off.saysAway(), false)
+  const unset = fakeProvider({ provider: 'elevenlabs', voice: null })
+  assert.equal(new ConciergeSpeaker({ env: fakeSynth().env, sound: () => true, store: memoryStore(), source: () => ({ voice: unset.voice, out: unset.out }) }).saysAway(), false)
+  // A speech server on this machine keeps what it is given: it says the note too, whether or not it names itself.
+  for (const provider of [undefined, 'local'] as const) {
+    const here = fakeProvider({ provider })
+    const local = new ConciergeSpeaker({ env: fakeSynth().env, sound: () => true, store: memoryStore(), source: () => ({ voice: here.voice, out: here.out }) })
+    assert.equal(local.saysAway(), false)
+    const line = local.speak(NOTE, undefined, true)
+    await tick()
+    here.end()
+    assert.equal(await line, 'provider')
+    assert.deepEqual(here.said, [NOTE])
+  }
 })
 
 test('speaking: on from the first sound of a line to its end, once across a cut to the next line, off after an abort; told to onSpeaking at each edge', async () => {

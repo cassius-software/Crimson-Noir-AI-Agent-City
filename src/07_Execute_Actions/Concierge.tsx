@@ -83,7 +83,7 @@ const TEAM_ROWS = 6
 type TalkState = 'waiting' | 'said' | 'none' | 'slow' | 'held' | 'refused' | 'failed' | 'stopped'
 /** The reply on the card: which ask it answers, how it stands, the words so far, why it failed (a router's reason, or
  *  the wait that ran out), and what the model is doing before its first words (loading, reading the prompt). */
-interface Talk { readonly id: number; readonly state: TalkState; readonly text: string; readonly why: string; readonly phase: string }
+interface Talk { readonly id: number; readonly state: TalkState; readonly text: string; readonly why: string; readonly phase: string; readonly home?: boolean }
 /** Turns of the conversation kept for the visit (the model is shown the last of them, voice.ts CHAT_TURNS). */
 const TALK_KEPT = 16
 /** What the full list's "Forget what you remember" says to her (06_Make_Decisions/keepsake.ts reads it as the ask to erase). */
@@ -332,8 +332,11 @@ export interface ConciergeProps {
   onGoal?(): void
   /** Optional: the player sent a goal in their own words (the first walk's voice stage counts it as talking to Sloane). */
   onGoalSent?(text: string): void
-  /** Optional: Sloane's spoken voice (onboarding/speaker.ts): called with each line the card shows, as plain words. */
-  onSay?(text: string): void
+  /**
+   * Optional: Sloane's spoken voice (onboarding/speaker.ts): called with each line the card shows, as plain words.
+   * `home`: the line says or may repeat what she keeps of the person, so only a voice made on this device says it.
+   */
+  onSay?(text: string, home?: boolean): void
   /**
    * Optional: words the visitor said near the open microphone (the on-device recogniser's final transcript,
    * 04_Connect_Hardware/microphone.ts beside 08_Swarm/recruitment.ts), each with its own id; a recruitment request
@@ -428,8 +431,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         // "Forget everything" (r.fresh): the turns before the ask go too, so nothing she was told earlier in the visit
         // rides in a later prompt; the ask itself and her line that it is done stay.
         const before = r.fresh ? turnsRef.current.slice(-1) : turnsRef.current
-        turnsRef.current = [...before, { who: 'sloane' as const, text: r.text }].slice(-TALK_KEPT)
-        put({ state: 'said', text: r.text, why: '', phase: '' })
+        // A reply that says or may repeat what she keeps of the person is marked (r.home): no prompt that leaves this
+        // device carries it.
+        turnsRef.current = [...before, { who: 'sloane' as const, text: r.text, ...(r.home && { home: true as const }) }].slice(-TALK_KEPT)
+        put({ state: 'said', text: r.text, why: '', phase: '', home: r.home === true })
         return
       }
       // Words the screen refused are not kept as a turn: no later ask carries them.
@@ -569,6 +574,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // A reply is said once it is whole (never word by word as it streams).
   const talking = view === 'goal' && dialogue.brief?.chat === true
   const spoken = talking ? (talk && talk.state !== 'waiting' ? talkLine(talk) : '') : spokenLine(view, mood, name, nudge, dialogue)
+  /** The line says or may repeat what she keeps of the person (r.home): only a voice made on this device says it. */
+  const home = talking && talk?.state === 'said' && talk.home === true
   const spokenKey = view === 'nudge' && nudge ? `nudge:${nudge.id}` : spoken
   // Adjusted while rendering: a reply is seen once the card shows it.
   if (visible && talking && talk && talk.state !== 'waiting' && talk.id !== seenTalk) setSeenTalk(talk.id)
@@ -581,8 +588,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     if (!spokenKey) { saidRef.current = ''; return }
     if (!visible || spokenKey === saidRef.current) return
     saidRef.current = spokenKey
-    sayRef.current?.(spoken)
-  }, [visible, spokenKey, spoken])
+    sayRef.current?.(spoken, home)
+  }, [visible, spokenKey, spoken, home])
   const open = (v: View) => {
     setView(v)
     setEpoch((n) => n + 1)

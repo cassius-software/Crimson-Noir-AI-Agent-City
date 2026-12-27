@@ -15,11 +15,14 @@
  * happened, and only the notes that verify from the start are ever used. The chain carries no secret: someone who can
  * write this page's storage can redo it, so it catches damage and careless edits, not a determined one; the screen
  * at every read is what keeps a planted note's words out of a prompt.
- * The notes reach three places: the block her prompt carries in a conversation (rememberedLine: the person's name
- * from their profile, the visits, the newest notes), her answer to "what do you remember about me?" (recallLine, the
- * page's own words, no model), and nowhere else. "Forget everything" (or forget()) removes the ledger from storage,
- * and her card drops the visit's earlier turns with it (voice.ts ChatResult `fresh`); the name stays with the avatar
- * it seeds (05_Observe_Environment/profile.ts) and is changed from her card.
+ * The notes reach two places and no other: the block her prompt carries in a conversation (rememberedLine: the person's
+ * name from their profile, the visits, the newest notes), and her answer to "what do you remember about me?"
+ * (recallLine, the page's own words, no model). Both stay on this device, as she tells the person: the block goes only to
+ * a model that runs here (operator.ts AnswerRequest `homePrompt`), the turns that say or may repeat the notes go into
+ * no prompt for a model elsewhere (voice.ts ChatTurn `home`), and her answers about them are spoken only by a voice made
+ * here (speaker.ts). "Forget everything" (or forget()) removes the ledger from storage, and her card drops the visit's
+ * earlier turns with it (voice.ts ChatResult `fresh`); the name stays with the avatar it seeds
+ * (05_Observe_Environment/profile.ts) and is changed from her card.
  * What breaks if it is removed? Sloane meets a stranger at every visit, "remember that ..." has nowhere to go, and
  * nothing she says about what she remembers is true.
  */
@@ -196,13 +199,13 @@ export function recallLine(b: Book, name: string, now: number, fault: string | n
   }
   const met = r.visits > 1 ? `this is visit ${r.visits}${r.before === null ? '' : `, and the one before was ${since(r.before, now)}`}` : 'this is our first visit'
   const notes = r.notes.length === 0 ? 'You have not asked me to keep anything.' : `You asked me to remember: ${r.notes.map((t) => `"${t}"`).join('; ')}.`
-  return `${who === '' ? 'I remember that' : `I remember your name, ${who}, and that`} ${met}. ${notes} It is all kept on this device; say "forget everything" and it is gone.${left}`
+  return `${who === '' ? 'I remember that' : `I remember your name, ${who}, and that`} ${met}. ${notes} My notes stay on this device; say "forget everything" and they are gone.${left}`
 }
 
 /** Where the ledger's text is kept (the page's local storage in the product; a stand-in in the tests). */
 export interface NoteStore { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 
-/** Sloane's memory of the person over a store: read once, written at each change, and kept for the visit where the store refuses. */
+/** Sloane's memory of the person over a store: read at the start and after another tab's change, written at each change, and kept for the visit where the store refuses. */
 export interface Acquaintance {
   /** Notes this visit, once: a page opened within VISIT_GAP_MS of the last visit is the same one. */
   visit(): void
@@ -228,8 +231,10 @@ function browserStore(): NoteStore | null {
 }
 
 /**
- * Sloane's memory over `store` (null: this visit only), with the clock given. The ledger is read once, now. A write
- * the store refuses is said in her line and the notes last for the visit.
+ * Sloane's memory over `store` (null: this visit only), with the clock given. The ledger is read now, and again before
+ * each use where the store holds something else than this page last read or wrote there: another tab of the city kept a
+ * note, or erased them, and what the person erased in one tab is never written back by another. A write the store
+ * refuses is said in her line and the notes last for the visit.
  */
 export function createAcquaintance(store: NoteStore | null = browserStore(), now: () => number = Date.now): Acquaintance {
   let text: string | null = null
@@ -238,15 +243,27 @@ export function createAcquaintance(store: NoteStore | null = browserStore(), now
   } catch {
     text = null
   }
-  const read = readBook(text)
-  let book = read.book
-  let fault = read.fault
+  let { book, fault } = readBook(text)
   let counted = false
+  /** Reads the ledger again where the store no longer holds `text`, what this page last read or wrote there. */
+  const sync = (): void => {
+    let there: string | null
+    try {
+      there = store?.getItem(ACQUAINTANCE_KEY) ?? null
+    } catch {
+      return
+    }
+    if (there === text) return
+    text = there
+    ;({ book, fault } = readBook(there))
+  }
   /** Writes the ledger; false when it could not be kept past this visit. */
   const write = (): boolean => {
     if (!store) return false
     try {
-      store.setItem(ACQUAINTANCE_KEY, bookText(book))
+      const next = bookText(book)
+      store.setItem(ACQUAINTANCE_KEY, next)
+      text = next
       return true
     } catch {
       return false
@@ -256,6 +273,7 @@ export function createAcquaintance(store: NoteStore | null = browserStore(), now
     visit: () => {
       if (counted) return
       counted = true
+      sync()
       const next = visited(book, now())
       if (next === book) return
       book = next
@@ -264,6 +282,7 @@ export function createAcquaintance(store: NoteStore | null = browserStore(), now
     keep: (words) => {
       const note = noteText(words)
       if (note === '' || !admitWords(note).admitted) return 'That is not something I can keep.'
+      sync()
       const next = told(book, note, now())
       if (next === null) return 'That is not something I can keep.'
       book = next
@@ -271,6 +290,7 @@ export function createAcquaintance(store: NoteStore | null = browserStore(), now
       return `I will remember that: "${note}". ${kept ? 'It is kept on this device, and "forget everything" erases it.' : 'This browser will not let me keep notes, so I will only remember it for this visit.'}`
     },
     forget: () => {
+      sync()
       const r = recollect(book)
       const had = r.notes.length > 0 || r.visits > 1 || fault !== null
       // This visit stays counted in the fresh ledger only once something is kept again: an erased ledger holds nothing.
@@ -279,14 +299,24 @@ export function createAcquaintance(store: NoteStore | null = browserStore(), now
       let gone = true
       try {
         store?.removeItem(ACQUAINTANCE_KEY)
+        text = null
       } catch {
         gone = false
       }
       if (!gone) return 'I have let it go for this visit, but this browser would not let me erase what it keeps.'
       return had ? 'Done: I have forgotten everything I had kept about you. Your name stays with your avatar; you can change it from my Help.' : 'There was nothing kept to forget. Your name stays with your avatar; you can change it from my Help.'
     },
-    recall: (name) => recallLine(book, name, now(), fault),
-    remembered: (name) => rememberedLine(book, name, now()),
-    holds: () => book.notes.some((n) => n.kind === 'told') || recollect(book).visits > 1,
+    recall: (name) => {
+      sync()
+      return recallLine(book, name, now(), fault)
+    },
+    remembered: (name) => {
+      sync()
+      return rememberedLine(book, name, now())
+    },
+    holds: () => {
+      sync()
+      return book.notes.some((n) => n.kind === 'told') || recollect(book).visits > 1
+    },
   }
 }

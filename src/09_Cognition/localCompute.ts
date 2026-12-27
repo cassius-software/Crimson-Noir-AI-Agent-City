@@ -92,8 +92,8 @@ const CLOUD = /[:-]cloud$/i
  * llama.cpp server started without an alias lists the model's file path: only its last part is the model's name.
  */
 export const localText = (name: string): boolean => !NOT_TEXT.test(name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1)) && !CLOUD.test(name)
-/** The prompt a model on this device is sent: with what is kept on this device where the request carries it (operator.ts AnswerRequest `homePrompt`). */
-export const promptHere = (req: Pick<MindRequest, 'prompt' | 'homePrompt'>): string => req.homePrompt ?? req.prompt
+/** The prompt a model on this device is sent: with what is kept on this device where the request has it (operator.ts AnswerRequest `homePrompt`). */
+export const promptHere = (req: Pick<MindRequest, 'prompt' | 'homePrompt'>): string => req.homePrompt?.() ?? req.prompt
 
 /**
  * LM Studio's own list of models (/api/v0/models), which says which are loaded and which kind each is: with its

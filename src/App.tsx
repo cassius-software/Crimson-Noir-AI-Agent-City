@@ -1238,7 +1238,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // A conversation with someone in the street is open (talk.ts): Sloane's lines are not spoken over it (her words
   // still show), and the person's voice is the one the speaker carries.
   const talkingRef = useRef(false)
-  const onSay = useCallback((text: string) => { if (!talkingRef.current) void speaker.speak(text) }, [speaker])
+  const onSay = useCallback((text: string, home = false) => { if (!talkingRef.current) void speaker.speak(text, undefined, home) }, [speaker])
   /** Sloane's own words for a brief (onboarding/voice.ts sloaneVoice), once the city's mind exists; it keeps the planner's sentence while the provider is scripted. */
   const [sloane, setSloane] = useState<Voice | null>(null)
   /** Sloane in conversation (onboarding/voice.ts sloaneChat), once the city's mind exists: talk on the card is put to it. */
@@ -2580,7 +2580,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // What she keeps of the person between visits (onboarding/acquaintance.ts), with the name they gave her as the
         // profile holds it now: this visit is noted once the city's mind stands, and her chat is shown the rest.
         sloaneMemory.visit()
-        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', { screen: onScreen, memory: sloaneMemory, name: () => profileRef.current?.name ?? '' }))
+        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', { screen: onScreen, memory: sloaneMemory, name: () => profileRef.current?.name ?? '', away: () => speaker.saysAway() }))
         // Whether a passer-by's reply may ask the model at all (onboarding/voice.ts personChat): a model server on this
         // machine answers people on any device; the model in this page or the app's only once warm (never the answer that
         // loads it), and only on a desktop with a discrete GPU, so a passer-by never holds a phone's or a laptop's tier down;

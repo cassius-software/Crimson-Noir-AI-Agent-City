@@ -5,10 +5,10 @@
  * Why does this file exist? It is Sloane's spoken voice: how a line of the concierge (a greeting, an onboarding turn,
  * a quiet nudge) is said aloud, and in what. Two tiers, chosen per line, never a download: the operator's speech
  * provider when one has a voice chosen (09_Cognition/localSpeech.ts: a speech server on this machine, or ElevenLabs
- * through a gateway on it; the audio is placed at the player's own head by the soundscape, so Sloane is in the
- * earbuds, not on the street), else the browser's own speech synthesis in one of its offline voices only (a voice the
- * browser would fetch from a network service is never used: the page is air-gapped), shaped by Sloane's voice profile
- * (08_Swarm/roster.ts `velvet`). Neither tier is a neural voice bundled with the page: the page carries no model, so
+ * through a gateway on it, which never gets a line that holds what she keeps of the person; the audio is placed at the
+ * player's own head by the soundscape, so Sloane is in the earbuds, not on the street), else the browser's own speech
+ * synthesis in one of its offline voices only (a voice the browser would fetch from a network service is never used:
+ * the page is air-gapped), shaped by Sloane's voice profile (08_Swarm/roster.ts `velvet`). Neither tier is a neural voice bundled with the page: the page carries no model, so
  * the browser tier sounds like the operating system's voices and no better, and says so in the console (`sloane`).
  * Sloane speaks only while the city's sound is on and the switch is on (kept between visits); nothing is said while
  * the sound is off, and a line stops the moment the next one starts or its signal aborts. Pure where it can be: the
@@ -280,20 +280,29 @@ export class ConciergeSpeaker {
   /** The browser's offline voices, by name. */
   browserVoices(): string[] { return offlineVoices(this.#env.synth?.getVoices() ?? []).map((v) => v.name) }
 
-  /** The tier a line would take now. */
-  tier(): Tier {
+  /** The tier a line would take now. `home`: one that stays on this device, so a provider that sends its words on is passed over. */
+  tier(home = false): Tier {
     const src = this.#source()
-    const providerVoice = src?.voice.settings().voice ?? null
+    const kept = src?.voice.settings()
+    const providerVoice = kept && !(home && (kept.provider ?? 'local') !== 'local') ? kept.voice : null
     return tierFor({ sound: this.#sound(), on: this.#settings.on, providerVoice, placed: src !== null, browserVoices: this.browserVoices().length })
   }
 
-  /** Says `text` (cutting any line still being said) and resolves with the tier that said it, when it has ended, was cut, or could not be said. */
-  async speak(text: string, signal?: AbortSignal): Promise<Tier> {
+  /** Whether her lines are said now by a provider whose gateway sends the words off this device (localSpeech.ts: ElevenLabs). */
+  saysAway(): boolean { return this.tier() === 'provider' && this.tier(true) !== 'provider' }
+
+  /**
+   * Says `text` (cutting any line still being said) and resolves with the tier that said it, when it has ended, was
+   * cut, or could not be said. `home`: the line says or may repeat what she keeps of the person (voice.ts ChatResult
+   * `home`), so only a voice made on this device says it: a speech server on this machine or the browser's own offline
+   * voice, never a provider that sends the words away (saysAway).
+   */
+  async speak(text: string, signal?: AbortSignal, home = false): Promise<Tier> {
     this.stop()
     const cuts = this.#cuts
     const line = text.replace(/\s+/g, ' ').trim()
     if (!line || signal?.aborted) return 'silent'
-    let tier = this.tier()
+    let tier = this.tier(home)
     if (tier === 'silent') {
       this.#last = 'silent'
       return 'silent'

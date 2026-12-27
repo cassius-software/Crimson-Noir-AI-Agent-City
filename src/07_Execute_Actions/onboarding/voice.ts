@@ -11,18 +11,18 @@
  * applied here), so the onboarding never waits on a model, never loses a question and never shows a refused word.
  * It is also Sloane in conversation (sloaneChat): talk on the card (intent.ts Brief.chat) put to the same mind with
  * Sloane's framing, streamed back under the same screen, never acting, and `none` with the router's reason where no
- * model answers, so the card can say so plainly instead of refusing. In the city she is also shown what the person's
- * screen shows at that moment and held to it (screenNow.ts: the block in her prompt, and the check that stops a reply
- * stating a figure the screen does not show), and what she remembers of the person from earlier visits is set after
- * her framing (acquaintance.ts); words about that memory ("remember that ...", "forget everything", "what do you
- * remember about me?": 06_Make_Decisions/keepsake.ts) are answered from her notes and reach no model. And it is the
- * people of the street in conversation
- * (personChat): the person the player stops to talk with answers in their own framing (08_Swarm/talkLines.ts
- * personPrompt) through the same road and the same screen (converse), shorter still (PERSON_MAX, PERSON_SENTENCES), with
- * no echoed name and no next turn made up for the player, never acting, and `none` at once where the host says the
- * model is not warm and cheap enough to spend on a passer-by, so the script answers instead. A passer-by's request is
- * kept on this device (09_Cognition/router.ts RouterRequest `cloud: false`), so the router never hands it to the claude
- * provider, whatever it has found.
+ * model answers, so the card can say so plainly instead of refusing. In the city a plain question about what the
+ * person's screen shows is answered from the screen itself, and for anything else she is shown it and held to it
+ * (screenNow.ts: the page's own answers, the block in her prompt, and the check that stops a reply stating a figure the
+ * screen does not show). What she remembers of the person from earlier visits is set after her framing
+ * (acquaintance.ts), for a model on this device only; words about that memory ("remember that ...", "forget
+ * everything", "what do you remember about me?": 06_Make_Decisions/keepsake.ts) are answered from her notes and reach
+ * no model. And it is the people of the street in conversation (personChat): the person the player stops to talk with
+ * answers in their own framing (08_Swarm/talkLines.ts personPrompt) through the same road and the same screen
+ * (converse), shorter still (PERSON_MAX, PERSON_SENTENCES), with no echoed name and no next turn made up for the player,
+ * never acting, and `none` at once where the host says the model is not warm and cheap enough to spend on a passer-by,
+ * so the script answers instead. A passer-by's request is kept on this device (09_Cognition/router.ts RouterRequest
+ * `cloud: false`), so the router never hands it to the claude provider, whatever it has found.
  * What breaks if it is removed? The concierge has only its script (which is fine), the configured backend is unused
  * until the console asks it something, nobody answers talk on Sloane's card, and the people of the street have only
  * their scripted lines.
@@ -132,8 +132,11 @@ export function modelVoice(mind: Mind, keep: (line: string) => readonly string[]
   }
 }
 
-/** One turn of the conversation on Sloane's card: the person's words, or Sloane's reply as shown. */
-export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: string }
+/**
+ * One turn of the conversation on Sloane's card: the person's words, or Sloane's reply as shown. `home`: a reply that
+ * says, or may say, what she keeps of the person (ChatResult `home`), so no prompt that leaves this device carries it.
+ */
+export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: string; readonly home?: true }
 /**
  * How one reply ended. `said`: the model's words, screened and cut to CHAT_MAX. `none`: no model answers this page (the
  * router found no server and no kept file, or the scripted provider is set), with the router's reason. `slow`: the model
@@ -143,10 +146,12 @@ export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: strin
  * reply: the model stated a figure the person's screen does not show (`stray` names it, screenNow.ts ungrounded), so
  * the text is the page's own line of what the screen does show. A `said` with `fresh` is her line that she has
  * forgotten everything (acquaintance.ts forget): the host drops the turns before it, so nothing she was told earlier
- * in the visit rides in a later prompt.
+ * in the visit rides in a later prompt. A `said` with `home` says or may repeat what she keeps of the person (the
+ * page's own answer about her notes, or the reply of a model here that was shown them), so it stays on this device: the
+ * host marks its turn so (ChatTurn) and has it spoken only by a voice made here (speaker.ts).
  */
 export type ChatResult =
-  | { readonly kind: 'said'; readonly text: string; readonly stray?: string; readonly fresh?: true }
+  | { readonly kind: 'said'; readonly text: string; readonly stray?: string; readonly fresh?: true; readonly home?: true }
   | { readonly kind: 'none'; readonly why: string }
   | { readonly kind: 'slow'; readonly why: string }
   | { readonly kind: 'held' }
@@ -343,23 +348,27 @@ export function personWords(text: string, name: string): string {
  * model and shows nothing of the reply), cut at the first action line by the parser's own reading (a conversation never
  * acts: the planner does, from what the person asks) and at CHAT_MAX, and screened whole once more at the end. Until
  * the first words, the request's own phase (AnswerRequest.onPhase: the model in this page waiting for another answer,
- * loading, reading the prompt; never another request's) goes to `onPhase`, so a slow phone shows that it is working. The router's own waits bound the reply (the first piece, a stall, a load in
- * this page), so nothing here times it out: a model loading in this page is never stopped by a deadline of Sloane's;
- * one that runs out is `slow` with the runtime's words. `live` is asked at every reply: false (the scripted provider
- * is set) answers `none`. `where` picks her framing (chatPrompt): her card in the city, or the console alone. In the
- * city (`city`): `screen` reads what the person's screen shows now (screenNow.ts): a plain question about it
- * (06_Make_Decisions/screenAsk.ts) is answered from that reading at once, whether or not any model is live; for
- * anything else she is shown it, each step of her reply is checked against it, and a reply that states a figure it does
- * not hold is stopped and answered with the page's own line of what the screen shows (`said`, with `stray` naming the
- * figure); `memory` is what she keeps of the
- * person between visits (acquaintance.ts): her prompt carries it after her framing, and a turn that asks her to
- * remember something, to forget everything or to say what she remembers (06_Make_Decisions/keepsake.ts) is answered
- * from it at once, whether or not any model is live.
+ * loading, reading the prompt; never another request's) goes to `onPhase`, so a slow phone shows that it is working.
+ * The router's own waits bound the reply (the first piece, a stall, a load in this page), so nothing here times it out:
+ * a model loading in this page is never stopped by a deadline of Sloane's; one that runs out is `slow` with the
+ * runtime's words. `live` is asked at every reply: false (the scripted provider is set) answers `none`. `where` picks
+ * her framing (chatPrompt): her card in the city, or the console alone. The city (`city`) gives her two things more:
+ * - `screen` reads what the person's screen shows now (screenNow.ts). A plain question about it
+ *   (06_Make_Decisions/screenAsk.ts) is answered from that reading at once, whether or not any model is live. For
+ *   anything else she is shown it, each step of her reply is checked against it, and a reply that states a figure it
+ *   does not hold is stopped and answered with the page's own line of what the screen shows (`said`, with `stray`
+ *   naming the figure);
+ * - `memory` is what she keeps of the person between visits (acquaintance.ts). A turn that asks her to remember
+ *   something, to forget everything or to say what she remembers (06_Make_Decisions/keepsake.ts) is answered from it at
+ *   once, whether or not any model is live. In any other turn a model on this device is sent it after her framing, and
+ *   a model elsewhere (the Claude gateway, a model Ollama runs on its cloud) the same conversation without it, and
+ *   without the turns that say or may repeat it (AnswerRequest `homePrompt`, outward, ChatTurn `home`). While a service
+ *   elsewhere says her lines aloud (`away`), no model is sent it.
  */
 export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: ChatPlace = 'city', city: ChatCity = {}): Chat {
   return {
     reply: async (turns, signal, onText, onPhase) => {
-      const { screen, memory, name } = where === 'city' ? city : ({} as ChatCity)
+      const { screen, memory, name, away } = where === 'city' ? city : ({} as ChatCity)
       // Words about her memory of the person are answered from her notes, in the page's own words: no model is asked,
       // so what is kept and what is erased never depends on what a model made of the sentence. A note passes the 14A
       // screen first, as every turn does, and a refused one is never kept. Erasing and reading back are fixed
@@ -370,8 +379,8 @@ export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: 
       if (memory && last && wants) {
         if (wants.kind === 'keep' && !admitWords(last.text).admitted) return { kind: 'refused' }
         if (signal.aborted) return { kind: 'failed', why: 'stopped' }
-        if (wants.kind === 'forget') return { kind: 'said', text: memory.forget(), fresh: true }
-        return { kind: 'said', text: wants.kind === 'keep' ? memory.keep(wants.note) : memory.recall(who(name)) }
+        if (wants.kind === 'forget') return { kind: 'said', text: memory.forget(), fresh: true, home: true }
+        return { kind: 'said', text: wants.kind === 'keep' ? memory.keep(wants.note) : memory.recall(who(name)), home: true }
       }
       // What the screen shows, read once at the ask: the block she is shown and the facts her reply is held to are the
       // same reading. A screen that cannot be read is no screen (the reply goes unchecked, as in the console alone).
@@ -389,37 +398,38 @@ export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: 
       const facts = now !== null && last?.who === 'you' ? screenAsk(last.text) : null
       const line = now !== null && facts !== null ? factLine(facts, now) : null
       if (line !== null) return signal.aborted ? { kind: 'failed', why: 'stopped' } : { kind: 'said', text: line }
+      // What she keeps of the person stays on this device: a model that runs here asks for the prompt with the notes in
+      // it, which marks its reply as one that may repeat them; any other is sent the same conversation without them. So
+      // is every model while a service elsewhere says her lines aloud: what no model was shown, no reply can hold.
       let remembered = ''
       try {
-        remembered = memory?.remembered(who(name)) ?? ''
+        remembered = away?.() === true ? '' : memory?.remembered(who(name)) ?? ''
       } catch {
         remembered = ''
       }
-      // What she keeps of the person stays on this device: a model that runs here is sent the notes, and any other the
-      // same conversation without them.
       const prompt = chatPrompt(memory ? outward(turns) : turns, where, now)
-      const homePrompt = chatPrompt(turns, where, now, remembered)
-      return converse(mind, live, homePrompt === prompt ? { prompt } : { prompt, homePrompt }, chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null ? undefined : grounding(now, turns, remembered))
+      const withNotes = remembered === '' ? prompt : chatPrompt(turns, where, now, remembered)
+      let home = false
+      const put = withNotes === prompt ? { prompt } : { prompt, homePrompt: () => { home = true; return withNotes } }
+      const said = await converse(mind, live, put, chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null ? undefined : grounding(now, turns, remembered))
+      return home && said.kind === 'said' && said.stray === undefined ? { ...said, home: true } : said
     },
   }
 }
 
 /**
- * The turns any model may be sent: those about what she keeps of the person ("remember that ...", "what do you remember
- * about me?": keepsake.ts) and her answers to them are left out, since her answer reads the notes out, and with them
- * a first line of hers whose question is no longer among the turns.
+ * The turns any model may be sent: what the person asked of her notes ("remember that ...", "what do you remember about
+ * me?": keepsake.ts) and every reply of hers that says or may repeat them (ChatTurn `home`) are left out.
  */
-function outward(turns: readonly ChatTurn[]): readonly ChatTurn[] {
-  const kept = (t: ChatTurn | undefined): boolean => t === undefined || (t.who === 'you' && memoryAsk(t.text) !== null)
-  return turns.filter((t, i) => (t.who === 'you' ? !kept(t) : !kept(turns[i - 1])))
-}
+const outward = (turns: readonly ChatTurn[]): readonly ChatTurn[] => turns.filter((t) => (t.who === 'you' ? memoryAsk(t.text) === null : t.home !== true))
 
 /**
  * What Sloane has in the city and not in the console alone: `screen` reads what the person's screen shows now
- * (screenNow.ts), `memory` is what she keeps of the person between visits (acquaintance.ts), and `name` reads the name
- * they gave her (the profile's; '' when none).
+ * (screenNow.ts), `memory` is what she keeps of the person between visits (acquaintance.ts), `name` reads the name
+ * they gave her (the profile's; '' when none), and `away` says whether a service off this device says her lines aloud
+ * now (speaker.ts saysAway).
  */
-export interface ChatCity { readonly screen?: () => ScreenNow | null; readonly memory?: Acquaintance; readonly name?: () => string }
+export interface ChatCity { readonly screen?: () => ScreenNow | null; readonly memory?: Acquaintance; readonly name?: () => string; readonly away?: () => boolean }
 
 /** The person's name as the host gives it now; '' when it gives none or cannot. */
 function who(name: (() => string) | undefined): string {
