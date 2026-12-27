@@ -1272,11 +1272,11 @@ const CARD_TRAIL = `(() => { if (window.__cardTrail) return true; const t = wind
 
 /**
  * A visit to `url` (null: the page as it is, booted already) as far as Sloane's answer to `words` (SMALL_TALK unless
- * given; sitemodel): the
- * city booted, the name question skipped with Esc and the greeting put away with Esc, the chip clicked (again, should
- * a line of Sloane's own have taken its place), the words typed into the goal field and sent with Enter. Returns the card (SLOANE_TALK) once
- * `until` (a page expression) holds, by default once it offers the site's model in a conversation no model answered,
- * or as it is after two minutes, and what went wrong on the way there.
+ * given; sitemodel): the city booted, the name question skipped with Esc and the greeting put away with Esc, the chip
+ * clicked (again, should a line of Sloane's own have taken its place), the words typed into the goal field and sent
+ * with Enter. Returns the card (SLOANE_TALK) once `until` (a page expression) holds, by default once it offers the
+ * site's model in a conversation no model answered, or as it is after two minutes, and what went wrong on the way
+ * there.
  */
 async function talkToSloane(p, url, until = `(() => { const t = ${SLOANE_TALK}; return t.state === 'none' && t.offer !== null && t })()`, words = SMALL_TALK) {
   const notes = []
