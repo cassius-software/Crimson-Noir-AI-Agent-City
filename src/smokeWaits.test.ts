@@ -155,9 +155,8 @@ test('the waits listed are the met ones past half their limit, the nearest to it
 test('every browser the smoke opens is heard, and each scenario lists its own near waits', () => {
   const open = /^async function open\(chrome[^\n]*\n(?:.*\n)*?\}$/m.exec(SMOKE)
   assert.ok(open, 'smoke.mjs has open()')
-  assert.match(open[0], /const b = await Browser\.launch\([^\n]*\n {2}b\.onWait = heardWait\n/, 'open() gives the browser the listener before anything waits')
-  const launches = [...SMOKE.matchAll(/Browser\.launch\(/g)].length
-  assert.equal(launches, 1, 'every scenario starts its browser through open()')
+  assert.match(open[0], /const b = FIREFOX \? await Firefox\.launch\([^\n]*\) : await Browser\.launch\([^\n]*\n {2}b\.onWait = heardWait\n/, 'open() gives the browser the listener before anything waits, a Chrome or a Firefox')
+  for (const kind of ['Browser', 'Firefox']) assert.equal(SMOKE.split(`${kind}.launch(`).length - 1, 1, `every scenario starts its ${kind} through open()`)
   assert.match(SMOKE, /^const heardWait = \(expression, ms, took, met\) => \{ if \(met\) waits\.push\(\{ expression, ms, took \}\) \}$/m, 'a wait that timed out is the failed check itself, not a near one')
   const loop = /for \(const name of chosen\) \{\n(?:.*\n)*? {4}\}/.exec(SMOKE)
   assert.ok(loop, 'smoke.mjs runs its scenarios in a loop')

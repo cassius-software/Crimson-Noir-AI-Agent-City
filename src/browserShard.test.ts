@@ -99,7 +99,8 @@ test('--shard takes i/n with 1 <= i <= n <= the most, and refuses everything els
 test('the smoke runs only its part with --shard, after any --only, and says which scenarios that is', () => {
   assert.match(SMOKE, /import \{ parseShard, shardOf \} from '\.\/shard\.mjs'/)
   assert.match(SMOKE, /const SHARD = arg\('shard'\) === undefined \? null : parseShard\(arg\('shard'\)\)/)
-  assert.match(SMOKE, /const names = Object\.keys\(SCENARIOS\)\.filter\(\(name\) => !ONLY \|\| ONLY\.includes\(name\)\)\n\s+const chosen = SHARD \? shardOf\(names, SHARD\.i, SHARD\.n\) : names\n/)
+  // (In Chrome the table is SCENARIOS itself; a run in Firefox has two scenarios of its own before them.)
+  assert.match(SMOKE, /const table = FIREFOX \? \{ \.\.\.IN_FIREFOX, \.\.\.SCENARIOS \} : SCENARIOS\n\s+const names = Object\.keys\(table\)\.filter\(\(name\) => !ONLY \|\| ONLY\.includes\(name\)\)\n\s+const chosen = SHARD \? shardOf\(names, SHARD\.i, SHARD\.n\) : names\n/)
   assert.match(SMOKE, /for \(const name of chosen\) \{/)
   assert.doesNotMatch(SMOKE, /for \(const \[name, run\] of Object\.entries\(SCENARIOS\)\)/, 'the loop goes over the chosen part only')
   assert.match(read('../tools/selfheal/checks.sh'), /page-browser\)\s+node tools\/browser\/smoke\.mjs .*\$\{BROWSER_SHARD:\+--shard "\$BROWSER_SHARD"\}/)

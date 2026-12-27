@@ -25,6 +25,13 @@
 #   scenes compared between WebGPU and the reference renderer (tools/browser/nightglass.mjs); the scenarios run as two
 #   parallel jobs (tools/browser/shard.mjs), and each job's screenshots and console transcripts are kept as an
 #   artifact;
+# - firefox: the same built page in the runner's Firefox, whose shader compiler and graphics are its own
+#   (tools/browser/smoke.mjs --firefox): the city started at three quality tiers with no shader refused, every control
+#   pressed by keyboard and mouse, gamepad and touch, the sound check's beeps played, a tiny model kept, loaded and
+#   answering in the page, the launcher's model fetched by itself, the page opened from disk, the lite profile, and the
+#   card a Firefox without WebGPU is shown. WebGPU is switched on there by preference (on Linux a released Firefox has
+#   it off), the graphics are Mesa's software driver and the sound goes nowhere: not a Windows PC, a Mac, a phone, or a
+#   graphics card;
 # - speech: the page's own speech recogniser, heard for real. A sentence is synthesized on the runner (espeak-ng; no
 #   recording is kept in the repository), the speech pack (tools/web/speechPack.mjs) reads it under Node through the
 #   page's own detector, tap and reader, and then the web copy with the pack beside it is opened in the runner's
@@ -168,6 +175,42 @@ jobs:
         with:
           name: browser-smoke-${{ github.run_id }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/browser/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The other engine: the runner's own Firefox (see the header). Its WebGPU asks the machine for a Vulkan driver and its
+  # sound for a PulseAudio server, and a runner has neither: Mesa's lavapipe draws on the processor, and a null sink
+  # plays into nothing, at the pace a loudspeaker would.
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: A graphics driver and a sound output that need no hardware
+        env:
+          PULSE: ${{ runner.temp }}/pulse
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers pulseaudio
+          pulseaudio -n --daemonize=yes --use-pid-file=no --exit-idle-time=-1 -L "module-null-sink" -L "module-native-protocol-unix socket=$PULSE auth-anonymous=1"
+          echo "PULSE_SERVER=unix:$PULSE" >> "$GITHUB_ENV"
+          firefox --version
+      - name: The build, then the city in Firefox (its start at Medium, Lite and Ultra, every control, a model in the page, and the card where WebGPU is off)
+        env:
+          BROWSER_SHOTS: ${{ runner.temp }}/firefox
+        run: sh tools/selfheal/checks.sh page-build page-firefox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/firefox/
           if-no-files-found: ignore
           retention-days: 30
 
