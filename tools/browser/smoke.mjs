@@ -1571,7 +1571,11 @@ const CTL = {
   ghost: '(window.__SIM__.snapshot().output.ghost === true)',
   /** The HUD's minimap, which both of its layouts draw (Hud.tsx Minimap: a canvas of 208 by 208) and a hidden HUD does not. */
   hud: `(!!document.querySelector('canvas[width="208"][height="208"]'))`,
-  pings: '((window.__SIM__.snapshot().output.pings ?? []).length)',
+  /**
+   * The newest ping's number, 0 with none standing. Pings are numbered as they are placed, no number twice, and one
+   * stands ten seconds at most (ping.ts): counted instead, the keys' ping going out as the pad's landed hid the new one.
+   */
+  ping: '(Math.max(0, ...(window.__SIM__.snapshot().output.pings ?? []).map((p) => p.id)))',
   /**
    * The microphone's state as the screen reader's line tells it (Hud.tsx micTold: "Microphone listening",
    * "Microphone muted"), which is in the page on every layout and with the HUD hidden; a phone's badge is not.
@@ -1683,10 +1687,10 @@ async function pressEveryControl(p, family, d) {
   // at the road first, since a ray at the sky lands nowhere and places nothing.
   await p.eval('window.__SIM__.look(window.__SIM__.engine.input.yaw, -0.35)')
   await p.frames(2)
-  const p0 = Number(await p.eval(CTL.pings))
+  const p0 = Number(await p.eval(CTL.ping))
   await d.ping.tap()
-  const pinged = await until(`${CTL.pings} > ${p0}`)
-  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after`)
+  const pinged = await until(`${CTL.ping} > ${p0}`)
+  say('ping', pinged, `the newest was number ${p0}, after the press number ${await p.eval(CTL.ping)}`)
 
   const mic0 = String(await p.eval(CTL.mic))
   await d.mic.tap()
