@@ -314,3 +314,24 @@ test('handsBackLate: no WebGPU, no adapter, a device refused or lost while it is
     assert.equal(g.log.destroyed, 1)
   }
 })
+
+test('the browser check\'s pretend reset takes every device the page asked for, the one it times too', async () => {
+  // smoke.mjs LOSABLE over a stand-in for the browser's adapter. It used to lose the newest device alone, which is the
+  // city's only until handsBackLate has asked for its own: on GitHub on 27 December 2026 that one had come first, the
+  // city drew on, and the check waited five minutes for a card.
+  const source = /^const LOSABLE = `([^`]*)`$/m.exec(readFileSync(new URL('../../tools/browser/smoke.mjs', import.meta.url), 'utf8'))
+  assert.ok(source, 'smoke.mjs keeps LOSABLE as one script')
+  class Adapter {
+    async requestDevice(d: { label: string }): Promise<{ label: string; lost: Promise<unknown> }> {
+      return { label: d.label, lost: new Promise(() => {}) }
+    }
+  }
+  const window: { __smokeLose?: (message: string) => void } = {}
+  new Function('GPUAdapter', 'window', source[1])(Adapter, window)
+  const devices = [await new Adapter().requestDevice({ label: 'page' }), await new Adapter().requestDevice({ label: 'page: is the GPU heard at once' })]
+  const told = (ms: number) => Promise.all(devices.map((d) => Promise.race([d.lost, new Promise((r) => { setTimeout(r, ms, 'still there') })])))
+  assert.deepEqual(await told(1), ['still there', 'still there'], 'nothing is lost before the test says so')
+  window.__smokeLose?.('the driver reset')
+  const lost = { reason: 'unknown', message: 'the driver reset' }
+  assert.deepEqual(await told(1000), [lost, lost])
+})

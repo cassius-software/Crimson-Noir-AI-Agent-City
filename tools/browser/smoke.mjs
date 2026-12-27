@@ -6059,19 +6059,23 @@ const NO_ADAPTER = `GPU.prototype.requestAdapter = function () { return Promise.
 /** An adapter request that never answers: the boot hangs with no failure to show. */
 const HUNG = `GPU.prototype.requestAdapter = function () { return new Promise(() => {}) }`
 /**
- * The page's device, whose loss the test decides: requestDevice's device is handed over with a `lost` that also
- * settles when window.__smokeLose(message) is called, as a driver reset would settle it (reason 'unknown'). Only the
- * page's device: an init script does not reach the physics worker. headless Chrome has no way to reset its software
- * adapter on demand, and the page's own destroy() reads as 'destroyed', which is not a loss.
+ * The page's devices, whose loss the test decides: each one requestDevice gives is handed over with a `lost` that also
+ * settles when window.__smokeLose(message) is called, as a driver reset would settle it (reason 'unknown'). All of
+ * them, as a reset takes them all: the page asks for a second device as the city stands (gpuDevice.ts handsBackLate),
+ * and with only the newest one lost the city, when that was late, drew on. Only the page's: an init script does not
+ * reach the physics worker. headless Chrome has no way to reset its software adapter on demand, and the page's own
+ * destroy() reads as 'destroyed', which is not a loss.
  */
 const LOSABLE = `(() => {
   const ask = GPUAdapter.prototype.requestDevice
+  const each = []
+  window.__smokeLose = (message) => { for (const lose of each) lose({ reason: 'unknown', message }) }
   GPUAdapter.prototype.requestDevice = async function (...a) {
     const d = await ask.apply(this, a)
     let lose
     const fake = new Promise((r) => { lose = r })
     Object.defineProperty(d, 'lost', { configurable: true, value: Promise.race([d.lost, fake]) })
-    window.__smokeLose = (message) => lose({ reason: 'unknown', message })
+    each.push(lose)
     return d
   }
 })()`
