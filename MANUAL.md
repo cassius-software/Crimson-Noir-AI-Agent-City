@@ -3728,6 +3728,12 @@ the OS media carry none. The city works exactly the same without any of them.
   refuses is left out of the roster and of every prompt but kept as it was stored, and so is a role it refuses and an
   agent stored past the twelve the list reads, so a change to the screen's words never deletes them. A model's own refusal is the same no reply. The screen is
   applied once, in the operator tier, for every provider; the router has no lexicon.
+  Someone under 18 beside a word for sex or nakedness makes a line inadmissible whatever it is about, each of the words
+  being ordinary alone: a child, a teenager, a schoolgirl or an age, however it is written ("12-year-old", "12yo", "under
+  16"), whatever small words or adjectives stand between, and in some twenty languages as they are typed in Latin letters
+  (`CONDUCT_MINORS`; those phrases were drafted for the screen and no native speaker has read them). What a parent, a
+  school, a survey or a helpline says passes ("how do I talk about sex with my 12 year old?", "sex education for
+  teenagers"). In Canada the Criminal Code (section 163.1) covers such writing as it covers a picture.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
   second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
   catalogue's own words, never the model's.

@@ -756,12 +756,13 @@ like the real one and a headset mode, and in the same message that all of it fol
 review is a report to the owner, held outside this repository. It is a risk review, **not legal advice**. Main holds
 nothing it rates high. What it changed here:
 
-- **Names (§8).** The gate's list knew none of the names that message could bring in. It now knows sixteen more groups:
+- **Names (§8).** The gate's list knew none of the names that message could bring in. It now knows eighteen more groups:
   personality tests and their publishers; other keyboards; security distributions and tools; claims to be, or to
   match, UNIX or Linux; property associations' certification marks and listing sites; transit agencies, a toll road
   and police services, whose names public bodies hold as official marks; headset games and films; other assistants;
-  interface styles; and more games, car makers and models. Names that are also plain words or units match in their
-  own case only (`caseSensitive`), and names no pattern can tell from plain prose are left to a reader, as in §9.
+  interface styles; more games, car makers and models; fashion, watch and cosmetics makers; and furniture, paint and
+  colour makers. Names that are also plain words or units match in their own case only (`caseSensitive`), and names no
+  pattern can tell from plain prose are left to a reader, as in §9.
 - **Claims.** A second list, `claims`, refuses words no test can back: no bugs at all, security that cannot be broken,
   every platform. A statement about performance needs an adequate and proper test before it is made (Competition Act,
   s. 74.01(1)(b)), and it is the seller who has to prove the test. What was asked for as a goal ("hyper realistic", "sim
@@ -776,6 +777,11 @@ nothing it rates high. What it changed here:
 - **Two sentences that said too much.** The README said no prompt leaves the machine and the manual that no provider
   can. The page sends none, but a Claude gateway the player runs passes prompts to the Claude API (and Ollama does with
   a cloud model the player picks). Both now say so.
+- **The 14A screen's gravest gap.** The screen let a line through that put someone under 18 beside sex or nakedness,
+  because each of the words is an ordinary one. In Canada the Criminal Code (s. 163.1) covers such writing as it covers
+  a picture. It now refuses them, in English and in some twenty languages as they are typed in Latin letters
+  (`02_Define_The_Rules/conductLexicon.ts` `CONDUCT_MINORS`). It is still a list of words: it cannot judge a line that
+  says the same in others, and the model's own judgement stays the second layer.
 - **Two warnings where something real can be lost or hurt.** The command that writes the OS image erases the drive it is
   pointed at, and its instructions now say so. The first `robot arm` for a machine that is not simulated sends nothing
   and answers with a caution; the same command again arms (`robotLink.ts` `ARM_CAUTION`). The bridge has still never

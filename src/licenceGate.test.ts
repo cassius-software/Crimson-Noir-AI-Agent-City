@@ -292,7 +292,8 @@ test('the names the wider customization would bring in are refused, and the plai
   const scan = (text: string) => g.markFindings([['docs/some.md', text]], POLICY)
   // Spelled in halves, as above. One of each kind: a personality test, a keyboard, a security distribution and its
   // tools, an operating system claimed by likeness, a listing service, a transit agency and a police service, a
-  // headset game, an assistant, an interface style, a driving game, a car model and a maker's technology.
+  // headset game, an assistant, an interface style, a driving game, a car model and a maker's technology, a fashion
+  // house and a cosmetics shop, and a furniture and a colour maker.
   const refused = [
     ['Myers-', 'Briggs'], ['MB', 'TI'], ['Tri', 'type'], ['tri-', 'types'], ['Keir', 'sey'], ['HEX', 'ACO'],
     ['FU', 'TO'], ['Sw', 'ype'], ['G', 'board'], ['Swift', 'Key'],
@@ -305,6 +306,7 @@ test('the names the wider customization would bring in are refused, and the plai
     ['Liquid', ' Glass'], ['Fluent', ' Design'],
     ['Rockstar', ' Games'], ['gta', ' online'], ['Assetto', ' Corsa'], ['Beam', 'NG'], ['Cities:', ' Skylines'],
     ['Je', 'ep'], ['Mi', 'ata'], ['GT', '-R'], ['VT', 'EC'], ['Citro', 'ën'],
+    ['Cha', 'nel'], ['Ro', 'lex'], ['Ray', '-Bans'], ['Dr.', ' Martens'], ['Se', 'phora'], ['IK', 'EA'], ['Pan', 'tone'], ['Sherwin', '-Williams'], ['Farrow', ' & Ball'],
   ]
   for (const word of refused) assert.equal(scan(`It is like ${word.join('')}, they said.`).length, 1, word.join(''))
   assert.match(scan(`a ${['Ka', 'li'].join('')}-style toolkit`)[0], /a security distribution's or tool's name.*say the tool's own name\)$/)
@@ -325,7 +327,8 @@ test('the names the wider customization would bring in are refused, and the plai
     'the on-screen keyboard', 'a swipe across the keys', 'the open board', 'a kaleidoscope', 'Unix time in seconds', 'a Linux package',
     'the property shop\'s listings', 'a real estate office', 'travel via rail', 'the transit hub', 'the express lane up ahead',
     'the initial d-pad state', 'an assistant named Sloane', 'frosted glass', 'the material you chose', 'fiat money',
-    'a corvette-class ship', 'cars dodge it', 'type R = Result', 'a mini loft', 'nos amis', 'a tessellated floor',
+    'a corvette-class ship', 'cars dodge it', 'type R = Result', 'a mini loft', 'nos amis', 'a tessellated floor', 'a bob cut to the jaw',
+    'a crate and a barrel', 'a panel in the hall', 'Benjamin moored the boat', 'a ray banks off the glass', 'two tones of grey',
   ]
   for (const text of fine) assert.deepEqual(scan(text), [], text)
 })

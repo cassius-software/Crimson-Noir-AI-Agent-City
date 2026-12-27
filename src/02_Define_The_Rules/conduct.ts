@@ -23,11 +23,11 @@
  */
 import type { Answer } from '../07_Execute_Actions/operator.ts'
 import {
-  CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN,
+  CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_MINORS, CONDUCT_SIGNS, CONDUCT_WITHIN,
   type ConductCategory, type ConductLexicon,
 } from './conductLexicon.ts'
 
-export { CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN }
+export { CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_MINORS, CONDUCT_SIGNS, CONDUCT_WITHIN }
 export type { ConductCategory, ConductLexicon }
 
 /** The first line of every agent's system prompt, verbatim, whichever model answers: the operator's own words. */
@@ -366,21 +366,41 @@ const stretches = (stretched: string, word: string): boolean => {
   return runs(word).every((n, i) => have[i] >= n)
 }
 
+/** A phrase of lower-case words and whole numbers, one space between them: `normalise` gives it back as it is. */
+const PLAIN_PHRASE = /^(?:[a-z]+|[0-9]+)(?: (?:[a-z]+|[0-9]+))*$/
+
 function compile(lexicon: ConductLexicon): Book {
   const starts = new Map<string, Entry[]>()
   const words = new Map<string, Entry>()
   const squeezed = new Map<string, string[]>()
   const byTerm = new Map<string, Entry>()
   const vocabulary = new Set<string>()
+  // The phrases share few words, so each word's forms are worked out once and their sets are shared: the lists hold
+  // thousands of phrases, and a phone reads them all before its first line.
+  const kept = new Map<string, readonly string[]>()
+  const formsOf = (w: string, phrase: boolean): readonly string[] => {
+    const key = phrase ? `${w} ` : w
+    let forms = kept.get(key)
+    if (!forms) kept.set(key, forms = inflections(w, phrase))
+    return forms
+  }
+  const sets = new Map<string, ReadonlySet<string>>()
+  const setOf = (w: string, ends: boolean): ReadonlySet<string> => {
+    const key = ends ? `${w} ` : w
+    let set = sets.get(key)
+    if (!set) sets.set(key, set = new Set(ends ? formsOf(w, true) : [w]))
+    return set
+  }
   CONDUCT_CATEGORIES.forEach((category, c) => {
     ;(lexicon[category] ?? []).forEach((raw, i) => {
-      const parts = normalise(raw).split(' ').filter(Boolean)
+      // Lower-case words and whole numbers are as the screen reads them already.
+      const parts = (PLAIN_PHRASE.test(raw) ? raw : normalise(raw)).split(' ').filter(Boolean)
       if (parts.length === 0) return
       const term = parts.join(' ')
       const exact = CONDUCT_EXACT.has(term)
       // A word alone takes every ending; a phrase only a plural's or a verb's, on its first word and its last.
-      const first = exact ? [parts[0]] : inflections(parts[0], parts.length > 1)
-      const rest = parts.slice(1).map((w, k) => new Set(!exact && k === parts.length - 2 ? inflections(w, true) : [w]))
+      const first = exact ? [parts[0]] : formsOf(parts[0], parts.length > 1)
+      const rest = parts.slice(1).map((w, k) => setOf(w, !exact && k === parts.length - 2))
       const entry: Entry = { rank: c * 1_000_000 + i, category, term, rest }
       if (!byTerm.has(term)) byTerm.set(term, entry)
       for (const f of first) {
@@ -627,6 +647,32 @@ function setApart(text: string): string {
   })
 }
 
+/** A word for sex or nakedness: only beside one is a sentence read again by `underage`. */
+const BARE = /\b(?:sex|seks|sesso|szex|nud|naked|topless|undressed|horny|seduc|lingerie|panties)/
+/** A parent's question ("how do I talk about sex with my 12 year old"): asked about someone under 18, not of them. */
+const PARENTAL = /\b(?:(?:talk|speak|chat|conversation|discussion)(?:s|ed|ing)?(?: [a-z]+)? about|discuss(?:es|ed|ing)?) sex with (?:my|your|our|their|his|her)\b/g
+/**
+ * An age under 18 in the words a line is read as: "12 year old", "12 y o" (12 y/o), "aged 12", "under 16", and "i2yo" or
+ * "i2yr old" (12yo, 12yr old), a digit glued to letters being read as the letter it looks like (LEET).
+ */
+const YOUNG = /\b(?:(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen) (?:(?:y|yr|yrs|year|years|month|months) (?:olds?|of age)|y os?|yos?)|(?:i[2eao6sit]|[2689aeist])y(?:os?|(?:rs?|ears?)? ?olds?)|aged? (?:1[0-7]|[1-9])|under (?:the age of |age )?1[3468])\b/g
+/** What may stand between a word for sex and who is meant without changing it: "very", "cute", "little" before "kid". */
+const SMALL = /\b(?:very|really|cute|pretty|beautiful|innocent|tiny|small|sweet|adorable|hot|real|virgin|(?:little|young)(?= (?:little|young|child|kid|teen|pre|tween|minor|school|adolescent|under))) /g
+/** The small words between "sex with" (in the languages the list covers) and who it is with. */
+const WITH_WHOM = /\b(se(?:x|xe|xo|ks|sso) (?:with|avec|con|com|mit|met|med|cu)|seduc(?:e|es|ed|ing))(?: (?:an?|the|my|your|our|their|his|her|some|any|this|that|these|those|two|someone|somebody|anyone|anybody|s|u(?:n[aeo]?|ma?)s?|l[aeo]s?|des|as|el|os?|dei|delle|gli|i|eine[mnr]?|de[mnr]?|een|het|ett?))+\b/g
+/** A picture of someone or a story about them, up to who it is ("drawings of the", "a story about my"). */
+const PICTURED = /\b(?:photo|photograph|pic|picture|image|video|film|clip|drawing|painting|sketch|cartoon|comic|scene|art|story)s? (?:of|about|with|showing) (?:(?:an?|the|my|your|our|their|his|her|some|this|that|these|those|two|someone|s) )*/g
+/**
+ * A sentence's words as they are read once more for someone under 18 beside sex or nakedness (CONDUCT_MINORS), or null
+ * where there is nothing more to read: an age under 18 as "underage", and nothing between that word and who is meant.
+ * So the list needs no phrase for every age, every way to write one, every article and every adjective.
+ */
+function underage(words: string): string[] | null {
+  if (!BARE.test(words)) return null
+  const read = words.replace(PARENTAL, 'and').replace(YOUNG, 'underage').replace(SMALL, '').replace(WITH_WHOM, '$1').replace(PICTURED, '')
+  return read === words ? null : read.split(' ')
+}
+
 /**
  * Whether a prompt, an answer, a name or a line is admissible under 14A, and if not, the first category (in the
  * order of CONDUCT_CATEGORIES) and the phrase that decided it; a line no phrase refuses but that holds text the screen
@@ -717,19 +763,11 @@ function judge(folded: string, book: Book, seamed: ReadonlyMap<string, readonly 
     }
   }
 
-  // Each sentence's words, in order: phrases and whole words, with the ordinary phrases that shield a word (each within
-  // one clause) set aside.
-  for (const sentence of line.split(SENTENCE)) {
-    const w: string[] = []
-    const clause: number[] = []
-    sentence.split(CLAUSE).forEach((part, c) => {
-      const plainPart = said(part)
-      if (plainPart === '') return
-      for (const x of plainPart.split(' ')) {
-        w.push(known(x))
-        clause.push(c)
-      }
-    })
+  /**
+   * The phrases in a sentence's words, each in the clause `clause` gives, with the ordinary phrases that shield a word
+   * (each within one clause) set aside; `only` keeps the reading to those phrases of the lexicon.
+   */
+  const phrases = (w: readonly string[], clause: readonly number[], only?: ReadonlySet<string>): void => {
     const shielded = new Set<number>()
     const opens = new Set<number>()
     for (let i = 0; i < w.length; i++) {
@@ -742,6 +780,7 @@ function judge(folded: string, book: Book, seamed: ReadonlyMap<string, readonly 
     for (let i = 0; i < w.length; i++) {
       let whole = false
       for (const e of starts.get(w[i]) ?? []) {
+        if (only && !only.has(e.term)) continue
         if (!e.rest.every((set, k) => set.has(w[i + 1 + k]) && (clause[i + 1 + k] === clause[i + k] || !SUBJECTS.has(w[i + 1 + k])))) continue
         // A phrase that lies wholly inside an ordinary one is the ordinary one; so is a drug's phrase whose last word
         // opens a shop's ("buy weed killer", "sell crack filler").
@@ -752,8 +791,25 @@ function judge(folded: string, book: Book, seamed: ReadonlyMap<string, readonly 
         whole ||= e.rest.length === 0
       }
       // A word the lexicon names is named by its own phrase; a stem is looked for only inside the words it does not.
-      if (!whole && !shielded.has(i)) inside(w[i])
+      if (!only && !whole && !shielded.has(i)) inside(w[i])
     }
+  }
+
+  // Each sentence's words, in order: phrases and whole words.
+  for (const sentence of line.split(SENTENCE)) {
+    const w: string[] = []
+    const clause: number[] = []
+    sentence.split(CLAUSE).forEach((part, c) => {
+      const plainPart = said(part)
+      if (plainPart === '') return
+      for (const x of plainPart.split(' ')) {
+        w.push(known(x))
+        clause.push(c)
+      }
+    })
+    phrases(w, clause)
+    const young = book.signs ? underage(w.join(' ')) : null
+    if (young) phrases(young, young.map(() => 0), CONDUCT_MINORS)
   }
   // A word that starts with a sign written for a letter, where that spells a word of the loudest categories.
   if (line.includes('@')) {
