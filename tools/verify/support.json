@@ -324,25 +324,91 @@
           ]
         },
         "start": {
-          "state": "none",
-          "note": "No Firefox engine loads the page in any workflow. Only the recovery card's words for a Firefox user agent are tested, in Node and in Chrome posing as Firefox.",
-          "needs": "A real Firefox driven over WebDriver, as safari.mjs drives Safari (smoke.mjs speaks only Chrome's protocol), on a runner whose Firefox gives WebGPU."
+          "state": "ci",
+          "note": "Every change, in the runner's own Firefox on Linux, headless: WebGPU switched on by preference, software graphics, a light load. Never Windows or macOS.",
+          "needs": "Firefox on Windows and on a Mac with Apple silicon, where its WebGPU is on as shipped; a graphics card; one run of the published address.",
+          "proofs": [
+            {
+              "what": "The built page starts the city in a real Firefox at Medium, at Lite and at Ultra with multisampling, no recovery card in its place.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "`${what}: the city starts`",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "Firefox's own compiler is asked about every shader the page makes in each of those starts, and refuses none.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "Firefox's compiler refuses none of the shaders the page makes",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "In each of those starts the crowd simulation keeps advancing in its worker and the engine records no error.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "the crowd's kernels run in its worker, and the engine recorded no error",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "A Firefox left with its WebGPU off, as on Linux and Android, shows the card that says so, its buttons in order and the first one focused.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "the first one focused`, card ? ",
+              "via": "ci-firefox"
+            }
+          ]
         },
         "keys": {
-          "state": "none",
-          "note": "No Firefox run, so no key or mouse event ever reaches the page in that engine.",
-          "needs": "The desktop scenario's keys and mouse sent to a real Firefox."
+          "state": "ci",
+          "note": "Every change. In Linux Firefox injected keys and the mouse press each of the 15 control actions, each effect read back; the look both captured and as a drag.",
+          "needs": "A, S, D and the arrow keys on foot, the [ key and steering at the wheel; then a real keyboard and mouse.",
+          "proofs": [
+            {
+              "what": "In Firefox the controls scenario presses each of the 15 control actions with a key or the mouse, each effect with a check of its own; this line fails when one is missing.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "every control action was pressed",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "In Firefox a click on bare city must capture the mouse, and moving it with no button held must turn the head.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "controls: keys: a click on the city captures the mouse, and the captured mouse turns the head with no button held",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "At the wheel in Firefox Space held with W must keep the car within 0.25 m through a second of the city's clock, and let go the car must drive on.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "controls: keys: Space holds the car against a full throttle",
+              "via": "ci-firefox"
+            }
+          ]
         },
         "touch": {
-          "state": "none",
-          "note": "No Firefox run. Touch is driven only in Chrome under a phone profile.",
-          "needs": "A Firefox run with touch events, or a real Firefox on a touch screen."
+          "state": "partial",
+          "note": "Every change: this Firefox with touch points and an Android phone's size and user agent; injected fingers press each of the 15 control actions.",
+          "needs": "Firefox on a real touch screen or two-in-one, where a touch and a moving mouse take turns.",
+          "proofs": [
+            {
+              "what": "With five touch points and a coarse pointer injected fingers tap, hold or drag each of the 15 control actions in Firefox, each effect read back.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "every control action was pressed",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "In the same Firefox a tap on Run must make the avatar faster than its walk, the stick held the while by another finger.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "touch: the Run button runs, faster than the walk",
+              "via": "ci-firefox"
+            }
+          ]
         },
         "pad": {
           "state": "partial",
-          "note": "Node tests only, fed what Firefox reports of a pad: its id format, no standard mapping, triggers at 0 until pressed. No Firefox run, no real pad.",
+          "note": "A script stands in for Firefox's gamepad list; each of the 15 control actions is pressed through it. Node tests are fed what Firefox reports of a pad.",
           "needs": "A real pad, or a virtual one, read through Firefox's own gamepad list.",
           "proofs": [
+            {
+              "what": "With a script pad in place of Firefox's list the controls scenario presses each of the 15 control actions and reads what each did.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "every control action was pressed",
+              "via": "ci-firefox"
+            },
             {
               "what": "A Node test fed a pad as Firefox reports it (no standard mapping, triggers at 0 until pressed): the full layout is read once they are pressed.",
               "file": "src/04_Connect_Hardware/gamepad.test.ts",
@@ -359,9 +425,21 @@
         },
         "scale": {
           "state": "partial",
-          "note": "Node tests only, fed two things Firefox reports: no memory figure and no connection facts. No Firefox user agent row, and nothing runs in Firefox.",
-          "needs": "A headless Firefox run with WebGPU on that reads the page hints, tier and layout; a profile row with what Firefox really reports.",
+          "note": "Every change the page picks its own tier in this Firefox: Medium for a computer, Lite for a faked entry-level phone GPU. Node tests are fed what Firefox omits.",
+          "needs": "A graphics card in Firefox, to see the tier it gets there; the layout at other window sizes in Firefox.",
           "proofs": [
+            {
+              "what": "Started with nothing in the address that names a tier, the page takes this Firefox for a computer and starts it at Medium by its own choice.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "the page chose that tier itself, taking this Firefox for a computer",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "As a phone with a faked entry-level GPU the page in Firefox starts on the lite profile by itself.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: the governor starts it at tier -1, labelled Lite, in auto with the lite profile",
+              "via": "ci-firefox"
+            },
             {
               "what": "A Node test types in a big card with no memory figure, as Firefox reports none, and the machine still sizes as a workstation.",
               "file": "src/05_Observe_Environment/governor.test.ts",
@@ -377,9 +455,35 @@
           ]
         },
         "model": {
-          "state": "none",
-          "note": "The manual says Firefox lacks WebAssembly pieces the in-page model needs, so the script answers there. No Firefox run shows either outcome.",
-          "needs": "Firefox gaining the pieces the runtime asks for; until then a Firefox run showing that the script answers and the reason is named."
+          "state": "partial",
+          "note": "Every change a 153 KB stand-in picked by hand answers in the page in Firefox, and one the launcher serves is fetched, kept and loaded with no click.",
+          "needs": "The site's own model fetched and answering in Firefox; how fast it answers on a real machine.",
+          "proofs": [
+            {
+              "what": "A stand-in model file picked at the console is kept, loaded on the processor and answers one question in Firefox.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "firefox: and it answers in this page:",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "The page finds by itself that Firefox hands the GPU's results back late, and so loads the model on the processor.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "firefox: so the model loads on the processor, by the page\\'s own choice",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "Opened as the launcher opens it, the page in Firefox asks for the model once, keeps it and loads it, each said by a toast.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "launcher: with models=1 the page gets the launcher\\'s model by itself",
+              "via": "ci-firefox"
+            },
+            {
+              "what": "The model it fetched stands in the page's own store in Firefox.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "launcher: kept in the page\\'s store",
+              "via": "ci-firefox"
+            }
+          ]
         },
         "hardware": {
           "state": "none",
@@ -2795,6 +2899,30 @@
       ]
     },
     {
+      "id": "ci-firefox",
+      "file": ".github/workflows/ci.yml",
+      "job": "firefox",
+      "text": "then the city in Firefox (its start at Medium, Lite and Ultra",
+      "paths": [
+        "tools/browser/smoke.mjs"
+      ],
+      "by": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "job": "firefox",
+          "text": "run: sh tools/selfheal/checks.sh page-build page-firefox"
+        },
+        {
+          "file": "tools/selfheal/checks.sh",
+          "text": "page-firefox)  node tools/browser/smoke.mjs --firefox"
+        },
+        {
+          "file": "tools/browser/smoke.mjs",
+          "text": "const FIREFOX_RUNS = ['engine', 'nogpu', 'mind', 'controls', 'file', 'lite', 'launcher']"
+        }
+      ]
+    },
+    {
       "id": "ci-rust",
       "file": ".github/workflows/ci.yml",
       "job": "rust",
@@ -2993,8 +3121,9 @@
     }
   ],
   "remarks": [
-    "Every browser run in CI but one workflow's is Chrome or Chromium on a Linux runner, headless, on a software adapter. That one opens the web copy in Safari on hosted Macs and in the iOS Simulator. No Firefox, Edge, Brave, Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or a hosted Mac's virtual one.",
-    "Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome given a user agent, a screen size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in place of the browser's gamepad list.",
+    "Most browser runs in CI are Chrome or Chromium on a Linux runner, headless. One job runs Firefox there, its WebGPU switched on by preference: as shipped it is on in Windows and on Macs with Apple silicon, not yet on Linux or Android. One workflow opens the web copy in Safari on hosted Macs and in the iOS Simulator.",
+    "No Edge, Brave, Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or a hosted Mac's virtual one.",
+    "Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome (for an Android phone's controls also that Firefox) given a user agent, a screen size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in place of the browser's gamepad list.",
     "The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed (before iOS 26, that the iPhone needs it), the watchdog's card for a page whose script is cut short, a drawing probe and the city's start on macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU hung, which the check marks not judged: no check has seen the city run in Safari.",
     "No workflow opens the published address in a browser. The sync check reads the published copy's commit stamp, not its bytes.",
     "Only the Windows x64 app is built on every pull request. The other six apps are built after each green ci run on main, and on pull requests that touch the shell or the build tools, so a change to the page alone reaches them after the merge.",

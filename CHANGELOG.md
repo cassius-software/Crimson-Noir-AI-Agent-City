@@ -102,6 +102,41 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
   checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
   owner's phone is the test.
+- **The city starts in Firefox again, and every change is now opened there.** Since 12 November (#131) a visitor with
+  Firefox on a computer got a card in the city's place, "The browser couldn't build the city's graphics": one line of
+  the far crowd's tweed reached the graphics card as a blend of three bare numbers, `mix( 0.08, 0.08, 0.0 )`. Chrome
+  works such a line out. Firefox's shader compiler (naga) refuses it and the whole shader with it: asked of Firefox 162
+  for 45 of the shader language's built-in functions, it refuses a call on numbers alone of two of them, `mix` and
+  `smoothstep`, and takes the others. No check had ever opened the page in Firefox, so every one stayed green. The far
+  body now has that mean as a number (`crowd.ts`); the picture is the same. The minimap is round in Firefox, too: it
+  was square there, because Firefox does not round a canvas that is told to hide its overflow (`Hud.tsx`).
+  Two checks keep it so. Without a browser, `shadowShaders.test.ts` fails on such a line in any material of the city, of
+  Lakefront Metro or of a region. And ci has a job of its own, `firefox`: `tools/browser/firefox.mjs` drives the
+  runner's own Firefox through the W3C's protocol (WebDriver BiDi, no new dependency), so the scenarios written for
+  Chrome run there too (`smoke.mjs --firefox`). The city starts at three quality tiers with no shader refused; each of
+  the 15 control actions is pressed by keyboard and mouse, by a stand-in gamepad and by touch; the sound check plays its
+  beeps; the page runs from disk and on the lite profile; a Firefox with no WebGPU gets the card that says what to do.
+  What this Firefox is not: its WebGPU is switched on by a preference, on Linux, with software graphics and a sound
+  output that plays into nothing. Not seen: Firefox on Windows or on a Mac, where WebGPU is on as shipped, or any
+  graphics card. Firefox on Android has no WebGPU switched on yet, so a phone still needs Chrome or a browser built on
+  it, and the card there offers Chrome first.
+- **A model in the page answers in Firefox at the processor's speed.** Since Firefox 153 (July 2026) the page can run a
+  model there, which nothing here had noticed: the manual and the console's own words said it could not. It would have
+  run on the graphics card, as in Chrome, and crawled: Firefox looks for the card's results ten times a second (its bug
+  1870699), and the model's runtime waits for dozens of them with every token. Measured in Firefox 162 with a model of
+  153 KB: 4.7 seconds a token there, and 72 tokens in under a second on the processor. The page now times the browser
+  once the city stands (`gpuDevice.ts` `handsBackLate`; it does not go by the browser's name, so a Firefox that has
+  mended this gets the graphics card back the same day), and under `ask gpu auto` a browser that is late runs the model
+  on the processor (`inPagePlan.ts`). `ask gpu on` still asks for the graphics card. The `firefox` job has a tiny model
+  picked, kept and answering there. Chrome, asked the same way by hand, answered in 7 to 11 ms on a busy page and on
+  one that draws. Software graphics that draw the whole city are late in any browser, so Chrome's job cannot show it in
+  the city.
+- **The iPhone check clears a Safari session half made.** In one of the 149 runs of its two simulator legs looked at,
+  a request for a session was still unanswered after 280 seconds and the check gave it up; Safari had made the session
+  all the same, and refused each of the twelve tries that followed ("already paired with another WebDriver session").
+  A try now gets 150 seconds (the slowest that worked took 51), and after one given up, or that refusal, the check ends
+  safaridriver and Safari in the simulator and starts them again before it asks once more (`safari.mjs` `halfMade`).
+  Rehearsed with stand-ins for both, where the old check fails as it did on the Mac and the new one gets its session.
 - **The controls check waits on the page's frames, not on the runner's speed.** The `controls` browser scenario
   (#199) waited in seconds for things the page does a frame at a time: it reads its controls once a frame and steps
   the realm by the frame's own time, a twentieth of a second at the most. ci listed one such wait at 2.8 s of its 3 on

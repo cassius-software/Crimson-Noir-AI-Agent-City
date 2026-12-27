@@ -4440,20 +4440,23 @@ macOS app's model, below).
   how well and how fast the model converses there.
 - **Which browsers.** The runtime needs four things of the browser's WebAssembly: JSPI (it pauses while it reads the
   file), a shared memory with 64-bit addresses, SIMD and exception handling. Today that means Chrome or Edge 137 or
-  later, on a computer or on Android, the Windows app (WebView2 is Edge's engine) and the NixOS launcher's Chromium.
-  Firefox and Safari, the iPhone and iPad included, do not run it yet. The page asks the browser for the four pieces,
-  not for its name: where one is missing nothing else changes, `ask`'s runtime row names it, and the script answers
-  in the model's place. The page must also be served: opened from a file (`dist/index.html` from disk) its origin is
-  opaque, and Chromium refuses the worker the runtime starts (a module worker made from a `blob:` URL), so there the
-  runtime row says so, no file is kept and the script answers; the preview, the launcher, the Windows app and the web
-  copy all run it. So far only a headless Chromium on Linux has run it (Browser support and what is verified, below).
+  later, on a computer or on Android, the Windows app (WebView2 is Edge's engine), the NixOS launcher's Chromium, and
+  Firefox 153 (July 2026) or later on a computer. Safari, the iPhone and iPad included, does not run it yet. The page
+  asks the browser for the four pieces, not for its name: where one is missing nothing else changes, `ask`'s runtime
+  row names it, and the script answers in the model's place. The page must also be served: opened from a file
+  (`dist/index.html` from disk) its origin is opaque, and Chromium refuses the worker the runtime starts (a module
+  worker made from a `blob:` URL), so there the runtime row says so, no file is kept and the script answers; the
+  preview, the launcher, the Windows app and the web copy all run it. So far only a headless Chromium and a headless
+  Firefox on Linux have run it (Browser support and what is verified, below). Firefox writes `uncaught exception:
+  undefined` in its developer console each time the page lets a model go: its own words for the runtime's threads being
+  ended, and nothing has failed.
 - **How large a model.** The page decides from what it knows of the device (`inPagePlan.ts`) and the total size of
   the model's files. A GB here is 1,024³ bytes, as the console counts. These are starting values, not yet measured on
   the devices they are for.
 
   | Device | Runs on | Threads (on a cross-origin isolated page; else one) | Context | Longest answer | Loads with a warning above | Refused above | The city while it works |
   |---|---|---|---|---|---|---|---|
-  | Computer, discrete GPU | the GPU when the city's GPU device has shader-f16, else the processor | half the cores, at most 8 | 8,192 tokens | 2,048 tokens | 3 GB on the processor, 4 GB on the GPU | 3.75 GB on the processor; no limit on the GPU | its tier kept (Peak comes down to Ultra while the model is on the GPU) |
+  | Computer, discrete GPU | the GPU when the city's GPU device has shader-f16 and the browser hands its results back at once, else the processor | half the cores, at most 8 | 8,192 tokens | 2,048 tokens | 3 GB on the processor, 4 GB on the GPU | 3.75 GB on the processor; no limit on the GPU | its tier kept (Peak comes down to Ultra while the model is on the GPU) |
   | Computer, integrated or unknown GPU | the same | the same | 8,192 tokens | 2,048 tokens | the same | the same | Low at most |
   | Phone | the processor (`ask gpu on` for the GPU) | the cores less two, from 1 to 4 | 4,096 tokens | 512 tokens | 1 GB | 2 GB, or 40 % of the memory the browser reports (4 GB when it does not say), whichever is less | Minimal at most |
   | Lite profile (an entry-level phone GPU, or `?lite=1`) | the processor | 2 | 4,096 tokens | 512 tokens | 0.6 GB | 1.5 GB | Lite |
@@ -4500,16 +4503,19 @@ macOS app's model, below).
   `this visit only:` and why), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
   the model's thinking on or off for each answer (off unless you turn it on; a model whose template has no switch for
   it ignores it). `ask connect inpage` takes no address and no key.
-- **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has
-  shader-f16, and on the processor everywhere else, phones included, so the model never takes the GPU a phone draws
-  the city with. `on` asks for the GPU on any device and `off` keeps it on the processor; the choice holds from the
-  next load and is kept between visits, and the console says so (`on: the model runs on the GPU from its next load
-  (one the GPU cannot load runs on the processor)`). A GPU load that fails is tried once more on the processor, when
-  the model fits there, and the GPU is left alone for the rest of the visit. A runtime asked for the GPU that runs the
-  model on the processor (it does that without a word on a GPU without shader-f16) shows `asked for the GPU, the
-  runtime ran it on the processor` on the runtime row. If the city's graphics device resets (the graphics-reset card)
-  while the model is on the GPU, the model is unloaded and `ask gpu` becomes `off` until you set it back (`ask gpu
-  auto` tries the GPU again).
+- **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has shader-f16
+  and whose browser hands the GPU's results back at once, and on the processor everywhere else, phones included, so the
+  model never takes the GPU a phone draws the city with. Once the city stands, the page times the browser
+  (`gpuDevice.ts handsBackLate`): Firefox looks for results ten times a second (its bug 1870699; 100 ms for four bytes
+  in Firefox 162), and the runtime waits for dozens with every token (4.7 seconds a token, measured with a model of 153
+  KB), so there the model runs on the processor. `on` asks for the GPU on any device and `off` keeps it on the
+  processor; the choice holds from the next load and is kept between visits, and the console says so (`on: the model
+  runs on the GPU from its next load (one the GPU cannot load runs on the processor)`). A GPU load that fails is tried
+  once more on the processor, when the model fits there, and the GPU is left alone for the rest of the visit. A runtime
+  asked for the GPU that runs the model on the processor (it does that without a word on a GPU without shader-f16)
+  shows `asked for the GPU, the runtime ran it on the processor` on the runtime row. If the city's graphics device
+  resets (the graphics-reset card) while the model is on the GPU, the model is unloaded and `ask gpu` becomes `off`
+  until you set it back (`ask gpu auto` tries the GPU again).
 - **Threads.** More than one thread needs a cross-origin isolated page: the preview, `npm run dev`, the NixOS
   launcher, the Windows app, and the installed web copy from its second launch (its service worker adds the headers).
   Anywhere else it runs on one thread, and the runtime row says so (a page opened from a file runs no model at all:
@@ -6829,9 +6835,10 @@ browsers, Android Chrome and WebView, Firefox and Chrome on Linux, Edge on Windo
 own reading of a card (`judge`, `judgeCut`); and in headless Chromium
 (`tools/browser/smoke.mjs fail`) WebGPU taken away, a genuinely insecure origin, no adapter, a hung boot, a cut-off
 download, the page's device lost (by a wrapped `lost` promise), a realm halt and a throwing frame, each with the right
-card and Restart focused, Enter restarting and a stand-in pad reaching the console. Not verified, and needing the
-device: the words and settings paths on a real iPhone, the home-screen app, the Windows app's WebView2, a real driver
-reset and a real pad.
+card and Restart focused, Enter restarting and a stand-in pad reaching the console; and in a real Firefox left with no
+WebGPU, as Linux and Android have it, its card on a computer's page and on a phone's (`smoke.mjs --firefox`, `nogpu`).
+Not verified, and needing the device: the words and settings paths on a real iPhone, the home-screen app, the Windows
+app's WebView2, a real driver reset and a real pad.
 
 ## Languages
 
@@ -7124,7 +7131,7 @@ does not always name who ran it.
 | Platform | Built | Package checked | Started | Keys and mouse | Touch | Gamepad | Auto-scaling | Default model | Real device |
 |---|---|---|---|---|---|---|---|---|---|
 | Web copy: Chrome, Edge or Brave on a desktop | yes | yes | yes | yes | in part | in part | yes | in part | by hand |
-| Web copy: Firefox on a desktop | yes | yes | no | no | no | in part | in part | no | no |
+| Web copy: Firefox on a desktop | yes | yes | yes | yes | in part | in part | in part | in part | no |
 | Web copy: Safari on a Mac | yes | yes | in part | no | n/a | no | in part | no | no |
 | Web copy: a browser on an Android phone | yes | yes | in part | in part | in part | in part | in part | in part | by hand |
 | Web copy: Safari on an iPhone or iPad | yes | yes | in part | in part | in part | in part | in part | no | no |
@@ -7162,7 +7169,7 @@ The words:
 - **no**: nothing shows it; the note says what would.
 - **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (284 proofs for 17 platforms; 7 more are
+Every "yes" and "in part" names its check in `tools/verify/support.json` (300 proofs for 17 platforms; 7 more are
 sentences that record a run on a real device), and a test fails when a named line is renamed or removed, or is
 commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each
 check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a
@@ -7220,30 +7227,39 @@ plain yes.
 - Package checked: yes. On main only: after each publish and hourly, a sync check compares the published copy's
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
-- Started: no. No Firefox engine loads the page in any workflow. Only the recovery card's words for a Firefox user
-  agent are tested, in Node and in Chrome posing as Firefox. What would show it: A real Firefox driven over
-  WebDriver, as safari.mjs drives Safari (smoke.mjs speaks only Chrome's protocol), on a runner whose Firefox gives
-  WebGPU.
-- Keys and mouse: no. No Firefox run, so no key or mouse event ever reaches the page in that engine. What would show
-  it: The desktop scenario's keys and mouse sent to a real Firefox.
-- Touch: no. No Firefox run. Touch is driven only in Chrome under a phone profile. What would show it: A Firefox run
-  with touch events, or a real Firefox on a touch screen.
-- Gamepad: in part. Node tests only, fed what Firefox reports of a pad: its id format, no standard mapping, triggers
-  at 0 until pressed. No Firefox run, no real pad. Still to show: A real pad, or a virtual one, read through
-  Firefox's own gamepad list. Shown by: `src/04_Connect_Hardware/gamepad.test.ts`, `a browser that reports untouched
-  triggers as 0 (Firefox) gets the full layout once they have been pressed`, `pad ids: Chromium and Firefox
-  vendor/product, clean names` (all run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke
-  test, the agent`).
-- Auto-scaling: in part. Node tests only, fed two things Firefox reports: no memory figure and no connection facts.
-  No Firefox user agent row, and nothing runs in Firefox. Still to show: A headless Firefox run with WebGPU on that
-  reads the page hints, tier and layout; a profile row with what Firefox really reports. Shown by:
-  `src/05_Observe_Environment/governor.test.ts`, `Safari and Firefox report no memory` (run by `ci.yml`, job `page`,
-  `tsc, oxlint, the test suite, the build, the smoke test, the agent`); `src/09_Cognition/siteAuto.test.ts`,
-  `Firefox, Safari, Brave: nothing said, nothing held` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite,
-  the build, the smoke test, the agent`).
-- Default model: no. The manual says Firefox lacks WebAssembly pieces the in-page model needs, so the script answers
-  there. No Firefox run shows either outcome. What would show it: Firefox gaining the pieces the runtime asks for;
-  until then a Firefox run showing that the script answers and the reason is named.
+- Started: yes. Every change, in the runner's own Firefox on Linux, headless: WebGPU switched on by preference,
+  software graphics, a light load. Never Windows or macOS. Still to show: Firefox on Windows and on a Mac with Apple
+  silicon, where its WebGPU is on as shipped; a graphics card; one run of the published address.
+- Keys and mouse: yes. Every change. In Linux Firefox injected keys and the mouse press each of the 15 control
+  actions, each effect read back; the look both captured and as a drag. Still to show: A, S, D and the arrow keys on
+  foot, the [ key and steering at the wheel; then a real keyboard and mouse.
+- Touch: in part. Every change: this Firefox with touch points and an Android phone's size and user agent; injected
+  fingers press each of the 15 control actions. Still to show: Firefox on a real touch screen or two-in-one, where a
+  touch and a moving mouse take turns. Shown by: `tools/browser/smoke.mjs`, `every control action was pressed`,
+  `touch: the Run button runs, faster than the walk` (all run by `ci.yml`, job `firefox`, `then the city in Firefox
+  (its start at Medium, Lite and Ultra`).
+- Gamepad: in part. A script stands in for Firefox's gamepad list; each of the 15 control actions is pressed through
+  it. Node tests are fed what Firefox reports of a pad. Still to show: A real pad, or a virtual one, read through
+  Firefox's own gamepad list. Shown by: `tools/browser/smoke.mjs`, `every control action was pressed` (run by
+  `ci.yml`, job `firefox`, `then the city in Firefox (its start at Medium, Lite and Ultra`);
+  `src/04_Connect_Hardware/gamepad.test.ts`, `a browser that reports untouched triggers as 0 (Firefox) gets the full
+  layout once they have been pressed`, `pad ids: Chromium and Firefox vendor/product, clean names` (all run by
+  `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`).
+- Auto-scaling: in part. Every change the page picks its own tier in this Firefox: Medium for a computer, Lite for a
+  faked entry-level phone GPU. Node tests are fed what Firefox omits. Still to show: A graphics card in Firefox, to
+  see the tier it gets there; the layout at other window sizes in Firefox. Shown by: `tools/browser/smoke.mjs`, `the
+  page chose that tier itself, taking this Firefox for a computer`, `lite: the governor starts it at tier -1,
+  labelled Lite, in auto with the lite profile` (all run by `ci.yml`, job `firefox`, `then the city in Firefox (its
+  start at Medium, Lite and Ultra`); `src/05_Observe_Environment/governor.test.ts`, `Safari and Firefox report no
+  memory` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`);
+  `src/09_Cognition/siteAuto.test.ts`, `Firefox, Safari, Brave: nothing said, nothing held` (run by `ci.yml`, job
+  `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`).
+- Default model: in part. Every change a 153 KB stand-in picked by hand answers in the page in Firefox, and one the
+  launcher serves is fetched, kept and loaded with no click. Still to show: The site's own model fetched and
+  answering in Firefox; how fast it answers on a real machine. Shown by: `tools/browser/smoke.mjs`, `firefox: and it
+  answers in this page:`, `firefox: so the model loads on the processor, by the page\'s own choice`, `launcher: with
+  models=1 the page gets the launcher\'s model by itself`, `launcher: kept in the page\'s store` (all run by
+  `ci.yml`, job `firefox`, `then the city in Firefox (its start at Medium, Lite and Ultra`).
 - Real device: no. No sentence in the repository records the web copy seen in Firefox on a real computer. What would
   show it: A person opening the published copy in a current Firefox and a sentence recording what it showed.
 
@@ -7787,13 +7803,14 @@ plain yes.
   started from the image and driven over its serial console, and the result recorded.
 
 To read with the table:
-- Every browser run in CI but one workflow's is Chrome or Chromium on a Linux runner, headless, on a software
-  adapter. That one opens the web copy in Safari on hosted Macs and in the iOS Simulator. No Firefox, Edge, Brave,
-  Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or a hosted Mac's
-  virtual one.
-- Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome given a user agent, a screen
-  size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in
-  place of the browser's gamepad list.
+- Most browser runs in CI are Chrome or Chromium on a Linux runner, headless. One job runs Firefox there, its WebGPU
+  switched on by preference: as shipped it is on in Windows and on Macs with Apple silicon, not yet on Linux or
+  Android. One workflow opens the web copy in Safari on hosted Macs and in the iOS Simulator.
+- No Edge, Brave, Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or
+  a hosted Mac's virtual one.
+- Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome (for an Android phone's
+  controls also that Firefox) given a user agent, a screen size and touch emulation: Safari in the iOS Simulator has
+  no GPU and gets a card. Every gamepad is a script in place of the browser's gamepad list.
 - The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed (before iOS 26, that the
   iPhone needs it), the watchdog's card for a page whose script is cut short, a drawing probe and the city's start on
   macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU hung, which the check marks not
@@ -7952,6 +7969,33 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   `ask vram 16`, the refusal of 5000, and `ask vram auto`.
 - **Not verified:** a real GPU, a real Ollama (growing a context included), the NixOS probe on hardware, and the
   Windows app's DXGI reading on a real Windows machine (built by CI, not run).
+
+**In Firefox (unreleased).** What is proved, and where:
+- **In Node, on every CI run:** `firefoxDriver.test.ts` pins the driver (`tools/browser/firefox.mjs`): each key, mouse
+  and finger event as the input Firefox is asked to make, a Chrome command or switch it has nothing for refused by its
+  name, what the page logs and throws, a profile that reaches nothing but this machine, and the workflow's own lines.
+  `shadowShaders.test.ts` builds every material of the city, of Lakefront Metro and of a region, and fails on a `mix`
+  or a `smoothstep` whose arguments are numbers alone: Firefox's shader compiler (naga) refuses the whole shader for
+  one, and Chrome's does not. Such a line kept the city from starting in Firefox from 12 November to December 2026.
+  `gpuDevice.test.ts` tells a browser that looks for the GPU's results on a timer from a prompt one, on a fake clock.
+- **In Firefox, on every change (`ci.yml`, job `firefox`):** the built page in the runner's own Firefox, driven through
+  WebDriver BiDi by the scenarios the Chrome jobs run (`tools/browser/smoke.mjs --firefox`). The city starts at Medium,
+  the tier the page picks there itself, at Lite, and at Ultra with multisampling: Firefox's compiler is asked about
+  every shader the page makes and refuses none, the crowd moves, and the picture is one of a city. Each of the 15
+  control actions is pressed by keyboard and mouse, through a script in place of Firefox's gamepad list, and by
+  injected fingers on a page with an Android phone's size, user agent and touch points, and there the sound check plays
+  its six beeps. The page opened from disk runs, and so does the lite profile on a faked entry-level phone GPU. A tiny
+  model picked at the console is kept, loaded on the processor by the page's own choice (Firefox hands the GPU's
+  results back late) and answers in the page; asked for the GPU, it loads on Firefox's WebGPU. The model a launcher
+  serves is fetched, kept and loaded with no click. A Firefox with its WebGPU off, as Linux and Android have it, shows
+  the card that says so (on Linux where the setting is, on Android Open in Chrome first), and the card's console button
+  answers a click and a finger.
+- **What that Firefox is not.** Its WebGPU is switched on by a preference: a released Firefox has it on Windows (from
+  141) and on Macs with Apple silicon (macOS 26, from 145), and not yet on Linux or Android. Its graphics are Mesa's
+  software driver, and its sound output plays into nothing.
+- **Not verified:** Firefox on Windows or on a Mac, a graphics card, a real gamepad or touch screen, how fast a real
+  model answers there, and the microphone's words in Firefox. On Linux, with a Vulkan driver, a PulseAudio server and
+  `npm run build` done, the same check is `node tools/browser/smoke.mjs --firefox <path to firefox>`.
 
 **In Safari (unreleased).** What is proved, and where:
 - **In Node, on every CI run:** `safariCheck.test.ts` pins the check itself (`tools/browser/safari.mjs`): what a
