@@ -5,8 +5,9 @@
  * Why does this file exist? It is the one place that decides whether the first-run tutorial (Sloane's "first walk",
  * 09_Cognition/firstWalk.ts) is on, and the one record that it was passed. The walk is on for every first run of the
  * city shell until the visitor has reached the console on its last stage (or run its exit program) once, and only
- * three things in the URL say otherwise: `?boot=tty` (no city, nothing to walk), `?tutorial=0|off` (the setting off for
- * this visit), and `?onboarding=0|off` (the expert path the browser smoke, the harnesses and a developer take);
+ * four things in the URL say otherwise: `?boot=tty` (no city, nothing to walk), `?tutorial=0|off` (the setting off for
+ * this visit), `?onboarding=0|off` (the expert path the browser smoke, the harnesses and a developer take), and
+ * `?soundcheck` (a visit to hear beeps: the walk's lines are spoken aloud, over them);
  * `?tutorial=1|on` shows it again after a pass. No button, key or menu turns it off before the console (that is the
  * point of it; FIRST_WALK_DEFAULT is the one constant that makes it opt-in instead). The pass is kept under the
  * package id like the onboarding's outcome, so a product rename keeps it; it is written only when the walk is passed,
@@ -61,7 +62,7 @@ export function clearFirstWalk(store: KeyStore | null = browserStore()): void {
 /**
  * Whether the walk is on for this visit: never in the console shell (?boot=tty); off with `?tutorial=0|off`; on
  * with `?tutorial=1|on` (again, after a pass); off on the expert path (`?onboarding=0|off`: the smoke, the harnesses,
- * a developer); else on for a first run, until passed, when the default says so.
+ * a developer) and for the sound check (`?soundcheck`); else on for a first run, until passed, when the default says so.
  */
 export function needsFirstWalk(q: URLSearchParams, saved: SavedFirstWalk | null, defaultOn: boolean = FIRST_WALK_DEFAULT): boolean {
   if (q.get('boot') === 'tty') return false
@@ -70,5 +71,6 @@ export function needsFirstWalk(q: URLSearchParams, saved: SavedFirstWalk | null,
   if (asked === '1' || asked === 'on') return true
   const onboarding = q.get('onboarding')
   if (onboarding === '0' || onboarding === 'off') return false
+  if (q.has('soundcheck')) return false
   return defaultOn && saved === null
 }

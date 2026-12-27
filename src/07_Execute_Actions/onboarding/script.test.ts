@@ -111,6 +111,10 @@ test('the onboarding is shown on a first visit only, as the URL says, never in t
   assert.equal(needsOnboarding(q('onboarding=1'), SKIPPED, profile), true)
   assert.equal(needsOnboarding(q('boot=tty'), null, null), false)
   assert.equal(needsOnboarding(q('boot=tty&onboarding=1'), null, null), false)
+  // The sound check stands in the city's shell, where the onboarding would stand in front of it on a first visit.
+  assert.equal(needsOnboarding(q('soundcheck'), null, null), false)
+  assert.equal(needsOnboarding(q('soundcheck='), null, null), false, 'the word as a reload writes it')
+  assert.equal(needsOnboarding(q('soundcheck&onboarding=1'), null, null), true, 'asked for outright, it shows')
 })
 
 test('which map: the URL first, then the visitor\'s saved choice, else the procedural city', () => {

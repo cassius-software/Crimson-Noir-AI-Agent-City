@@ -279,7 +279,7 @@ test('App: the conversation goes with the city, disposed after unquiet() inside 
 })
 
 test('App: Sloane holds her tongue while a conversation is open, the walk\'s card steps aside, and her card\'s visible condition is unchanged', () => {
-  assert.match(APP, /const onSay = useCallback\(\(text: string\) => \{ if \(!talkingRef\.current\) void speaker\.speak\(text\) \}, \[speaker\]\)/, 'her text still shows; her voice waits')
+  assert.match(APP, /const onSay = useCallback\(\(text: string\) => \{ if \(!talkingRef\.current && !checkingRef\.current\) void speaker\.speak\(text\) \}, \[speaker\]\)/, 'her text still shows; her voice waits')
   assert.match(APP, /useMentor\(\{ active: mentored && veilDone && !walking && !talking, /, 'no nudge over a conversation')
   assert.match(APP, /crowded=\{sloaneOpen \|\| talking\}/)
   assert.match(APP, /<Concierge\n\s*visible=\{veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null\}\n/, 'her chip stays through a conversation')

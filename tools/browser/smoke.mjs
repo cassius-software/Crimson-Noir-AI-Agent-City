@@ -37,7 +37,8 @@
  * - controls: each of the fifteen control actions the city names (07_Execute_Actions/glyphs.ts ControlAction) pressed
  *   from each input family, and what the press did read back from the city: the keyboard and mouse (the look both with
  *   the mouse captured by a click on the city and as a drag), a gamepad, touch on an iPhone lying down and touch on an
- *   Android phone held upright; a family that leaves one action without its effect fails by that action's name;
+ *   Android phone held upright; a family that leaves one action without its effect fails by that action's name; then
+ *   the sound check run through on that phone, its microphone open (soundChecked), and brought back by the HUD's chip;
  * - bigscreen: a window larger than 1920 by 1080 (07_Execute_Actions/screenFit.ts), where the interface is laid out as
  *   at 1920 by 1080 and enlarged: one desktop page resized through eight sizes (a laptop's 1366 by 768 to 5120 by
  *   2880, an ultrawide, a screen stood on end), the fit the page set at each, every box of the HUD, Sloane's card,
@@ -211,7 +212,9 @@
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
  *   d-pad and A reaching the console shell, and its Back to the city back again), a genuinely insecure origin
- *   (lan.test mapped to this machine over plain http), no adapter, a boot that never finishes (the 'Still starting'
+ *   (lan.test mapped to this machine over plain http), the sound check on a first visit (up with no welcome in front of
+ *   it: on a phone without WebGPU over the recovery card, its first beep playing, and on a desktop while the city is
+ *   starting), no adapter, a boot that never finishes (the 'Still starting'
  *   line, naming the step), a download cut off mid-script (the index.html watchdog), a slow download (the splash
  *   before the module has arrived), and, after a boot, the page's GPU device lost (the reset card, no reload while the page is
  *   visible), the browser's GPU process killed as the worker asks for the crowd's full kernel (the page starts again
@@ -254,6 +257,7 @@ import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
 import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
 import { ACCESS_KEY } from '../../src/07_Execute_Actions/access.ts'
+import { ONBOARDING_KEY } from '../../src/07_Execute_Actions/onboarding/script.ts'
 import { FADE, FADE_GROUPS } from '../../src/07_Execute_Actions/idleFade.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -2007,10 +2011,11 @@ function fitOff(t) {
 /**
  * The level the city's sound must reach at the output on a street with little on it, in dB under full level: the mean
  * of SOUND_READINGS readings of the page's own meter (engine.audio.level(): what leaves the limiter), a quarter of a
- * second apart. Such a street measures about -30 on a desktop and -26 on a phone. The city nobody could hear
- * (2026-12-23: its state read "running" for as long as anyone looked, at about 54 dB under full level) fails by twelve.
+ * second apart. Such a street measures -36 to -41 on a desktop, by what happens to pass, and about -33 on a phone. The
+ * city nobody could hear (2026-12-23: its state read "running" for as long as anyone looked, at about 54 dB under full
+ * level) fails by nine.
  */
-const SOUND_FLOOR_DB = -42
+const SOUND_FLOOR_DB = -45
 const SOUND_READINGS = 12
 
 /**
@@ -2027,7 +2032,7 @@ async function soundHeard(p, name, small, kind) {
   check(running, `${name}: turned on at the console, the sound runs`, open ? lastLine(on) : 'the console did not open')
   const readings = []
   if (running) {
-    // The air fades in and the leveller settles in the first two seconds.
+    // The city comes up softly: it is all there within two seconds.
     await new Promise((r) => setTimeout(r, 2500))
     for (let i = 0; i < SOUND_READINGS; i++) {
       await new Promise((r) => setTimeout(r, 250))
@@ -2067,7 +2072,8 @@ const SOUND_BEEP_DB = -30
  * player, a fast output, a steady output, the city's mixer, then a fresh output and the city again with the
  * microphone released), the city's beep reads on the page's own meter, the answers pressed give the verdict they
  * should (the microphone's), the report says the city's output is the steady kind and the microphone's track has no
- * echo canceller, and closing the card opens the microphone again.
+ * echo canceller, and closing the card opens the microphone again. Then the HUD's Sound check chip brings the card back
+ * as it was closed, its report now with the gaps the browser counted in the city's sound since it began.
  * What it is not: heard. Every answer here is pressed by the check, not by an ear.
  */
 async function soundChecked(p, name) {
@@ -2115,6 +2121,20 @@ async function soundChecked(p, name) {
   await clickOn(p, '[data-sound="close"]', 10_000)
   const back = await p.waitFor(`document.querySelector('[data-sound-check]') === null && ${micOpen}`, 20_000).then(() => true, () => false)
   check(back, `${name}: closing the card opens the microphone it released again`, await p.eval(phase))
+  const chip = await p.waitFor(`(() => { const r = document.querySelector('[data-hint="soundcheck"]')?.getBoundingClientRect(); return r && { h: Math.round(r.height), on: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight } })()`, 20_000).catch(() => null)
+  const pressed = chip !== null && await clickOn(p, '[data-hint="soundcheck"]', 15_000) !== null
+  const again = pressed && await p.waitFor(`document.querySelector('[data-sound-verdict="microphone"]') !== null && document.querySelector('[data-sound-check] details').open && /^city gaps: /m.test(document.querySelector('[data-sound-report]').textContent)`, 20_000).then(() => true, () => false)
+  const later = await p.eval(`document.querySelector('[data-sound-report]')?.textContent ?? ''`)
+  check(again && chip.on && chip.h >= 48 && /^6 cityQuiet: heard/m.test(later), `${name}: a finger-sized Sound check chip on the HUD opens the card again where it was closed, its answers and its report kept`, `chip ${JSON.stringify(chip)}, pressed ${pressed}, card ${again}`)
+  const gaps = (later.match(/^city gaps: [^\n]*$/m) ?? ['no line'])[0]
+  const said = await p.eval(`document.querySelector('[data-sound-gaps]')?.textContent ?? ''`)
+  const counts = await p.eval(`'playbackStats' in AudioContext.prototype`)
+  const since = (later.match(/^city gaps since the card was closed: [^\n]*$/m) ?? ['no line'])[0]
+  const count = String.raw`: (none|\d+, \d+\.\d+ s of silence) in \d+ s played$`
+  check(counts ? new RegExp(`^city gaps${count}`).test(gaps) && new RegExp(`^city gaps since the card was closed${count}`).test(since) && /^The city's sound has (not )?broken off /.test(said) : gaps === 'city gaps: this browser does not count them' && said === '',
+    `${name}: the report counts the gaps in the city's sound since it began and since the card was closed, and the card says them in words (a browser that keeps no count is said to keep none)`, `${gaps} | ${since} | ${said}`)
+  check(/^page visible[^\n]* · \d+ frames a second, \S/m.test(later), `${name}: the report says how many frames a second the city draws, and at which quality`, (later.match(/^page [^\n]*$/m) ?? ['no line'])[0])
+  await clickOn(p, '[data-sound="close"]', 10_000)
   await p.eval(`(window.__SIM__.engine.setAudio('off'), true)`)
 }
 
@@ -5886,6 +5906,8 @@ const SCENARIOS = {
       ['no WebGPU on a phone', () => noGpu(chrome, origin, true)],
       ['no WebGPU in Firefox on Android', () => androidFirefox(chrome, origin)],
       ['insecure origin', () => insecure(chrome, port)],
+      ['the sound check on a first visit, no WebGPU', () => soundCheckFirst(chrome, origin, false)],
+      ['the sound check on a first visit', () => soundCheckFirst(chrome, origin, true)],
       ['no adapter', () => cardFor(chrome, `${origin}/?${LIGHT}`, 'no-adapter', 'No graphics adapter for WebGPU', NO_ADAPTER, 'fail-no-adapter')],
       ['a boot that never finishes', () => stillStarting(chrome, origin)],
       ['a download cut off', () => cutOff(chrome, origin)],
@@ -6048,6 +6070,44 @@ async function noGpu(chrome, origin, phone) {
     await p.eval('window.__smokePad.set([0, 0, 0, 0], [0])')
     const back = await p.waitFor(`!location.search.includes('boot=tty') && !!document.querySelector('[data-failure="no-api"]')`, 60_000).then(() => true, () => false)
     check(back, `${what}: the pad's A on the console's Back to the city returns to the city (its card here)`)
+    check(p.errors.length === 0, `${what}: no exception in the page`, p.errors.slice(0, 3).join(' | ').slice(0, 400))
+  } finally { await p.b.close() }
+}
+
+/**
+ * The sound check on a first visit (`?soundcheck` with no ?onboarding=0 and nothing saved): its card is up, no welcome
+ * is on the page, in front of it or behind it, and nothing of one is saved, so the next visit is a first visit still.
+ * On a phone without WebGPU it stands over the recovery card and its first beep plays from a press; on a desktop with
+ * WebGPU it is up while the city is only starting (which is not waited for here).
+ */
+async function soundCheckFirst(chrome, origin, gpu) {
+  const what = `fail, the sound check on a first visit${gpu ? '' : ' without WebGPU'}`
+  const p = await open(chrome, { mobile: !gpu })
+  try {
+    if (!gpu) await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: NO_GPU })
+    await p.goto(`${origin}/?debug&soundcheck&crowd=512&cars=8&scale=0.25&cinema=0`)
+    const seen = `(() => ({ step: document.querySelector('[data-sound-step]')?.getAttribute('data-sound-step') ?? null, front: !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('[data-sound-check]'),
+      welcome: document.querySelector('[data-onboarding]') !== null, saved: localStorage.getItem(${JSON.stringify(ONBOARDING_KEY)}) !== null, failure: document.querySelector('[data-failure]')?.getAttribute('data-failure') ?? null }))()`
+    const up = await p.waitFor(`(() => { const s = ${seen}; return s.step === 'element' && s.front && (${gpu} || s.failure === 'no-api') && s })()`, BOOT_MS).catch(() => null)
+    const now = up ?? await p.eval(seen).catch(() => null)
+    check(!!up && !up.welcome && !up.saved, `${what}: the check's card is up${gpu ? '' : ' over the recovery card'}, with no welcome on the page and nothing of one saved`, JSON.stringify(now))
+    if (!gpu) {
+      const pressed = await clickOn(p, '[data-sound="play"]', 15_000)
+      const played = !!pressed && await p.waitFor(`document.querySelector('[data-sound="heard"]') !== null`, 30_000).then(() => true, () => false)
+      check(played, `${what}: its first beep plays from a press with no city at all`, await p.eval(`(document.querySelector('[data-sound-report]')?.textContent.match(/^1 element: [^\\n]*$/m) ?? ['no line'])[0]`))
+      await p.shot('fail-soundcheck-first-visit')
+    } else {
+      // The city comes up behind the card and Sloane asks for a name there: on any other visit her field has the
+      // keyboard at once, and the next Enter is hers.
+      const holder = `(document.activeElement?.closest('[data-sound-check]') ? 'the card' : document.activeElement?.closest('[data-concierge]') ? 'Sloane' : document.activeElement?.tagName ?? 'nothing')`
+      await p.booted()
+      const asks = await p.waitFor(`document.querySelector('[data-concierge="ask"] input') !== null`, 60_000).then(() => true, () => false)
+      await p.frames(2)
+      const under = await p.eval(holder)
+      const closed = !!await clickOn(p, '[data-sound="close"]', 15_000)
+      const after = closed && await p.waitFor(`${holder} === 'Sloane'`, 30_000).then(() => 'Sloane', () => p.eval(holder))
+      check(asks && under === 'the card' && after === 'Sloane', `${what}: the keyboard stays with the card while the city comes up behind it and Sloane asks for a name, and is hers once the card is closed`, `asked ${asks}, held by ${under}, then by ${after}`)
+    }
     check(p.errors.length === 0, `${what}: no exception in the page`, p.errors.slice(0, 3).join(' | ').slice(0, 400))
   } finally { await p.b.close() }
 }
