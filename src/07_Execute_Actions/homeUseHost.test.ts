@@ -7,10 +7,11 @@
  * nothing else; the four reports are commands the console really has; the holographic table goes round the player's own
  * homes in the deeds' order and to no other, from a sky floor as from the hall under it, and says why when it does not
  * go; the prompt names the use and the piece, with no blank left to fill; every sentence passes the screens that the
- * home card's words pass; and a key held after it used a piece types nothing until a key is pressed afresh.
+ * home card's words pass; a key held after it used a piece types nothing until a key is pressed afresh; and MANUAL.md's
+ * two tables, of the furniture lines and of the uses, say what the code says.
  * What breaks if it is removed? A new kind of use could open nothing, a report could run a command the console does not
- * know, the table could send the player to a home they do not own or to the one they stand in, or a held E could fill
- * the console's prompt, with nothing to say so.
+ * know, the table could send the player to a home they do not own or to the one they stand in, a held E could fill the
+ * console's prompt, or the manual could list other lines, prices or uses than the city has, with nothing to say so.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -18,12 +19,14 @@ import { test } from 'node:test'
 import { forbiddenWordIn } from '../01_Initialize_World/assets/cc0.ts'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { DEPTH, SKY_HOMES, skyRoom } from '../02_Define_The_Rules/homeGrid.ts'
-import { USE_KINDS, USE_OF, type UseKind } from '../02_Define_The_Rules/homeUse.ts'
+import { SHAPES } from '../02_Define_The_Rules/homeLayout.ts'
+import { USE_KINDS, USE_OF, lineUse, type UseKind } from '../02_Define_The_Rules/homeUse.ts'
 import { BRAND } from '../brand.ts'
 import { REAL_PLACES } from '../../tools/world/real-places.mjs'
+import { nameOf } from './furnishVisit.ts'
 import { NO_OTHER_HOME, USE_COMMAND, USE_WORDS, dropHeldRepeats, nextHome, promptOf, runUse, type UseHost } from './homeUseHost.ts'
 import type { HomeUse } from './homeView.ts'
-import { itemById } from './storeCatalog.ts'
+import { CATALOGUE, itemById } from './storeCatalog.ts'
 import { offlineBridge } from './terminal/bridge.ts'
 import { complete, run } from './terminal/commands.ts'
 
@@ -243,6 +246,48 @@ test('dropHeldRepeats: the repeats of a key held after it used a piece reach not
     assert.equal(f.press(false), 'heard, types', 'the first letter typed')
     assert.equal(f.press(true), 'heard, types', 'and it repeats while held')
   }
+})
+
+// ---------------------------------------------------------------- the manual
+
+test('MANUAL.md: its table of furniture lines is the catalogue\'s and the floor plan\'s, its table of uses is the prompt\'s, and its counts are the true ones', () => {
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
+  /** The cells of each row of the table that opens with the heading row `head`. */
+  const table = (head: string): string[][] => {
+    assert.equal(manual.split(`\n${head}\n`).length, 2, `${head}: once`)
+    const [, body] = manual.split(`\n${head}\n`)
+    return body.slice(0, body.indexOf('\n\n')).split('\n').slice(1).map((row) => row.split('|').slice(1, -1).map((cell) => cell.trim()))
+  }
+  const count = (n: number) => n.toLocaleString('en-US')
+  const furniture = CATALOGUE.filter((i) => i.kind === 'furniture').sort((a, b) => a.level - b.level || a.price - b.price)
+  const what: Readonly<Record<UseKind, string>> = {
+    rest: 'rests you', console: 'the console', progress: 'your progress', lessons: 'the lessons', team: 'the team at work', hardware: 'the hardware', wardrobe: 'the wardrobe', travel: 'your next home',
+  }
+  assert.deepEqual(table('| Line | On the plan | Level | Credits | Cells | Against a wall | Most in one room | Its use |'), furniture.map((i) => {
+    const { w, d, wall, cap } = SHAPES[i.id], use = lineUse(i.id)
+    return [i.name, nameOf(i.id), String(i.level), count(i.price), `${w} × ${d}`, wall ? 'yes' : '', String(cap), use === null ? '' : what[use]]
+  }))
+  // The uses, one row a kind: the lines that have it, the prompt's own words, and the command a report runs.
+  const uses = table('| Look at | The prompt says | What it does |')
+  assert.equal(uses.length, USE_KINDS.length)
+  for (const kind of USE_KINDS) {
+    const says = kind === 'travel' ? USE_WORDS.travel.replace(' {home}', ', and a home\'s name') : USE_WORDS[kind]
+    const row = uses.find(([, words]) => words === says)
+    assert.ok(row, `no row says ${says}`)
+    const lines = Object.keys(USE_OF).filter((id) => USE_OF[Number(id)] === kind).map((id) => itemById(Number(id))!.name.toLowerCase())
+    assert.deepEqual(row[0].toLowerCase().split(', ').sort(), lines.sort(), kind)
+    if (Object.hasOwn(USE_COMMAND, kind)) assert.ok(row[2].includes(`\`${USE_COMMAND[kind as keyof typeof USE_COMMAND]}\``), kind)
+    if (kind === 'travel') assert.ok(row[2].includes(`"${NO_OTHER_HOME}"`))
+  }
+  // The counts its sentences give, in words.
+  const said = manual.replace(/\s+/g, ' ')
+  const levels = furniture.map((i) => i.level), prices = furniture.map((i) => i.price)
+  assert.equal(furniture.length, 19)
+  assert.ok(said.includes(`its nineteen furniture lines (level ${Math.min(...levels)} to ${Math.max(...levels)}, ${count(Math.min(...prices))} to ${count(Math.max(...prices))} credits)`))
+  assert.equal(furniture.filter((i) => lineUse(i.id) !== null).length, 9)
+  assert.ok(said.includes('In a home you own, nine of the nineteen lines do something.') && said.includes('The other ten lines have no use'))
+  assert.equal(furniture.filter((i) => SHAPES[i.id].wall).length, 6)
+  assert.ok(said.includes('"Goes against a wall" (as six of the lines do, see the table)'))
 })
 
 test('the file stays off the page: no browser global in its code, and nothing imported but the rules, the names and types', () => {

@@ -52,6 +52,38 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **What stands in your home is for something: look at a piece and press E.** In a home you own, nine furniture lines
+  now do what the piece stands for. A bed or a sofa takes the Rest tab's rest; the console station opens the console,
+  and the desk, the bookcase, the wall display and the server rack open it on `progress`, `tutorial`, `lanes` and
+  `hardware`; the armoire opens the wardrobe; and the holographic table goes to the next home you own in this map.
+  Nobody walks up to the piece: the look picks the nearest one from anywhere in the room, a prompt a little under the
+  middle of the screen names the use and the piece, and E, the pad's south button, a click or a tap uses it. A car in
+  reach still has E first, B always opens the home's card, and the home's chip shows B while a piece has E. A piece is
+  used only while its prompt can show: in a home you own, with the HUD up and nothing else over the city; at any other
+  time E does what it did. Each function stays where it was too, and a use costs nothing. The table of uses and the pick
+  are pure rules (`src/02_Define_The_Rules/homeUse.ts`), the engine names the piece in the snapshot (`customer.use`) and
+  hands a use to the page (`homeUse`, `useHome`, `onUse`), and the page does it with what it already had
+  (`homeUseHost.ts`, `HomeUsePrompt.tsx`): nothing reaches the physics realm and nothing new is saved. A report asked
+  for while a console command still reads what is typed is not run, and the console says so; what was typed at its prompt
+  stays. Pinned by `homeUse.test.ts` (the table, the look's box for every line at every turn, 3,000 seeded looks),
+  `homeView.test.ts` (each piece's box in the city, in a hall, on a sky floor and in a region), `homeUseHost.test.ts`
+  (one action a use, every set of deeds, the words, the manual's two tables) and `homeUseWiring.test.ts` (E in
+  twenty-one states of the engine, the page's own condition for a use, no memory taken by a look between changes). The
+  browser smoke's `furnish` scenario uses the sofa and the bookcase it placed: after a reload the snapshot and the prompt
+  name each one, E rests and the saved record says so, a click on the prompt is refused while that rest lasts, E opens
+  the console on the lessons with the held key typing nothing, and B still opens the card. It passed on the software
+  WebGPU adapter (34 checks). Unverified: a real pad, a real phone, a screen reader and a hardware GPU.
+- **Ten more furniture lines, and a home's basics on the first day.** Lintel & Lumen adds an oak bed, a mirrored
+  armoire, a kitchen counter and its island, a dining table with a bench, a floor lamp, a wall display, a server rack, a
+  jade plant and an armchair (`storeCatalog.ts` ids 169 to 178, level 1 to 8, 40 to 12,000 credits), nineteen lines with
+  the first nine. The bed, the table and the lamp ask level 1 and cost 60, 50 and 40 credits, together the 150 a new
+  operator starts with, so a claimed Micro-Loft can be furnished at once; until now the cheapest line was the bookcase,
+  at level 2 and 1,100 credits. They are bought, placed, capped and counted for a rest's comfort as the first nine are.
+  Pinned by `homeLayout.test.ts` (the shapes, sixteen pieces of both collections in one hall of every home, no two boxes
+  sharing a face), `storeCatalog.test.ts` (levels and prices, a new operator buying the three), `homeStore.test.ts` and
+  `homeCard.test.ts`. The names are common words, and how they were screened is in `docs/ip-audit.md` (section 10).
+  `dist/index.html` grows by 10,574 bytes, from 13,132,329 to 13,142,903; the limit in `tools/verify/page_dist.mjs` is
+  unchanged.
 
 ### Fixed
 

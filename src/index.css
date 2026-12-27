@@ -507,7 +507,9 @@ html[data-contrast='high'] :is(
    held sideways with the touch buttons, a band under her chip too short at a large text size, or a wide window with no
    room for the panel right of her chip): tucked away, never
    unmounted, so a line said to her still reaches her, and back as the conversation closes. Hidden, not covered: no
-   tap or reader lands on a chip nobody can see. */
+   tap or reader lands on a chip nobody can see. The same while the prompt for a piece of furniture meets it, on a small
+   screen at a large text size (07_Execute_Actions/HomeUsePrompt.tsx). */
+html[data-use-over-chip] [data-concierge-pill],
 html[data-chip-tucked] [data-concierge-pill] {
   visibility: hidden;
 }

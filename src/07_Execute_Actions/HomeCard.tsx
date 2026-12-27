@@ -13,7 +13,7 @@
  *
  * For the owner it is where the home is furnished, unless the engine says why not yet: in a network room, which replays
  * the walk and knows nothing of the furniture, the deed view says so (leaving the home or putting on a headset closes
- * the card: App). The furnishing view has five tabs: the furniture (all nine of Lintel & Lumen's lines, each owned one
+ * the card: App). The furnishing view has five tabs: the furniture (all of Lintel & Lumen's lines, each owned one
  * with how many of its cap stand here, each other one with its price and Order, through the same shopkeeper's gate, or
  * the gate's reason; and the pieces the saved layout keeps that are not placed here, with Clear), the floor and the
  * walls (free finishes), Rest (a rest at home, in the host's words), Staff (the player's own agents posted at the

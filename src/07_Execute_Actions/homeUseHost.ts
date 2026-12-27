@@ -9,8 +9,9 @@
  * to (nextHome), and the one thing each use asks of the page (runUse over a UseHost). Kept apart from the page so Node
  * runs it as the page does. App.tsx builds the host over what the page already has: the console, the wardrobe's card,
  * the rest that the home card's Rest tab takes, the way home of a deed's row at the design house, and the toasts, which
- * the screen reader's line speaks (announcer.ts). Nothing here is reached only by furniture: the Menu, the console and
- * the home card open every one of these as well, so a piece reminds and never gates.
+ * the screen reader's line speaks (announcer.ts). Nothing here is reached only by furniture: the Menu, the console,
+ * Sloane's card, the home card and a deed's row at the design house open these as well, so a piece reminds and never
+ * gates.
  * It also keeps one press to one use: a key still held after it used a piece types nothing into what the piece opened
  * (dropHeldRepeats).
  * What breaks if it is removed? A piece of furniture has nothing to open and the prompt no words: E on a bed, a desk or

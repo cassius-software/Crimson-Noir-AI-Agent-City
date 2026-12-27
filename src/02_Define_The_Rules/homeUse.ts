@@ -6,17 +6,17 @@
  * line (homeLayout.ts SHAPES) may have one use, the same in every home and on every device, chosen for what the piece
  * means: a bed or a sofa is rest, a desk is where progress is read, a bookcase holds the lessons. The page opens that
  * function from wherever the player stands, with no walk to the piece, and every function stays reachable without the
- * furniture (the Menu, the console, the home card): a piece reminds, it never gates. This file holds the table of
- * uses, the box a look is tested against (lookBox: the piece's solid, grown a little so a low piece is easy to aim at),
- * and the pick itself (pickUse: a ray against the room's boxes, nearest first, so a piece in front hides the one
- * behind it).
+ * furniture (the Menu, the console, Sloane's card, the home card, a deed's row at the design house): a piece reminds,
+ * it never gates. This file holds the table of uses, the box a look is tested against (lookBox: the piece's solid,
+ * grown a little so a low piece is easy to aim at), and the pick itself (pickUse: a ray against the room's boxes,
+ * nearest first, so a piece in front hides the one behind it).
  *
  * It is pure and page-safe: no DOM, no clock, no storage, and it imports only homeLayout.ts. Using a piece never moves
  * anything in the realm; what a use does is the page's (07_Execute_Actions), which reads the kind this file names.
  * What breaks if it is removed? Nothing in a home could be used: the engine would have no piece to offer under the
  * player's look and the page no kind to act on, and a home's furniture would again only be walked round.
  */
-import { footprint, solidBox, type Piece, type RoomBox } from './homeLayout.ts'
+import { footprint, shapeOf, solidBox, type Piece, type RoomBox } from './homeLayout.ts'
 
 // ---------------------------------------------------------------- the uses
 
@@ -76,13 +76,16 @@ export const USE = Object.freeze({ grow: 0.12, top: 1.2, reach: 40 })
 
 /**
  * The box a look at piece `p` is tested against, in the room frame: its solid (homeLayout.ts solidBox) grown USE.grow
- * on each side, from the floor to its own top or USE.top, whichever is higher. Every piece has one, with a use or
- * without, because a piece without a use still hides the one behind it. Null for a piece that is not well formed.
+ * on each side, from the floor to the piece's own top or USE.top, whichever is higher. The top is the drawn one, not
+ * the solid's, which never passes SOLID_MAX: to a look the top shelves of a bookcase are the bookcase. Every piece has
+ * a box, with a use or without, because a piece without a use still hides the one behind it. Null for a piece that is
+ * not well formed.
  */
 export function lookBox(p: Piece): RoomBox | null {
   const s = solidBox(p)
   if (!s) return null
-  return [s[0] - USE.grow, s[1] - USE.grow, s[2] + USE.grow, s[3] + USE.grow, 0, Math.max(s[5], USE.top)]
+  const top = Math.max(USE.top, ...shapeOf(p.id)!.boxes.map((part) => part.y1))
+  return [s[0] - USE.grow, s[1] - USE.grow, s[2] + USE.grow, s[3] + USE.grow, 0, top]
 }
 
 /** A box in the world, as the city writes one: [x0, y0, z0, x1, y1, z1], m, y up. */

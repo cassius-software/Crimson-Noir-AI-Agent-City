@@ -747,3 +747,33 @@ What this does not settle: a web search and a list are not a clearance search. B
 any part name is put on something sold (a pack, a poster, a shop page), counsel should run them through the
 registers in classes 9 and 41 (games) and 12 (vehicles and their parts). Trade dress is a separate question from
 names: if a later slice draws bodies or parts closer to particular production cars, that needs its own look.
+
+## 10. Names in the second furniture collection (27 December 2026)
+
+Lintel & Lumen's furniture grew from nine lines to nineteen (`src/07_Execute_Actions/storeCatalog.ts`, ids 169 to
+178). Each new name says in common words what the piece is and what it is made of or does, and the short name on the
+floor plan (`furnishVisit.ts`) is a word or two of the same kind:
+
+| Name | On the plan | What the words are |
+|---|---|---|
+| Oak platform bed | Oak bed | the wood, and the trade's word for a bed on a low frame |
+| Mirrored oak armoire | Armoire | its doors, the wood, and the common word for a wardrobe that stands by itself |
+| Galley kitchen counter | Kitchen | a counter along one wall, as in a galley kitchen |
+| Limestone kitchen island | Island | the stone, and the common word for a counter that stands free |
+| Oak dining table and bench | Table | the wood and the two pieces |
+| Daylight floor lamp | Floor lamp | the light's colour, and the kind of lamp |
+| Wall display and credenza | Media wall | a screen, and the common word for the low cabinet under it |
+| Quiet server rack | Rack | how it sounds and what it holds |
+| Jade plant in a stone planter | Jade plant | the plant's common name and its pot |
+| Wool lounge armchair | Lounge chair | the cloth, and the kind of chair |
+
+- **No maker, designer or model** is named in a line, a short name or a comment. The shapes are the repository's own:
+  at most four plain boxes each, in the city's finishes (`src/02_Define_The_Rules/homeLayout.ts` `SHAPES`).
+- **How they were screened:** by the lists every catalogue name passes. `homeLayout.test.ts` holds all nineteen names
+  to the 14A screen, the armed words and the real places the compliance test knows; `storeCatalog.test.ts` holds the
+  ten to plain sentence case, with no word that hurries anyone and no promise for the body or the mind;
+  `homeCard.test.ts` holds the short names to the home card's screens; and the marks gate
+  (`tools/license/policy.json`) reads every file they are written in.
+- **What was not done:** no name was searched on the web in this change. A list knows only what is on it. Before a
+  name goes on anything sold (a pack, a poster, a shop page), counsel should run it through the registers in classes
+  11 (lighting), 20 (furniture) and 35 (retail).

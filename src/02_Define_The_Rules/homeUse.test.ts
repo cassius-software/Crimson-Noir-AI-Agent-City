@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { itemById } from '../07_Execute_Actions/storeCatalog.ts'
 import { CELL, GRID_HALF } from './homeGrid.ts'
-import { CEILING, GLASS, HOME_STAGING, SHAPES, SHAPE_IDS, canPlace, shapeOf, solidBox, solidOf, type Piece, type RoomBox } from './homeLayout.ts'
+import { CEILING, GLASS, HOME_STAGING, PIECE_TOP, SHAPES, SHAPE_IDS, canPlace, shapeOf, solidBox, solidOf, type Piece, type RoomBox } from './homeLayout.ts'
 import * as homeUse from './homeUse.ts'
 import { USE, USE_KINDS, USE_OF, lineUse, lookBox, pickUse, usesIn, type UseBox, type UseKind, type UseRay, type UseTarget } from './homeUse.ts'
 import { forAll, nastyNumber, type Gen } from './property.ts'
@@ -89,22 +89,23 @@ test('the look\'s numbers: 12 cm of margin, a box at least 1.2 m tall, and a rea
   assert.ok(USE.grow < CELL / 2, 'the margin never reaches the middle of the next cell')
 })
 
-test('lookBox is the solid grown by the margin on each side, from the floor to its top or 1.2 m, for every line at every turn', () => {
+test('lookBox is the solid grown by the margin on each side, from the floor to the piece\'s drawn top or 1.2 m, for every line at every turn', () => {
   for (const id of SHAPE_IDS) {
     for (const rot of ROTS) {
       const p = P(id, 10, 12, rot)
       const s = solidBox(p)!, b = lookBox(p)!
       close(b[0], s[0] - 0.12); close(b[1], s[1] - 0.12); close(b[2], s[2] + 0.12); close(b[3], s[3] + 0.12)
       assert.equal(b[4], 0, `line ${id}: from the floor`)
-      assert.equal(b[5], Math.max(solidOf(id)!.top, 1.2), `line ${id}: its top`)
-      assert.ok(b[2] > b[0] && b[3] > b[1] && b[5] >= 1.2 && b[5] <= 2.4, `line ${id} turn ${rot}: ${b}`)
+      assert.equal(b[5], Math.max(...shapeOf(id)!.boxes.map((x) => x.y1), 1.2), `line ${id}: its top`)
+      assert.ok(b[2] > b[0] && b[3] > b[1] && b[5] >= 1.2 && b[5] >= solidOf(id)!.top && b[5] <= PIECE_TOP, `line ${id} turn ${rot}: ${b}`)
     }
   }
-  // A low piece stands up to 1.2 m; a tall one keeps its own top.
+  // A low piece stands up to 1.2 m; a tall one keeps its own top, also where its solid ends lower (2.4 m).
   assert.equal(lookBox(P(163, 2, 24))![5], 1.2, 'the sofa, 0.85 m')
   assert.equal(lookBox(P(169, 2, 24))![5], 1.2, 'the bed, 1.1 m at its headboard')
   assert.equal(lookBox(P(175, 2, 20))![5], 1.95, 'the wall display')
-  assert.equal(lookBox(P(164, 2, 20))![5], 2.4, 'the bookcase')
+  assert.equal(lookBox(P(164, 2, 20))![5], 4.1, 'the bookcase, to its top shelf')
+  assert.equal(lookBox(P(167, 2, 20))![5], 3.2, 'the green wall')
   // The sofa at (2, 24): rows 24 and 25 from its back, columns 2 to 5, 1 cm inside its cells, then the margin.
   const sofa = lookBox(P(163, 2, 24))!
   close(sofa[0], -GRID_HALF + 24 * CELL + 0.01 - 0.12)

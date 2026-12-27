@@ -17,8 +17,8 @@
  * Node, so their own lines are run on stand-ins): what each use does (homeUseHost.ts) goes through what the page already
  * has, the rest by the home card's own words; a piece is used and its prompt shown under the same conditions, with the
  * HUD shown and nothing else of the page over the city, so E never does what no prompt says; the prompt is one real
- * button that uses the piece it shows and no other; the HUD's chip shows B while E is the piece's; and a report's
- * command never becomes the input of a program that reads what is typed.
+ * button that uses the piece it shows and no other, and Sloane's chip never covers it; the HUD's chip shows B while E is
+ * the piece's; and a report's command never becomes the input of a program that reads what is typed.
  * What breaks if it is removed? E could open a home's furniture from a driver's seat, through an open card or in a
  * network room that has no furniture, could stop opening the doorstep card or a car's door, or could offer a piece
  * the player does not own or cannot see; a use could open nothing, two things or the wrong one, and the prompt could
@@ -360,7 +360,7 @@ test('one home\'s furniture is never offered in the next, though a look reaches 
 
 // ---------------------------------------------------------------- the page's own lines, on stand-ins
 
-const APP = read('../App.tsx'), HUD = read('./Hud.tsx'), PROMPT = read('./HomeUsePrompt.tsx'), TERMINAL = read('./terminal/Terminal.tsx')
+const APP = read('../App.tsx'), HUD = read('./Hud.tsx'), PROMPT = read('./HomeUsePrompt.tsx'), TERMINAL = read('./terminal/Terminal.tsx'), CSS = read('../index.css')
 /** The text after `from` and up to `to`, to be run as the page runs it. */
 const inside = (src: string, from: string, to: string) => {
   assert.equal(src.split(from).length, 2, `${from}: once`)
@@ -501,6 +501,8 @@ test('the prompt: one real button of a finger\'s size with a label, its key only
   // Tailwind's 12 is 48 px: Material's least size for a finger (touchLayout.ts minTarget).
   for (const has of ['pointer-events-auto', 'min-h-12', 'max-w-full', 'focus-visible:outline-2', 'rounded-noir-panel noir-glass"', 'data-hint="use" data-use={use.kind}', 'aria-label={`${verb}: ${piece}`}', "aria-keyshortcuts={family === 'keyboard' && key ? key : undefined}"]) assert.ok(button.includes(has), has)
   assert.ok(PROMPT.includes('const { verb, piece } = promptOf(use, host)'))
+  // Never taller than a small phone's screen at the largest text: three lines, the whole of it in the label.
+  assert.ok(button.includes('<span className="line-clamp-3 min-w-0"><span className="font-semibold">{verb}</span>'))
   // The key: the interact control's, none where the button itself is the way, none with a car in reach (E is its door's).
   const key = (overlay: boolean, family: GlyphFamily, nearCar: boolean) => (new Function('overlay', 'family', 'nearCar', 'glyph', `return ${inside(PROMPT, '  const key = ', '\n')}`) as (...of: unknown[]) => string)(overlay, family, nearCar, glyph)
   assert.equal(key(false, 'keyboard', false), 'E')
@@ -523,6 +525,50 @@ test('the prompt: one real button of a finger\'s size with a label, its key only
   assert.ok(places.includes('calc(12.5rem_/_var(--ui-zoom,1))'), 'and the stick\'s zone, the HUD\'s own number (Hud.tsx FOOT_BETWEEN)')
   assert.ok(HUD.includes('calc(12.5rem_/_var(--ui-zoom,1))'))
   assert.ok(PROMPT.includes('${overlay && short ? PLACE.between : overlay || small ? PLACE.small : PLACE.wide}'))
+  // In a wide window it is over the HUD's own chips (two lines of one end 157 px up: the frame's 20, 5 rem, and 57) and
+  // wholly on the screen at every height, from the lowest wide window at the largest text (500 px at 200 %) up; and its
+  // middle is no higher than the screen's, but where the chips take that room.
+  const wide = inside(places, "wide: 'inset-x-5 bottom-[", "]'").replaceAll('_', ' ').replaceAll('calc(', '(').replaceAll('50%', 'tall / 2').replace(/([\d.]+)rem/g, '$1 * 16')
+  const up = new Function('tall', 'clamp', 'max', `return ${wide}`) as (tall: number, clamp: (least: number, v: number, most: number) => number, max: typeof Math.max) => number
+  for (let tall = 250; tall <= 2160; tall += 2) {
+    const foot = up(tall, (least, v, most) => Math.max(least, Math.min(v, most)), Math.max)
+    assert.ok(foot > 157 && foot + 48 < tall, `${tall} px tall: ${foot} px up`)
+    if (tall >= 376) assert.ok(foot + 24 <= tall / 2, `${tall} px tall: ${foot} px up`)
+  }
+})
+
+test('the prompt and Sloane\'s chip: where the two meet her chip is hidden while the prompt stands, never covered, and is back when it goes', () => {
+  // Asked with every drawing (no list of what to wait for), once the button is in the page and before it is painted.
+  const body = inside(PROMPT, '  useLayoutEffect(() => {\n', '\n  })\n')
+  const box = (left: number, top: number, right: number, bottom: number) => ({ getBoundingClientRect: () => ({ left, top, right, bottom }) })
+  /** The effect's own lines over the two boxes: the marks on <html> while the prompt stands, and once it has gone. */
+  const marks = (prompt: object | null, chip: object | null) => {
+    const on = new Map<string, string>()
+    const root = { setAttribute: (name: string, value: string) => { on.set(name, value) }, removeAttribute: (name: string) => { on.delete(name) } }
+    const page = { documentElement: root, querySelector: (what: string) => { assert.equal(what, '[data-concierge-pill]'); return chip } }
+    const undo = (new Function('button', 'document', body) as (...of: unknown[]) => (() => void) | undefined)({ current: prompt }, page)
+    const stands = [...on]
+    undo?.()
+    return { stands, gone: [...on] }
+  }
+  const hidden = { stands: [['data-use-over-chip', '']], gone: [] }, none = { stands: [], gone: [] }
+  // As Chrome drew them on a phone held sideways (874 x 402): at 200 % text one place, at 100 % each its own.
+  assert.deepEqual(marks(box(344, 191, 530, 287), box(274, 170, 610, 238)), hidden)
+  assert.deepEqual(marks(box(390, 225, 484, 273), box(588, 132, 862, 166)), none)
+  // Side by side, edge to edge, they do not meet; one pixel nearer they do.
+  const prompt = box(100, 100, 200, 150)
+  for (const [left, top, right, bottom] of [[0, 90, 100, 160], [200, 90, 300, 160], [90, 50, 210, 100], [90, 150, 210, 200]]) {
+    assert.deepEqual(marks(prompt, box(left, top, right, bottom)), none)
+    assert.deepEqual(marks(prompt, box(left - 1, top - 1, right + 1, bottom + 1)), hidden)
+  }
+  // With her card open there is no chip in the page, so nothing to hide; without the button, nothing to measure.
+  assert.deepEqual(marks(prompt, null), none)
+  assert.deepEqual(marks(null, prompt), none)
+  // Hidden, not covered: no tap or reader lands on a chip nobody can see. The mark is the prompt's own, so its going
+  // never brings the chip back over a conversation that has just opened (TalkLayer.tsx data-chip-tucked).
+  assert.match(CSS, /\nhtml\[data-use-over-chip\] \[data-concierge-pill\],\nhtml\[data-chip-tucked\] \[data-concierge-pill\] \{\n {2}visibility: hidden;\n\}/)
+  assert.equal(count(CSS, /data-use-over-chip/g), 1)
+  assert.doesNotMatch(PROMPT, /data-chip-tucked/)
 })
 
 test('the HUD: while E is a piece\'s, the home chip shows B on a keyboard and no key on a pad, as beside a car', () => {

@@ -599,11 +599,12 @@ const LOOKED: readonly Piece[] = [P(169, 12, 16), P(177, 13, 20), P(163, 4, 16),
 
 /**
  * A piece's look box written out: its collider in the city (homeSolids) raised by `ground`, USE.grow wider on each side,
- * from the room's floor `floor` to the collider's top or USE.top over the ground, whichever is higher.
+ * from the room's floor `floor` to the top of the piece as it is drawn or USE.top, both over the ground, whichever is
+ * higher.
  */
 const lookBoxBy = (h: Home, p: Piece, floor: number, ground: number): number[] => {
-  const [x0, , z0, x1, y1, z1] = homeSolids(h, [p], ground)
-  return [x0 - USE.grow, floor, z0 - USE.grow, x1 + USE.grow, Math.max(y1, ground + USE.top), z1 + USE.grow]
+  const [x0, , z0, x1, , z1] = homeSolids(h, [p], ground)
+  return [x0 - USE.grow, floor, z0 - USE.grow, x1 + USE.grow, ground + Math.max(...SHAPES[p.id].boxes.map((b) => b.y1), USE.top), z1 + USE.grow]
 }
 
 test('homeUses lists every piece the owned homes draw, in the order they are drawn, each with its look box in the city, its use and what the page is told of it', () => {
@@ -676,6 +677,10 @@ test('offerAt: the head\'s look is offered the use of the nearest piece it meets
       return offer(u, v, (u0 + u1) / 2, (v0 + v1) / 2, top / 2)
     }
     assert.deepEqual(lookAt(8, 5, bookcase), { room: 1, id: 164, kind: 'lessons', c: 20, r: 16 }, `side ${side}`)
+    // Its top shelves too, over its solid's 2.4 m, and nothing over them.
+    const [b0, w0, b1, w1] = solidBox(bookcase)!
+    assert.equal(offer(8, 5, (b0 + b1) / 2, (w0 + w1) / 2, 3.8)?.kind, 'lessons', `side ${side}: the top shelves`)
+    assert.equal(offer(8, 5, (b0 + b1) / 2, (w0 + w1) / 2, 4.4), null, `side ${side}: over the bookcase`)
     assert.deepEqual(lookAt(12, 4, sofa), { room: 1, id: 163, kind: 'rest', c: 4, r: 16 }, `side ${side}: 16 m away, by the doorway`)
     // Straight behind the plant the bed is hidden, and the plant has no use to offer; a few steps aside it is in view.
     const across = -GRID_HALF + (plant.c + 0.5) * CELL

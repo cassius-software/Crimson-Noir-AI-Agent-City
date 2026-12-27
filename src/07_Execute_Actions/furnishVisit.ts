@@ -485,7 +485,7 @@ export class Visit {
     this.commit({ placed: fit.placed, stored: fit.stored, floor, wall }, this.lifted)
     this.say(floor !== undefined ? `Floor: ${FLOORS[floor].name}` : `Walls: ${WALLS[wall ?? 0].name}`)
   }
-  /** The next or previous piece (the lines owned, in catalogue order; all nine while none is), or finish in its tab. */
+  /** The next or previous piece (the lines owned, in catalogue order; every line while none is), or finish in its tab. */
   cycle(d: 1 | -1): void {
     if (this.tab === STAFF_TAB) { this.pickAgent(d); return }
     if (this.tab === 2 && this.home >= DEPTH.length) { this.say(SKY_WALLS); return }
