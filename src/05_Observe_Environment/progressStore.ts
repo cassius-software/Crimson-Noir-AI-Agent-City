@@ -9,7 +9,8 @@
  * a write is a no-op; and a stored record is used only when it has the right length and layout, its seal matches and
  * every field is in range (whyInvalid), so a damaged entry never becomes a level 20 operator with negative credits.
  * A record that fails is set aside under a second key rather than overwritten, so nothing is lost without a trace; a
- * reset the operator asks for clears that copy too, so nothing of an old record stays on the device.
+ * reset the operator asks for clears that copy too, so nothing of an old record stays on the device. It also hands
+ * out the stored text as it stands, by which a keeper sees that another tab of the city has saved since it did.
  * Nothing leaves the device.
  * What breaks if it is removed? Every visit starts a new operator, and what was bought is gone.
  */
@@ -30,14 +31,19 @@ function browserStore(): ProfileStore | null {
   try { return (globalThis as { localStorage?: ProfileStore }).localStorage ?? null } catch { return null }
 }
 
+/** The stored text as it stands, unread, or null with none (or where storage is refused): a keeper compares it with what it last read or wrote. */
+export function storedText(store: ProfileStore | null = browserStore()): string | null {
+  if (!store) return null
+  try { return store.getItem(PROGRESS_KEY) } catch { return null }
+}
+
 /** What loading found: a record, nothing stored, or a stored value that could not be used (and why). */
 export type ProgressLoad = { readonly record: ProgressRecord } | { readonly record: null; readonly why?: string }
 
 /** Reads the stored record. A value that fails is moved to PROGRESS_SET_ASIDE_KEY and reported with its reason. */
 export function loadProgress(store: ProfileStore | null = browserStore()): ProgressLoad {
   if (!store) return { record: null }
-  let raw: string | null
-  try { raw = store.getItem(PROGRESS_KEY) } catch { return { record: null } }
+  const raw = storedText(store)
   if (raw === null || raw === '') return { record: null }
   const why = (reason: string): ProgressLoad => {
     try {

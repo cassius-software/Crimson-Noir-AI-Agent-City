@@ -16,7 +16,8 @@
  * card's every line (cardOf), so the card needs no console and a test can read it whole. And it keeps the work that
  * repeats (02_Define_The_Rules/grind.ts): every check goes on to the jobs, the run and the marks, the metres the
  * engine audits as the operator's own move the jobs that count them, and what a job, a run or a mark came to is
- * handed to the listeners beside the check and written here in words for the console, the HUD and the card.
+ * handed to the listeners beside the check and written here in words for the console, the HUD and the card. The city
+ * open in two tabs has one record between them: what the other tab saved is taken up before this one changes it.
  * What breaks if it is removed? Nothing earns XP or credits, `progress` and the HUD have nothing to show, and nothing
  * can be bought.
  */
@@ -37,7 +38,7 @@ import {
   jobReward, marksOf, runAdds, settleBoard, swapJob, toNextMark, travel as travelIn,
   type FirstRoll, type GrindNews, type Job, type JobDone,
 } from '../02_Define_The_Rules/grind.ts'
-import { clearSetAside, loadProgress, saveProgress } from '../05_Observe_Environment/progressStore.ts'
+import { PROGRESS_KEY, clearSetAside, loadProgress, saveProgress, storedText } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import type { HudProgress } from '../05_Observe_Environment/telemetry.ts'
 import type { RecruitEvents } from '../08_Swarm/recruitment.ts'
@@ -108,6 +109,12 @@ export interface Progress {
    * change was a check, a reroll or a stretch that moved a job (null for any other change); returns the unsubscribe.
    */
   subscribe(fn: (check: Check | null, news: GrindNews | null) => void): () => void
+  /**
+   * Takes up what another tab of the city has saved since this keeper last read or wrote, and tells the listeners;
+   * whether there was anything. Every method that changes the record does this first, so nothing earned or bought in
+   * one tab is written over by another; followTabs does it as soon as the other tab saves, so both show one standing.
+   */
+  catchUp(): boolean
   /** A new operator: everything earned and bought is gone, and so is any older record that was set aside. */
   reset(): void
   /** Why the stored record was set aside when the page started (it failed its checks), or null (also after a reset). */
@@ -147,11 +154,40 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
   /** The last check's first roll (a reroll gives the run back by it), and what the work came to at the last check. */
   let first: FirstRoll | null = null
   let work: GrindNews | null = null
-  const changed = (check: Check | null, news: GrindNews | null = null): void => {
-    if (store !== null) saveProgress(record, store)
+  /** The stored text this keeper last read or wrote: any other text there was saved by another tab, since. */
+  let kept = store === null ? null : storedText(store)
+  const tell = (check: Check | null, news: GrindNews | null): void => {
     for (const fn of [...listeners]) {
       try { fn(check, news) } catch { /* a listener's failure is its own */ }
     }
+  }
+  const changed = (check: Check | null, news: GrindNews | null = null): void => {
+    if (store !== null) {
+      saveProgress(record, store)
+      kept = storedText(store)
+    }
+    tell(check, news)
+  }
+  /**
+   * Progress.catchUp. A record of this same operator with fewer checks than this one has comes from a page that could
+   * not do this (a tab still open on an older build) and wrote over ours: it is left alone, and this keeper's next
+   * save stands. The last check, and what the work came to at it, were made on a record that has moved on since: they
+   * are let go, so a hero point is never spent on them.
+   */
+  const catchUp = (): boolean => {
+    if (store === null) return false
+    const text = storedText(store)
+    if (text === null || text === kept) return false
+    const theirs = loadProgress(store).record
+    kept = storedText(store)
+    if (!theirs || (theirs[AT.seed] === record[AT.seed] && theirs[AT.checks] < record[AT.checks])) return false
+    record.set(theirs)
+    settleBoard(record)
+    last = null
+    first = null
+    work = null
+    tell(null, null)
+    return true
   }
   const index = (skill: number | OperatorSkill): number => {
     const s = typeof skill === 'number' ? skill : skillIndex(skill)
@@ -169,6 +205,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
     record,
     earn(skill: number | OperatorSkill, reaction = false): Check | null {
       const s = index(skill)
+      catchUp()
       tick()
       const t = now()
       if (t - rested[s] < SKILL_REST_MS) return null
@@ -181,6 +218,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       return last
     },
     reroll(): Check {
+      catchUp()
       if (!last) throw new Error('no check to reroll yet')
       last = rerollIn(record, last)
       work = afterCheck(record, last, first)
@@ -188,11 +226,13 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       return last
     },
     train(skill: number | OperatorSkill): string {
+      catchUp()
       const rank = trainIn(record, index(skill))
       changed(null)
       return rank
     },
     buy(space: UnlockSpace, i: number, levelReq: number, price: number): PurchaseResult {
+      catchUp()
       const r = buyIn(record, space, i, levelReq, price)
       if (r === PURCHASE.bought) changed(null)
       return r
@@ -200,16 +240,19 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
     canBuy: (space: UnlockSpace, i: number, levelReq: number, price: number): PurchaseResult => canBuyIn(record, space, i, levelReq, price),
     owns: (space: UnlockSpace, i: number): boolean => ownsIn(record, space, i),
     spend(price: number): boolean {
+      catchUp()
       const ok = spendIn(record, price)
       if (ok) changed(null)
       return ok
     },
     spendResolve(n: number): boolean {
+      catchUp()
       const ok = spendResolveIn(record, n)
       if (ok) changed(null)
       return ok
     },
     restAtHome(bonus: number): number {
+      catchUp()
       const n = homeRestIn(record, bonus)
       roundStart = now()
       changed(null)
@@ -221,10 +264,12 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       if (pending[deed] < TRAVEL_STEP_M) return
       const whole = Math.floor(pending[deed])
       pending[deed] -= whole
+      catchUp()
       const moved = travelIn(record, deed, whole)
       if (moved) changed(null, moved)
     },
     swap(slot: number): Job {
+      catchUp()
       const job = swapJob(record, slot)
       if (!job) throw new RangeError(`no job ${Number.isInteger(slot) ? slot + 1 : String(slot)}: the board has ${JOB_SLOTS}, numbered from 1`)
       changed(null)
@@ -241,6 +286,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       listeners.add(fn)
       return () => { listeners.delete(fn) }
     },
+    catchUp,
     reset(): void {
       newRecord(seedNow(), record)
       settleBoard(record)
@@ -258,10 +304,40 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
   })
 }
 
+/** All followTabs needs of a page: its window, and its document where there is one (node has neither). */
+export interface TabHost {
+  addEventListener?(type: string, fn: (e: Event) => void): void
+  removeEventListener?(type: string, fn: (e: Event) => void): void
+  readonly document?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> & { readonly visibilityState?: string }
+}
+
+/**
+ * Keeps keeper `p` level with the city's other tabs in this browser: a browser tells every other page of a site when
+ * one of them saves (the window's `storage` event), and a tab that comes back into view looks once more, because a
+ * page the browser had put to sleep heard nothing meanwhile. Returns the unsubscribe.
+ */
+export function followTabs(p: Pick<Progress, 'catchUp'>, host: TabHost): () => void {
+  const saved = (e: Event): void => { if ((e as StorageEvent).key === PROGRESS_KEY) p.catchUp() }
+  const seen = (): void => { if (host.document?.visibilityState === 'visible') p.catchUp() }
+  host.addEventListener?.('storage', saved)
+  host.document?.addEventListener('visibilitychange', seen)
+  return () => {
+    host.removeEventListener?.('storage', saved)
+    host.document?.removeEventListener('visibilitychange', seen)
+  }
+}
+
 let page: Progress | null = null
-/** The page's one keeper, made on first use over this browser's storage (the console, the wardrobe and the properties share it). */
+/**
+ * The page's one keeper, made on first use over this browser's storage (the console, the wardrobe and the properties
+ * share it), and kept level with the city's other tabs for as long as the page is open.
+ */
 export function pageProgress(): Progress {
-  return (page ??= createProgress({ finds: SHOP_FINDS }))
+  if (page === null) {
+    page = createProgress({ finds: SHOP_FINDS })
+    followTabs(page, globalThis as TabHost)
+  }
+  return page
 }
 
 // ---------------------------------------------------------------------------------------------------

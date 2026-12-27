@@ -67,6 +67,14 @@ nothing outside it.
 The dice are seeded from the record (its seed mixed with its position), so the same record always rolls the same
 next check, and a test can replay any run.
 
+**Two tabs, one record.** Every page of the city in a browser shares the one stored record. A keeper remembers the
+text it last read or wrote and looks again before it changes anything (`catchUp`), so what another tab earned or
+bought is under its own next check rather than written over by it, and a reset in one tab is a reset in both. The
+browser's `storage` event brings the change to the other tab's screen as it is saved, and a tab that comes back into
+view looks once more (`followTabs`). After such a change the tab's own last check can no longer be rerolled, since it
+was made on a record that has moved on. A record of the same operator with fewer checks is not taken up: only a page
+from a build before this could have written one, over a newer one.
+
 ## The numbers
 
 **Attributes.** A new operator has +1 in each. Levels 5, 10, 15 and 20 bring four boosts to four different

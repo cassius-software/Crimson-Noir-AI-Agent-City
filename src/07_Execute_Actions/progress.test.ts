@@ -4,7 +4,8 @@
 /**
  * Why does this file exist? It pins the page's keeper of the operator's progression and the console's side of it: a
  * round's three actions and reaction, a skill's minute of rest, the save after every change and the listeners told,
- * the reroll and the training through the keeper, the purchase gate saved in one write, a reset; which console
+ * the one record that two tabs of the city keep between them, the reroll and the training through the keeper, the
+ * purchase gate saved in one write, a reset; which console
  * commands earn a check (doing something does, reading does not) and that a command with an error earns nothing; the
  * round clock run without a check; what the recruiter's events earn (an arrival, an understood spoken request); the
  * HUD chip's finished strings; the `progress` command's every form; a rest at home through the keeper (saved, told,
@@ -14,8 +15,8 @@
  * text's rules (no upstream names, no scrubbed words, nothing about conditioning, no slash in the HUD's words, no
  * urgency in a rest's).
  * What breaks if it is removed? Reading `help` could earn credits, a failed command could pay, one recruit could pay
- * twice, a purchase could go unsaved, the HUD's pips could stay spent, or the progress text could drift into words
- * the product does not use.
+ * twice, a purchase could go unsaved or be written over by another tab, the HUD's pips could stay spent, or the
+ * progress text could drift into words the product does not use.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -30,7 +31,7 @@ import { JOB, JOB_SLOTS, RUN_MAX, boardOf, settleBoard, type GrindNews, type Job
 import { PROGRESS_KEY, PROGRESS_SET_ASIDE_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  CREDITS_TERMS, HUD_CUE_MS, RECORD_TERMS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
+  CREDITS_TERMS, HUD_CUE_MS, RECORD_TERMS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, followTabs, foundWords, grouped, hudProgress,
   jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines,
   workBrief, workCueOf, workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
 } from './progress.ts'
@@ -116,9 +117,134 @@ test('a damaged stored record is set aside and said; a new operator starts', () 
 
 test('credits come in only by play: what the keeper can do is this list, and nothing on it sells, gifts, sends or cashes them out', () => {
   assert.deepEqual(Object.keys(createProgress({ store: null })).sort(), [
-    'buy', 'canBuy', 'earn', 'last', 'news', 'owns', 'record', 'reroll', 'reset', 'restAtHome', 'restFor', 'round', 'setAside', 'spend', 'spendResolve',
+    'buy', 'canBuy', 'catchUp', 'earn', 'last', 'news', 'owns', 'record', 'reroll', 'reset', 'restAtHome', 'restFor', 'round', 'setAside', 'spend', 'spendResolve',
     'subscribe', 'swap', 'train', 'travel',
   ], 'a new way in or out of the record is a decision about the economy: read "The lines that need a lawyer" in docs/progression.md first')
+})
+
+test('two tabs of the city keep one record: each takes up what the other saved before it changes anything', () => {
+  const s = memory()
+  const tab = (seed: number): Progress => createProgress({ store: s, seed: () => seed, now: () => 0 })
+  // Both open before anything is saved: two new operators in memory, and the one that saves first is the one they share.
+  const a = tab(1), b = tab(2)
+  const told: string[] = []
+  b.subscribe((c, n) => { told.push(c || n ? 'its own' : 'a change') })
+  assert.equal(b.catchUp(), false, 'nothing is stored yet')
+  a.earn('optics')
+  assert.equal(b.catchUp(), true)
+  assert.deepEqual(told, ['a change'], 'said as a change, never cued as a check of this tab\'s own')
+  assert.deepEqual([...b.record], [...a.record])
+  assert.equal(b.catchUp(), false, 'and once')
+  assert.equal(told.length, 1)
+
+  // A purchase in one, then a check in the other, which had not looked: the coat and its price are both in the record after it.
+  assert.equal(b.buy('look', 3, 1, 10), PURCHASE.bought)
+  const before = b.record[AT.credits]
+  const c = a.earn('voice')!
+  const n = a.news()!
+  assert.equal(a.owns('look', 3), true)
+  assert.equal(a.record[AT.checks], 2)
+  assert.equal(a.record[AT.credits], before + c.credits + (c.found && !c.found.line ? c.found.credits : 0) + n.runCredits + n.done.reduce((t, d) => t + d.credits, 0))
+  // Metres walked in one move the job the other sees, and the other's next check keeps them.
+  for (let i = 0; i < 5; i++) a.travel(DEED.walk, 5)
+  assert.equal(b.earn('computers') !== null && b.record[AT.checks] === 3, true)
+  assert.equal(boardOf(b.record)[0]?.at, 25)
+
+  // The last check of a tab was made on a record that has moved on: it cannot be rerolled there, and no hero point goes.
+  a.record[AT.hero] = 1
+  const hero = b.record[AT.hero]
+  assert.throws(() => a.reroll(), /no check to reroll yet/)
+  assert.equal(a.last(), null)
+  assert.equal(a.news(), null)
+  assert.equal(a.record[AT.hero], hero, 'the hero points are the shared record\'s')
+
+  // A reset in one is a reset in both: the old record is not written back by a tab that still held it.
+  b.reset()
+  const fresh = b.record[AT.seed]
+  a.earn('robotics')
+  assert.deepEqual([a.record[AT.seed], a.record[AT.checks], a.owns('look', 3)], [fresh, 1, false])
+  assert.equal(tab(3).record[AT.seed], fresh)
+})
+
+test('every way a tab can change the record looks at what the other tab saved first', () => {
+  const ways: readonly (readonly [string, (p: Progress) => unknown])[] = [
+    ['earn', (p) => p.earn('swarm')],
+    ['train', (p) => p.train('computers')],
+    ['buy', (p) => p.buy('look', 4, 1, 10)],
+    ['spend', (p) => p.spend(1)],
+    ['spendResolve', (p) => p.spendResolve(1)],
+    ['restAtHome', (p) => p.restAtHome(0)],
+    ['travel', (p) => { for (let i = 0; i < 5; i++) p.travel(DEED.walk, 5) }],
+    ['swap', (p) => p.swap(0)],
+  ]
+  for (const [name, change] of ways) {
+    const s = memory()
+    const [one, two] = [1, 2].map((seed) => createProgress({ store: s, seed: () => seed, now: () => 0 }))
+    one.record[AT.increases] = 1
+    seal(one.record)
+    assert.equal(one.buy('look', 3, 1, 10), PURCHASE.bought)
+    const was = s.writes
+    change(two)
+    assert.ok(s.writes > was, `${name}: it changed the record and saved it`)
+    const words = (JSON.parse(s.map.get(PROGRESS_KEY)!) as { words: number[] }).words
+    assert.deepEqual([words[AT.seed], two.owns('look', 3)], [1, true], `${name}: on the record the other tab had saved, purchase and all`)
+  }
+})
+
+test('what another page wrote is taken up only when it is a record that stands and is no older than this one', () => {
+  const s = memory()
+  const { p } = keeper(s)
+  p.earn('optics')
+  const old = s.map.get(PROGRESS_KEY)!
+  p.earn('voice')
+  const words = [...p.record]
+  // A tab still open on an older build writes its own, older copy: this one stands, and its next save puts it back.
+  s.map.set(PROGRESS_KEY, old)
+  assert.equal(p.catchUp(), false)
+  assert.deepEqual([...p.record], words)
+  assert.ok(p.spendResolve(1))
+  assert.equal((JSON.parse(s.map.get(PROGRESS_KEY)!) as { words: number[] }).words[AT.checks], 2)
+  // Text that is no record is set aside, as it is at the start, and this operator goes on: no new one began.
+  s.map.set(PROGRESS_KEY, '{"v":1,"words":[1,2,3]}')
+  assert.equal(p.catchUp(), false)
+  assert.equal(s.map.get(PROGRESS_SET_ASIDE_KEY), '{"v":1,"words":[1,2,3]}')
+  assert.equal(p.setAside(), null)
+  assert.equal(p.record[AT.checks], 2)
+  assert.ok(p.spendResolve(1))
+  assert.equal(createProgress({ store: s, now: () => 0 }).record[AT.checks], 2)
+  // Cleared site data is no record of anyone's: what this page holds is saved again at its next change.
+  s.map.clear()
+  assert.equal(p.catchUp(), false)
+  assert.equal(p.record[AT.checks], 2)
+  // A keeper with nowhere to keep a record has nobody to share one with.
+  assert.equal(keeper(null).p.catchUp(), false)
+})
+
+test('followTabs: another tab\'s save is heard as it happens and a tab seen again looks once more; other keys, a hidden tab and node do nothing', () => {
+  let looks = 0
+  const p = { catchUp: (): boolean => { looks++; return true } }
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  const host = Object.assign(new EventTarget(), { document })
+  const saved = (key: string | null): void => { host.dispatchEvent(Object.assign(new Event('storage'), { key })) }
+  const off = followTabs(p, host)
+  saved(PROGRESS_KEY)
+  assert.equal(looks, 1)
+  saved('civic-simulation:look:v1')
+  saved(null)
+  assert.equal(looks, 1)
+  document.visibilityState = 'hidden'
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(looks, 1)
+  document.visibilityState = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(looks, 2)
+  off()
+  saved(PROGRESS_KEY)
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(looks, 2)
+  followTabs(p, {})()
+  assert.equal(looks, 2)
+  assert.match(readFileSync(new URL('./progress.ts', import.meta.url), 'utf8'), /page = createProgress\(\{ finds: SHOP_FINDS \}\)\n    followTabs\(page, globalThis as TabHost\)/, 'the page\'s own keeper follows them')
 })
 
 test('a new session tops the hero points up to one', () => {

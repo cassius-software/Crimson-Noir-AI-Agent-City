@@ -3039,7 +3039,8 @@ voice (CHA), optics and cinema (WIS), and architecture and commerce (INT). A new
 attribute at +1, every skill trained, 150 credits and one hero point. The rules are in
 `src/02_Define_The_Rules/progression.ts`; the page's keeper is `src/07_Execute_Actions/progress.ts`; the record is
 kept in this browser's local storage (`civic-simulation:progress:v1`, `src/05_Observe_Environment/progressStore.ts`)
-and nowhere else. The design and its numbers are in `docs/progression.md`.
+and nowhere else. With the city open in two tabs, both have the one record: what is earned or bought in one shows in
+the other as it is saved. The design and its numbers are in `docs/progression.md`.
 
 - **Checks.** Doing something earns a check in the skill it belongs to: a d20 plus the skill's modifier (its rank's
   proficiency at the operator's level plus its attribute) against the level's DC, eased by 2. The degree pays from a

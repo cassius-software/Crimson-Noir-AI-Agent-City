@@ -47,6 +47,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     taps on a pad and two on a phone.
   - **At the console:** `progress jobs` and `progress swap <1-3>`, a line for both in `progress`, and the rules in
     `progress table`.
+  - **Two tabs, one record.** Every open tab held a copy of the record and saved the whole of it, so a tab left open
+    wrote over whatever another had earned or bought since, or brought back a record that a reset had erased. A tab
+    now looks at what is stored before it changes anything, another tab's save shows on its screen as it is made, and
+    a reset in one is a reset in both (`progress.ts` `catchUp` and `followTabs`).
   - **What credits are, in so many words.** The progress card, `progress table` and the manual now end on two
     sentences the project's risk review (an AI assistant's, not legal advice) asked for: credits are points in this
     simulation with no cash value, never bought, sold, traded, sent or exchanged outside it; and the record is kept on
@@ -57,7 +61,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     `NOTICE.md` and `docs/ip-audit.md` list the surprises, the distance checks, jobs, the run and marks as the
     product's own mechanics.
 
-  What was shown: 38 new tests (20 of the rules in `grind.test.ts`, 12 of the keeper, the words, the console, the HUD
+  What was shown: 42 new tests (20 of the rules in `grind.test.ts`, 16 of the keeper, the words, the console, the HUD
   and the card in `progress.test.ts`, 4 of the sounds in `audio.test.ts`, 2 of the wiring in
   `progressWiring.test.ts`), and three browser scenarios (`tools/browser/smoke.mjs`, in the cloud container's Chrome
   on a software GPU). `earn`: a new operator's chip shows the walk, a paying check moves the job that counts them, the
@@ -65,13 +69,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   rolling car, 30 m at the wheel show as `Drive: 25 of 1,000 m` with the bar at that share, and as an iPhone on its
   side the header's box is the same through all of it. `luck`: the second and third paying checks in a row get the
   run's 5% and 10%, the third finishes the job of three, and the record, the chip, the console and a toast all say the
-  same 150 credits and 40 XP. `card`, 31 checks: the jobs lead the progress card, each with its count, its bar, what
+  same 150 credits and 40 XP. `card`, 32 checks: the jobs lead the progress card, each with its count, its bar, what
   it pays and its button, over the run's whole rule; **Swap** by the mouse puts another kind of job in that row,
   counted from zero, says so, saves it and leaves the other two alone; a pad's d-pad goes from Close through the three
-  Swap buttons to Train; every skill says how far its first mark is; and the card closes on the two sentences. What
-  was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m walk, a 1,000 m drive or a mark
-  finished end to end in a browser (their payouts are tested in node); a screen reader on any of it; and whether the
-  numbers feel right over hours of play.
+  Swap buttons to Train; every skill says how far its first mark is; what another tab saves (a frame of the same site
+  stands in for it) is on the card as it is saved, and this tab's next swap is made on it; and the card closes on the
+  two sentences. What was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m walk, a 1,000
+  m drive or a mark finished end to end in a browser (their payouts are tested in node); a screen reader on any of it;
+  and whether the numbers feel right over hours of play.
 
 - **A progress card that needs no console.** Until now the only way to spend a skill increase or a hero point, or to
   read the skills, the rests and the odds, was the console's `progress`, which a phone or a pad player rarely opens.

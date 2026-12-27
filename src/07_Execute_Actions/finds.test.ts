@@ -56,6 +56,7 @@ test('a new operator has lines to find, all within two levels; a find through th
 test('the page\'s keeper is made with the list, and nothing else makes a keeper for the page', () => {
   const src = readFileSync(new URL('./progress.ts', import.meta.url), 'utf8')
   assert.match(src, /^import \{ SHOP_FINDS \} from '\.\/finds\.ts'$/m)
-  assert.match(src, /return \(page \?\?= createProgress\(\{ finds: SHOP_FINDS \}\)\)/)
+  assert.match(src, /  if \(page === null\) \{\n    page = createProgress\(\{ finds: SHOP_FINDS \}\)\n/)
+  assert.equal(src.split(/(?<!function )createProgress\(/).length - 1, 1, 'one call makes one keeper')
   assert.match(src, /last = attempt\(record, s, opts\.finds\)/)
 })

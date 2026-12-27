@@ -6111,7 +6111,8 @@ const SCENARIOS = {
    * back; from a pad, the menu's Progress item opens it, a stick scrolls it and moves nobody, the d-pad reaches a
    * Train button and the south button presses it without boarding the car in reach, the focus moves on to the next
    * skill's Train (never to a button that does something else), a second press trains that one and leaves the focus
-   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point. As a phone: a
+   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point; and what another
+   * tab of the city saves is on the card as it is saved, with this tab's next change made on it. As a phone: a
    * tap on the header at rest (the quiet screen) wakes it and opens nothing, a tap on the lit header opens the card
    * whole on the screen on its side and upright, a tap trains a skill and gives the focus back to the card, Done
    * closes it and the Menu's Progress item opens it again.
@@ -6303,6 +6304,24 @@ const SCENARIOS = {
       const r3 = await record(p), c3 = await card(p)
       check(rolled && /^Optics and cinema \(hero point reroll\): /.test(c3?.said ?? '') && c3.last[0] === c3.said && r3?.hero === 0 && c3.reroll === null && c3.why === 'No reroll: that check was already rerolled',
         `card: Reroll spends the hero point, the new roll is the last check, and the card says why there is no second reroll`, `${brief(c3)}; ${JSON.stringify(r3)}`)
+
+      // Two tabs, one record (progress.ts followTabs). The other tab is stood in for by a frame of the same site: a browser
+      // tells every other document of a site when one of them saves, so the page hears it as it would hear a tab. Here a
+      // job is swapped, then the frame saves the record from before that swap: the card shows it as it is saved, and this
+      // page's next swap, of another job, keeps what the other tab had.
+      const TITLE = (i) => `(document.querySelector('[data-progress-card] [data-job="${i}"] [data-title]')?.textContent ?? '')`
+      const boardWords = () => p.eval(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words.slice(43, 46) } catch { return null } })()`)
+      const theirs = await p.eval(`localStorage.getItem('${KEY}')`)
+      const [w0, t0, t1] = [await boardWords(), await p.eval(TITLE(0)), await p.eval(TITLE(1))]
+      const swapped1 = again && !!(await clickOn(p, '[data-progress-card] [data-job="1"] [data-action="swap"]', 10_000)) && await p.waitFor(`${TITLE(1)} !== ${JSON.stringify(t1)}`, 10_000).then(() => true, () => false)
+      const w1 = await boardWords()
+      await p.eval(`(() => { const f = document.createElement('iframe'); f.hidden = true; document.body.append(f); f.contentWindow.localStorage.setItem('${KEY}', ${JSON.stringify(theirs)}); setTimeout(() => f.remove(), 2000); return true })()`)
+      const heard = swapped1 && await p.waitFor(`${TITLE(1)} === ${JSON.stringify(t1)}`, 10_000).then(() => true, () => false)
+      const c4 = await card(p)
+      const swapped0 = heard && !!(await clickOn(p, '[data-progress-card] [data-job="0"] [data-action="swap"]', 10_000)) && await p.waitFor(`${TITLE(0)} !== ${JSON.stringify(t0)}`, 10_000).then(() => true, () => false)
+      const w2 = await boardWords()
+      check(heard && w1?.[1] !== w0?.[1] && /^No check yet this visit\./.test(c4?.last[0] ?? '') && c4.reroll === null && swapped0 && w2?.[0] !== w0?.[0] && w2?.[1] === w0?.[1] && w2?.[2] === w0?.[2],
+        `card: what another tab of the city saves is on the card as it is saved, and this tab's next change is made on it: one record for both`, `swapped ${swapped1}, heard ${heard}, then swapped ${swapped0}; board words ${JSON.stringify([w0, w1, w2])}; ${brief(c4)}`)
       const errs = (await p.snap()).errors
       check(errs.length === 0, 'card: the engine recorded no error', errs.join(' | ').slice(0, 300))
       p.health('card')
