@@ -34,6 +34,8 @@ test('on for a first run, off once passed, and the URL knobs: tutorial, onboardi
   assert.equal(needsFirstWalk(q('onboarding=0'), null, true), false, 'the expert path: the smoke, the harnesses, a developer')
   assert.equal(needsFirstWalk(q('onboarding=off'), null, true), false)
   assert.equal(needsFirstWalk(q('onboarding=0&tutorial=1'), null, true), true, 'asked for outright, it shows on the expert path too')
+  assert.equal(needsFirstWalk(q('soundcheck'), null, true), false, 'its lines are spoken, and would lie over the beeps')
+  assert.equal(needsFirstWalk(q('soundcheck&tutorial=1'), null, true), true)
   assert.equal(needsFirstWalk(q('onboarding=1'), passed, true), false, 'seeing the onboarding again is not the walk again')
   assert.equal(needsFirstWalk(q('tutorial=maybe'), null, true), true, 'an unknown value is no knob')
   // The default in one place: off, the walk is opt-in.
