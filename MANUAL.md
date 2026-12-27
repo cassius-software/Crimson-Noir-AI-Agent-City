@@ -67,6 +67,24 @@ The city needs WebGPU:
 The crowd runs as WGSL compute and has no WebGL path. `?boot=tty` opens the Ring-0 console alone, with no WebGPU
 at all, where Sloane still answers through a model on this machine or in the app (see Track B under Ring-0 console).
 
+## Before you play
+
+**Seizure warning.** Flashing lights and patterns can cause a seizure in a few people, even people who never had one.
+If you have had one, ask a doctor before you play. Stop at once and see a doctor if your sight changes, your eyes or
+muscles twitch, or you feel dizzy or confused.
+
+The first visit's card says the same at every step, before anything moves (`07_Execute_Actions/onboarding/script.ts`).
+Play in a lit room, sit back from the screen, take a break every hour, and do not play when you are tired. Set a
+comfortable volume before you put headphones on.
+
+Nothing in the city is meant to flash, but bright things that sweep past do. The flashes were counted in the built page
+by the web accessibility guideline's definition, which allows three in a second, or more where they cover less than a
+quarter of any ten-degree patch of the view. Standing still is far under that, in rain mode and in ghost view too.
+Turning the view at night goes over it: lit shop fronts, windows and lamps cross the screen, and in rain mode the
+streams and the grid cross it as well. A slower turn flashes less. Rain mode and ghost view stay off until you ask for
+them. The count was made in a small picture on a software graphics adapter; it is no certified test, and no headset has
+been tried.
+
 ## Controls
 
 | | Keyboard and mouse | Gamepad | Touch |
@@ -278,6 +296,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?sound=light` | Play a lighter version of it: fewer cars and people with a voice of their own, no echoes, a short room. The default on Android |
 | `?sound=least` | Play the least that is still a street: two cars, one bed of the crowd, no room |
 | `?soundcheck` | Open the sound check over the city as it starts, on a first visit too (the onboarding and the first walk wait for the next one): a beep played four ways, a question after each, and a report of what the device says. Closed, a Sound check button on the HUD opens it again (see Spatial audio, Sound check) |
+| `?credits` | Open the map's credits over the city as it starts: what the map is made from, and the three open government licences' statements (see The surveyed map, The data and its licences) |
 | `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
 | `?output=quick` | Ask the browser for the fast kind of sound output. The default everywhere else |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
@@ -716,11 +735,11 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
 - `?map=lakefront` walks Lakefront Metro instead: a fictitious great-lake metropolis generated from the world seed
   (`?seed`) by `src/01_Initialize_World/lakefront.ts`, 64 blocks (2.56 km) across in the page and 256 (10.24 km) in
   the committed layouts. A massive lake fills the south behind a wandering shore with a harbour; a highly dense
-  financial core stands against the water with The Spire (168 floors, 554 m) on the waterfront; deep ravines, meandering
+  financial core stands against the water with The Spire (146 floors, 482 m) on the waterfront; deep ravines, meandering
   by fractal Brownian motion, slice the grid from the north to the lake and are crossed only by the arterials' bridges;
   and a suburban grid sprawls north, west and east with transit hubs, nodes of skyscrapers, inside it. Five regions
-  under CC0 fictitious names: Lakefront Metropolis (the core and the old city), West Sprawl (its main hub is Transit
-  City), The East Bluffs (houses on the cliffs above the east shore), North Ridge (the northern sprawl on its rise) and
+  under CC0 fictitious names: Lakefront Metropolis (the core and the old city), West Sprawl (its main hub is Sprawl
+  Central), The East Bluffs (houses on the cliffs above the east shore), North Ridge (the northern sprawl on its rise) and
   The Grand Ravine (the main ravine and the streets along it). The map is built in a worker while the concierge's
   onboarding talks a first visitor through four one-word questions, and turned into a region pack
   (`region/fromMacro.ts`), so it is walked through the same region path as the surveyed region. Unlike that one it has
@@ -807,7 +826,12 @@ npm run build:pilot   # dist-pilot/index.html: the same single offline file, ope
     Licence – Ontario.
   - Buildings: Statistics Canada's Open Database of Buildings, under the Open Government Licence – Canada, with
     municipal outlines under the Open Government Licence – Toronto.
-  - The statements are in `NOTICE.md` and travel inside the pack.
+  - The statements are in `NOTICE.md` and travel inside the pack. A card shows them in every build and on every map,
+    because every build carries the region: "Map credits" at the end of the welcome card's fine print, or `?credits`
+    (`07_Execute_Actions/credits.ts`, `CreditsCard.tsx`). It gives each licence's own statement word for word and the
+    address of its page, says that no government or data provider endorsed the product, and says that the map is not a
+    survey and must not guide anyone. The addresses are words to read or copy, not links: the page names no address off
+    this machine. Esc or Close puts the card away.
 - **The pipeline** (`tools/world/`, never shipped). The compiled pack is `world/pilot.region.json.gz` (2.5 MB):
   - `fetch.mjs` pulls the streets and water inside a box from the provincial query services.
   - `odb.py` streams one province file of the building database straight out of its remote zip: it inflates while

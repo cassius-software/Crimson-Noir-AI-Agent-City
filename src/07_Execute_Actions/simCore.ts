@@ -26,7 +26,7 @@
  * What breaks if it is removed? The worker has nothing to run, and the page has no simulation.
  */
 import { CITY, CITY_SIZE, inLot, type Box } from '../01_Initialize_World/city.ts'
-import { cityGrid, regionGrid, type FlowGrid } from '../06_Make_Decisions/flowField.ts'
+import { cityGrid, regionGrid, walkWindow, type FlowGrid } from '../06_Make_Decisions/flowField.ts'
 import { workplaces, workplacesAt, type Workplace } from '../01_Initialize_World/interiors.ts'
 import { KERNEL } from '../02_Define_The_Rules/civic.ts'
 import { auditCraft, panicReason, RING0, Ring0Auditor, type AuditPerson, type AuditVehicle } from '../02_Define_The_Rules/ring0.ts'
@@ -369,9 +369,10 @@ export class SimCore {
       return o.region ? { x, z } : offLot(x, z)
     })
     const physics = await Physics.create(o.boxes, o.furniture, o.region ?? null)
-    // The flow field's grid of this world: the region's walls over its bounds and the boxes it holds (a generated
-    // region's rooms), or the city's buildings and streets.
-    const grid = o.region ? regionGrid(o.region.bounds, o.region.walls, o.boxes) : cityGrid(o.boxes)
+    // The flow field's grid of this world: the region's walls over its bounds (as much of them round the first start
+    // as a grid can hold: walkWindow) and the boxes it holds (a generated region's rooms), or the city's buildings and
+    // streets.
+    const grid = o.region ? regionGrid(walkWindow(o.region.bounds, spawn), o.region.walls, o.boxes) : cityGrid(o.boxes)
     // The indoor workplaces (interiors.ts): the city's from the seed like its boxes, a generated region's from the lots
     // the page picked (they need its street window); a region without them has none.
     const rooms = o.region

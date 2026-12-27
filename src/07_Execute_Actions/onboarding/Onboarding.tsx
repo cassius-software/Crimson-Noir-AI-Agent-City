@@ -9,10 +9,11 @@
  * small map of the five regions appears as soon as it is built, with the visitor's start marked. At the end one button
  * walks in. A returning visitor never sees this (script.ts needsOnboarding); someone who knows their way around has a
  * skip link to the expert path (the procedural city, the page's own defaults). The words are the script's, or the
- * configured model's rewording of them when it answers in time (voice.ts). Built from the brand tokens alone
+ * configured model's rewording of them when it answers in time (voice.ts). The seizure warning stands at its foot at
+ * every step (script.ts SEIZURE_WARNING), before anything moves. Built from the brand tokens alone
  * (src/brand/tokens.css): black glass on ink, titanium words, crimson for the rule, a dot and the button that walks in.
- * What breaks if it is removed? A first visitor is dropped into the city with no idea what it is or what to do, and the
- * lakefront map is never built for them.
+ * What breaks if it is removed? A first visitor is dropped into the city with no idea what it is or what to do, nothing
+ * warns them of flashing lights, and the lakefront map is never built for them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type JSX } from 'react'
 import { REGIONS, ZONE, type Zone } from '../../01_Initialize_World/lakefront.ts'
@@ -23,7 +24,7 @@ import { NAME_MAX, saveProfile, sanitizeName, seedFromName } from '../../05_Obse
 import { MonolithLogo } from '../../MonolithLogo.tsx'
 import { CONCIERGE_NAME } from '../Concierge.tsx'
 import {
-  NO_ANSWERS, SKIPPED, answer, choicesFor, lineFor, nextStep, optionsFrom, outcomeOf, said, saveOnboarding, type Answers, type SavedOnboarding, type Step,
+  NO_ANSWERS, SEIZURE_WARNING, SKIPPED, answer, choicesFor, lineFor, nextStep, optionsFrom, outcomeOf, said, saveOnboarding, type Answers, type SavedOnboarding, type Step,
 } from './script.ts'
 import { scriptedVoice, type Voice } from './voice.ts'
 
@@ -227,6 +228,9 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
         )}
 
         <div className="border-t border-noir-divider" aria-hidden="true" />
+        <p className="text-[13px] leading-[18px] text-noir-titanium-300" data-onboarding-warning>
+          <strong className="font-semibold text-noir-titanium-100">Seizure warning.</strong> {SEIZURE_WARNING}
+        </p>
         <footer className="flex items-center gap-3">
           {zones && <ZoneMap zones={zones.grid} blocks={zones.blocks} start={answers.place} />}
           <div className="min-w-0 flex-1">

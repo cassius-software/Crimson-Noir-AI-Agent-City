@@ -71,6 +71,37 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the check a Sound check button stands under the HUD's header: it opens the card again where it was closed, its
   answers kept, and says in plain words how often the sound broke off since then. The browser job opens the card
   again that way on its Android phone and reads the count (`controls`, `soundChecked`).
+- **A credits card for the map's data, in every build.** The surveyed region is built from open government data,
+  and each of its three licences (the Open Government Licence of Ontario, of Canada and of Toronto) asks for its
+  attribution statement and a link to the licence; no screen showed them before. The card (`CreditsCard.tsx`, its
+  words in `credits.ts`) prints each licence's own default statement word for word, with the sources the pack names
+  and the address of the licence's page, keeps the pack's other lines, and says that no government or data provider
+  endorsed the product and that the map is not a survey and must not guide anyone. The address is printed as words to
+  read or copy, never as a link: the page names no address off this machine, so its network lock stays whole. On
+  the generated metropolis and the procedural city the card gives their own lines first and the same three statements
+  after them, because every build carries the surveyed region whatever map it opens on. It opens from `?credits` and
+  from "Map credits" at the end of the welcome card's fine print, holds the keyboard and the focus while open, and
+  closes on Esc and its button. The real-name scan takes out exactly the three licence statements and nothing else.
+  `credits.test.ts` (4) is new. In a browser the card showed the three statements and their addresses on all three
+  maps, with no link; an address selected with the mouse was copied; the focus stayed on the card as the city came up
+  behind it; and Esc and Enter put it away.
+- **A seizure warning before the city opens.** The first visit's card says at every step, on a page where nothing moves
+  yet, that flashing lights and patterns can cause a seizure in a few people, even people who never had one, whom to
+  ask and when to stop (`onboarding/script.ts` SEIZURE_WARNING). The manual opens with the same words and says where
+  the city flashes: counted in the built page by the web accessibility guideline's definition, on a software graphics
+  adapter, standing still is far under the limit in rain mode and in ghost view, and turning the view at night goes
+  over it, in the plain city as in rain mode. No setting calms the lights yet. `script.test.ts` holds the warning on
+  every step and the manual to its words; in a browser at four screen sizes the first step shows it without scrolling,
+  down to a phone of 320 by 568; on one held sideways (640 by 360) its last line is at the edge.
+
+### Changed
+
+- **The Spire is lower and the West Sprawl's main hub has a new name, so neither copies a real place.** The Spire
+  now stands 146 floors (481.8 m), a plain square shaft with no observation pod; before, it stood within a metre of a
+  real waterfront tower's height. It is still the tallest building on the map. The hub that carried the name of a
+  real light-rail plan is now Sprawl Central: in the generator, its committed files under `world/lakefront/`, the
+  pack's credit line and the first walk's choice of district. `lakefront.test.ts` pins both, and the licence gate
+  refuses the old name in every text file.
 
 ### Fixed
 
@@ -88,8 +119,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **Notices and sentences that a review against Ontario and federal law found short.** The map's three open government
   licences are credited word for word, each with its address; Linux is credited as its owner asks, and nine other
   products are named; the README and the manual say that a Claude gateway the player runs passes prompts to the Claude
-  API; and the instructions for writing the OS image say that it erases the whole drive. No screen shows the credits
-  yet.
+  API; and the instructions for writing the OS image say that it erases the whole drive.
+- **The surveyed region starts again.** `?region=on` (and the pilot build, where it is the default) stopped at "couldn't
+  start: a flow grid is at most 4 M cells": the crowd's flow grid was laid over the whole region, and the pilot's
+  12.1 by 7.8 km needs 23.5 M cells of 2 m. The grid now covers as much of a region as it can hold round the first
+  start (`flowField.ts` walkWindow: 4 km by 4 km here, inside the bounds, centred on the start where the bounds allow);
+  the generated metropolis still fits whole. The browser job never opened the surveyed region, so nothing caught it.
+  `flowField.test.ts` gains the window's test; in a browser the region booted in 59 s, with its street names in the
+  HUD and its credits on the card.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only

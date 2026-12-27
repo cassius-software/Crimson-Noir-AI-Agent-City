@@ -79,6 +79,8 @@ import { isEditableTarget } from './04_Connect_Hardware/input.ts'
 import type { SipocSnapshot } from './05_Observe_Environment/telemetry.ts'
 import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
 import { SoundCheckCard, type SoundCheckHost, type SoundCheckKept } from './07_Execute_Actions/SoundCheckCard.tsx'
+import { CreditsCard } from './07_Execute_Actions/CreditsCard.tsx'
+import { creditsAsked, creditsOf, type Credits } from './07_Execute_Actions/credits.ts'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
@@ -1288,6 +1290,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     checkingRef.current = soundCheck
     if (soundCheck) speaker.stop()
   }, [soundCheck, speaker])
+  // The credits card (07_Execute_Actions/CreditsCard.tsx): what the map the page walks is made from, in its licences'
+  // words. Open from the first render where the address asks for it (?credits), and from the welcome card's fine print.
+  // Until the map is loaded it credits the procedural city; the map's own lines replace them as it loads.
+  const [creditsOpen, setCreditsOpen] = useState(() => creditsAsked(window.location.search))
+  const [mapCredits, setMapCredits] = useState<Credits>(() => creditsOf(null))
+  const openCredits = useCallback(() => setCreditsOpen(true), [])
+  const closeCredits = useCallback(() => setCreditsOpen(false), [])
   const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
   // or a sky floor's 7 or 8; its deed is homeGrid.ts deedOf), or null, and the frame loop's view of it.
@@ -1859,7 +1868,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     // them once both are in, and an engine whose router could not load is let go before the card says why.
     const minded = PAGE_MIND()
     minded.catch(noop)
-    loadMap(plan).then((region) => Engine.create(canvas, { ...options, region }, onStage)).then((e) => minded.then((m) => ({ e, minds: m }), (err: unknown) => {
+    loadMap(plan).then((region) => {
+      if (!cancelled) setMapCredits(creditsOf(region))
+      return Engine.create(canvas, { ...options, region }, onStage)
+    }).then((e) => minded.then((m) => ({ e, minds: m }), (err: unknown) => {
       e.dispose()
       throw err
     })).then(
@@ -2936,6 +2948,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onIntent={applyIntent}
           onLook={openLook}
           onLanguage={cycleLanguage}
+          onCredits={openCredits}
           nudge={nudge}
           onGoal={onGoal}
           onGoalSent={onGoalSent}
@@ -3066,6 +3079,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The sound check (?soundcheck), over everything from the first render: a city that never starts can still
           say what its device plays. */}
       {soundCheck && <SoundCheckCard host={soundHost} onClose={closeSoundCheck} />}
+      {/* One card at a time: each holds the focus, so the credits wait for the sound check to go. */}
+      {creditsOpen && !soundCheck && <CreditsCard credits={mapCredits} onClose={closeCredits} />}
     </main>
   )
 }

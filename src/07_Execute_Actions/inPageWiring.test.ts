@@ -45,7 +45,7 @@ const ENGINE = read('./engine.ts')
 /** The effect that builds the city around the engine (its frame loop, the engine's wiring, its teardown). */
 const EFFECT = between(APP, '    const canvas = canvasRef.current\n', '  // The boot\'s failure first')
 /** The part of it that runs once the engine is up. */
-const CITY = between(EFFECT, '    loadMap(plan).then((region) => Engine.create(', '    return () => {\n      cancelled = true')
+const CITY = between(EFFECT, '    loadMap(plan).then((region) => {', '    return () => {\n      cancelled = true')
 /** The city router's call, from its line to the line after it. */
 const CITY_ROUTER = between(CITY, '        const { router: local, inPage, native: appMind } = minds.createPageMind({', '        inPageMind = inPage\n')
 /** The one place the page's router and its providers are built (the city's and the console alone's). */

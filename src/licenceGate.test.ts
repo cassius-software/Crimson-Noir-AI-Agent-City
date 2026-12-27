@@ -291,16 +291,16 @@ test('the name scan passes over what is not the repository\'s own text, and read
 test('the names the wider customization would bring in are refused, and the plain words beside them are not (26 December 2026)', () => {
   const scan = (text: string) => g.markFindings([['docs/some.md', text]], POLICY)
   // Spelled in halves, as above. One of each kind: a personality test, a keyboard, a security distribution and its
-  // tools, an operating system claimed by likeness, a listing service, a transit agency and a police service, a
-  // headset game, an assistant, an interface style, a driving game, a car model and a maker's technology, a fashion
-  // house and a cosmetics shop, and a furniture and a colour maker.
+  // tools, an operating system claimed by likeness, a listing service, a transit agency, a transit plan and a police
+  // service, a headset game, an assistant, an interface style, a driving game, a car model and a maker's technology, a
+  // fashion house and a cosmetics shop, and a furniture and a colour maker.
   const refused = [
     ['Myers-', 'Briggs'], ['MB', 'TI'], ['Tri', 'type'], ['tri-', 'types'], ['Keir', 'sey'], ['HEX', 'ACO'],
     ['FU', 'TO'], ['Sw', 'ype'], ['G', 'board'], ['Swift', 'Key'],
     ['Ka', 'li'], ['Meta', 'sploit'], ['nm', 'ap'], ['Wire', 'shark'], ['hash', 'cat'], ['aircrack', '-ng'],
     ['Unix', '-like'], ['UNIX', ' shell'], ['full', ' Linux'],
     ['REAL', 'TOR'], ['real', 'tors'], ['Multiple Listing', ' Service'], ['RE/', 'MAX'], ['Zil', 'low'],
-    ['GO ', 'Transit'], ['Metro', 'linx'], ['Presto', ' card'], ['407', ' ETR'], ['Toronto', ' Police'],
+    ['GO ', 'Transit'], ['Metro', 'linx'], ['Presto', ' card'], ['Transit', ' City'], ['407', ' ETR'], ['Toronto', ' Police'],
     ['VR', 'Chat'], ['Beat', ' Saber'], ['holo', 'deck'],
     ['Al', 'exa'], ['Cor', 'tana'], ['Jar', 'vis'], ['J.A.R.', 'V.I.S'], ['HAL', ' 9000'], ['hey', ' Siri'],
     ['Liquid', ' Glass'], ['Fluent', ' Design'],

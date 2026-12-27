@@ -24,7 +24,7 @@ export const METRO = Object.freeze({
   lake: 'Lake Aurel',
   attribution: Object.freeze([
     'Lakefront Metro is a procedural, fictitious place generated from a seed: no surveyed data, no real streets, no real names.',
-    'Its five regions (Lakefront Metropolis, West Sprawl, The East Bluffs, North Ridge, The Grand Ravine), The Spire, Transit City and every street name are original and dedicated to the public domain (CC0 1.0).',
+    'Its five regions (Lakefront Metropolis, West Sprawl, The East Bluffs, North Ridge, The Grand Ravine), The Spire, Sprawl Central and every street name are original and dedicated to the public domain (CC0 1.0).',
   ]),
 })
 

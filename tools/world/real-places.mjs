@@ -41,5 +41,5 @@ export const REAL_PLACES = [
   // Highways and transit.
   'Gardiner', 'Don Valley Parkway', 'Queen Elizabeth Way', 'QEW', 'Allen Road', 'Highway 401', 'Highway 407',
   'Lake Shore', 'Lakeshore', 'Yonge', 'Bloor', 'Spadina', 'Bathurst', 'Dundas', 'Queen', 'Front', 'Bay', 'University',
-  'TTC', 'GO Transit', 'Metrolinx', 'UP Express',
+  'TTC', 'GO Transit', 'Metrolinx', 'UP Express', 'Transit City',
 ]

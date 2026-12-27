@@ -4,7 +4,7 @@
   "blocks": 256,
   "pitch": 40,
   "size": 10240,
-  "fingerprint": "b967943b",
+  "fingerprint": "72053aa0",
   "land": {
     "blocks": 46778,
     "km2": 74.845
@@ -17,12 +17,12 @@
     "name": "The Spire",
     "k": 128,
     "m": 174,
-    "floors": 168,
-    "heightMetres": 554.4
+    "floors": 146,
+    "heightMetres": 481.8
   },
   "hubs": [
     {
-      "name": "Transit City",
+      "name": "Sprawl Central",
       "region": "West Sprawl",
       "k": 64,
       "m": 128

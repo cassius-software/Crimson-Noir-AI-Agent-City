@@ -9,7 +9,7 @@
  * ravines (fractal Brownian motion makes them wander) slice the grid from the north down to the lake, crossed only by
  * the arterials' bridges; and a suburban grid sprawls north, west and east, studded with transit hubs: nodes of
  * skyscrapers in the sprawl. Five regions, under strict CC0 fictitious names that are nobody's trademark and no real
- * place: Lakefront Metropolis (the core and the old city on the water), West Sprawl (whose main hub is Transit City),
+ * place: Lakefront Metropolis (the core and the old city on the water), West Sprawl (whose main hub is Sprawl Central),
  * The East Bluffs (houses on the cliffs above the lake's east shore), North Ridge (the northern sprawl on its rise) and
  * The Grand Ravine (the main ravine and the streets along its edges). Every block gets a zone, a terrain and a lot kind,
  * the streets are laid by macroCity's own network builder (so the car network is always whole and the ravines are
@@ -31,7 +31,7 @@ export const ZONE_FORMAT = 'zone/1'
 /** The five regions, in zone order (a block's `zones` byte indexes this list; ZONE.lake is the water). */
 export const REGIONS = Object.freeze([
   Object.freeze({ id: 0, slug: 'lakefront-metropolis', name: 'Lakefront Metropolis', biome: 'financial core on the water', character: 'the dense core, The Spire on the waterfront, apartment blocks and the port lands' }),
-  Object.freeze({ id: 1, slug: 'west-sprawl', name: 'West Sprawl', biome: 'suburban sprawl', character: 'a wide suburban grid with towers around its hubs; Transit City is the main one' }),
+  Object.freeze({ id: 1, slug: 'west-sprawl', name: 'West Sprawl', biome: 'suburban sprawl', character: 'a wide suburban grid with towers around its hubs; Sprawl Central is the main one' }),
   Object.freeze({ id: 2, slug: 'the-east-bluffs', name: 'The East Bluffs', biome: 'bluffs over the lake', character: 'houses on the cliffs above the east shore, a hub inland' }),
   Object.freeze({ id: 3, slug: 'north-ridge', name: 'North Ridge', biome: 'northern sprawl on a rise', character: 'the northern grid on its ridge, with skyscraper nodes at the stations' }),
   Object.freeze({ id: 4, slug: 'the-grand-ravine', name: 'The Grand Ravine', biome: 'ravine', character: 'the deep green valley running from the north to the lake, and the streets along its edges' }),
@@ -41,7 +41,13 @@ export type Region = (typeof REGIONS)[number]
 export const REGION_NAMES: readonly string[] = Object.freeze(REGIONS.map((r) => r.name))
 
 /** The landmarks' names, exactly so. */
-export const LANDMARK = Object.freeze({ spire: 'The Spire', transitCity: 'Transit City' })
+export const LANDMARK = Object.freeze({ spire: 'The Spire', sprawlCentral: 'Sprawl Central' })
+/**
+ * The Spire's floors (3.3 m each: 481.8 m), a plain square shaft with no pod. Its height is kept well away from any
+ * real tower's (a waterfront needle of one real tower's height would read as a replica of it), and its shape never
+ * gains an observation pod or a tapering shaft. Every other building on the map stays below it.
+ */
+export const SPIRE_FLOORS = 146
 
 export const ZONE = Object.freeze({ metropolis: 0, westSprawl: 1, eastBluffs: 2, northRidge: 3, grandRavine: 4, lake: 5 })
 export type Zone = (typeof ZONE)[keyof typeof ZONE]
@@ -76,7 +82,7 @@ export interface LakefrontMap extends MacroCity {
   elevation: Float32Array
   /** Where the lake begins on each column: rows from the north edge (fractional). */
   shore: Float32Array
-  /** The transit hubs (nodes of skyscrapers in the sprawl), Transit City first; `zone` is the one each stands in. */
+  /** The transit hubs (nodes of skyscrapers in the sprawl), Sprawl Central first; `zone` is the one each stands in. */
   hubs: Hub[]
   /** The Spire's block. */
   spire: { k: number; m: number }
@@ -174,14 +180,14 @@ export function generateLakefront(seed: number, blocks: number = MACRO.blocks): 
     else if (u < 0.5) zones[i] = ZONE.westSprawl
     else zones[i] = ZONE.eastBluffs
   }
-  // Transit hubs: Transit City in the west, one more west, two north, one east, each on an arterial crossing.
+  // Transit hubs: Sprawl Central in the west, one more west, two north, one east, each on an arterial crossing.
   const hubs: Hub[] = []
   const hub = (name: string, zone: Zone, u: number, v: number, radius: number) => {
     const k = snap(u * B, every, B), m = snap(v * B, every, B)
     if (m + 0.5 < shore[Math.min(B - 1, k)] - 2) hubs.push({ name, k, m, zone, radius })
   }
   const jitter = (a: number) => (hash2(seed, 23, a) - 0.5) * 0.06
-  hub(LANDMARK.transitCity, ZONE.westSprawl, 0.22 + jitter(1), 0.5 + jitter(2), 2)
+  hub(LANDMARK.sprawlCentral, ZONE.westSprawl, 0.22 + jitter(1), 0.5 + jitter(2), 2)
   hub(`${fictionalName(seed, 31, 1)} Station`, ZONE.westSprawl, 0.12 + jitter(3), 0.3 + jitter(4), 1)
   hub(`${fictionalName(seed, 31, 2)} Centre`, ZONE.northRidge, 0.5 + jitter(5), 0.14 + jitter(6), 2)
   hub(`${fictionalName(seed, 31, 3)} Station`, ZONE.northRidge, 0.7 + jitter(7), 0.22 + jitter(8), 1)
@@ -234,7 +240,7 @@ export function generateLakefront(seed: number, blocks: number = MACRO.blocks): 
 
   const footprints = (li: number, kind: LotKind, k: number, m: number, r: () => number, push: PushFootprint): void => {
     const z = zones[m * B + k]
-    if (k === spire.k && m === spire.m) { push(li, 100, 100, 160, 160, 168); push(li, 30, 30, 230, 90, 2); return }
+    if (k === spire.k && m === spire.m) { push(li, 100, 100, 160, 160, SPIRE_FLOORS); push(li, 30, 30, 230, 90, 2); return }
     if (kind === LOT.civic) { push(li, 40, 40, 220, 220, 3 + Math.floor(r() * 4)); return }
     if (kind === LOT.park) { if (r() < 0.15) push(li, 110, 110, 150, 150, 1); return }
     if (kind === LOT.industrial) { push(li, 20, 20, 240, 200 + Math.floor(r() * 40), 1 + Math.floor(r() * 2)); return }
