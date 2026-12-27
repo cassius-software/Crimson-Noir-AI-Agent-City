@@ -4879,6 +4879,8 @@ const SCENARIOS = {
         const warn = await p.eval(`document.querySelector('[data-walk-lights]')?.textContent.trim() ?? ''`)
         const leave = await p.eval(`(() => { const b = document.querySelector('[data-walk-leave]'); if (!b) return null; const t = b.textContent.trim(); b.click(); return t })()`)
         const gone = await past('rain', 10_000)
+        // Sloane's first line for the next step comes on the walk's next tick (a second).
+        await p.waitFor(`/Passed “Rain mode”/.test(document.querySelector('[data-walk-line]')?.textContent ?? '')`, 10_000).catch(() => {})
         const line = await p.eval(`document.querySelector('[data-walk-line]')?.textContent.trim() ?? ''`)
         const kept = await p.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(FIRST_WALK_STEPS_KEY)}) ?? 'null')?.left ?? null`)
         const lit = await p.eval(`window.__SIM__.snapshot().output.matrix === true`)
