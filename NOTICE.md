@@ -371,11 +371,12 @@ release; each one is something the release engineering could not confirm.
       precision changed), not Qwen's own file, and bartowski's repository names its licence as apache-2.0 without a
       licence file of its own. The NOTICE beside the model says so, as section 4(b) of the licence asks of a modified
       file. Confirm that this is enough, or serve Qwen's own GGUF file instead.
-    - **Privacy and bandwidth.** The web copy downloads about 0.6 GB from its own site, by itself on a first visit
-      from a browser that can run the model (not on mobile data or data saver, and not once the visitor has stopped
-      it), or when a visitor taps for it, and nothing of the visitor's goes with the request. Say so in a privacy
-      notice if the web copy gets one. GitHub Pages has a soft bandwidth limit of 100 GB a month, about 170 full
-      downloads of the model, so about 170 new visitors a month from such browsers (about 250 with the 0.5B before).
+    - **Privacy and bandwidth.** The web copy downloads about 0.6 GB from its own site, by itself on a first visit,
+      and once more for a visitor who kept the model served before, from a browser that can run the model (not on
+      mobile data or data saver, and not once the visitor has stopped it), or when a visitor taps for it, and nothing
+      of the visitor's goes with the request. Say so in a privacy notice if the web copy gets one. GitHub Pages has a
+      soft bandwidth limit of 100 GB a month, about 170 full downloads of the model, so about 170 new visitors a month
+      from such browsers (about 250 with the 0.5B before).
     - **The Windows installer's model.** The installer and the .msi carry Qwen3.5 2B (`third_party/qwen3.5-2b/`,
       pinned as `APP_MODEL` in the same file; the ladder's `q2b`) the same way: bartowski's Q4_K_M file, fetched at a
       pinned revision, checked and shipped unchanged with the Apache License 2.0 and a notice installed beside it. It

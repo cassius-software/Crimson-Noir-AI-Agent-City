@@ -1417,7 +1417,7 @@ function siteHint(site: SiteModelLine, from: SiteModelFrom = 'site'): string {
   if (site.kept) return `${site.title} is kept in this ${from === 'app' ? 'page' : 'browser'} already. `
   if (from === 'app') return `${site.title}, ${site.size}: it came with this app, and is checked against the copy the app was built for and kept in this page (Apache-2.0). `
   if (from === 'launcher') return `${site.title}, ${site.size}: it came with this package and is served by its launcher on this machine, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
-  return `${site.title}, ${site.size}: downloaded once from this site, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
+  return `${site.title}, ${site.size}: downloaded from this site, later updates to it included, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
 }
 
 /**

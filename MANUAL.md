@@ -4298,14 +4298,14 @@ macOS app's model, below).
     397,808,192 bytes), gets the new one as a fresh visitor does. The page knows each source's former model by its
     file's name and size (`siteModel.ts` `RETIRED`, which also records its SHA-256; nothing hashes a kept file again
     to tell), and a kept file that is one of them is the page's own former copy, not a model file of the visitor's
-    (`siteAuto.ts` `ownModel`), so it does not hold the page's own start back, chosen or not. A record of a Stop or of
-    failed tries left under the model the page served before holds nothing back either: the record names the pin it
-    was written under (`createAutoRecord`), and the next one written names the new pin. The start then meets every
-    check a fresh visitor meets, the room among them: the former copy still takes its room in the page's storage, so
-    the new model needs room of its own beside it. The page's own keep chooses the new model at once and keeps that
-    choice, so a page closed, or a city halted, right after still has it chosen next time. Where the former model is
-    answering at that moment, it stays loaded until that answer (or a load under way) has ended, so nothing you are
-    reading is cut off, and an answer asked meanwhile waits for it and then loads the new model (`inPage.ts`
+    (`siteAuto.ts` `ownModel`), so it does not hold the page's own start back, chosen or not. A Stop you pressed on
+    the former model still holds the page back; a record of failed tries left under it does not: the record names the
+    pin it was written under (`createAutoRecord`), and the next one written names the new pin. The start then meets
+    every check a fresh visitor meets, the room among them: the former copy still takes its room in the page's
+    storage, so the new model needs room of its own beside it. The page's own keep chooses the new model at once and
+    keeps that choice, so a page closed, or a city halted, right after still has it chosen next time. Where the former
+    model is answering at that moment, it stays loaded until that answer (or a load under way) has ended, so nothing
+    you are reading is cut off, and an answer asked meanwhile waits for it and then loads the new model (`inPage.ts`
     `chooseWhenIdle`). The former copy is forgotten only when four things hold. The new one is kept to last
     (`keepReplacing`; a copy kept for this visit only leaves it where it is). It has loaded in this page once on this
     device (`createLoadedMark`, `civic-simulation:sitemodel:loaded:v1`: a computer loads it right after the keep, or,

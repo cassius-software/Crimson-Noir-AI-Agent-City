@@ -12,7 +12,7 @@
  *   own, chosen or kept in the page), and is not keeping a file of their own just now. The page's own copy of the
  *   model its source served before (siteModel.ts RETIRED: a kept file of that name and size) is not the visitor's
  *   own: a returning visitor who kept it gets the current one as a fresh visitor does (the record below is about the
- *   pin it was written under, so what it says of the former model holds nothing back), and the former copy is
+ *   pin it was written under: of the former model's, only the visitor's Stop holds it back), and the former copy is
  *   forgotten only once the new one is kept and has loaded on this device (keepReplacing, createLoadedMark), so a
  *   download that fails or is stopped leaves it kept and chosen, and a new one this device cannot load leaves it
  *   kept; the page's own keep chooses the new one at once but lets an answer the former one gives run to its end
@@ -38,7 +38,7 @@
  * keep it, a phone on mobile data or a device that dies in the copy would download it on every visit.
  */
 import type { SiteJob, SiteJobState } from './siteJob.ts'
-import { SITE_MODEL, formerOf, type RetiredPin, type SiteModelFrom, type SiteModelPin } from './siteModel.ts'
+import { APP_MODEL, RETIRED, SITE_MODEL, formerOf, type RetiredPin, type SiteModelFrom, type SiteModelPin } from './siteModel.ts'
 
 /** Where the record is kept between visits (the page's local storage), with the pin it was written under. */
 export const AUTO_KEY = 'civic-simulation:sitemodel:auto:v1'
@@ -425,6 +425,12 @@ interface Saved {
 /** The same mark: the same try's. */
 const sameMark = (a: { at: number; lock: string | null }, b: { at: number; lock: string | null }): boolean => a.at === b.at && a.lock === b.lock
 
+/** The SHA-256 of the pins the source whose pin is `pin` served or carried before (siteModel.ts RETIRED). */
+function formerPins(pin: SiteModelPin): ReadonlySet<string> {
+  const from = pin.sha256 === SITE_MODEL.sha256 ? RETIRED.site : pin.sha256 === APP_MODEL.sha256 ? RETIRED.app : []
+  return new Set(from.map((r) => r.sha256))
+}
+
 /** Why the record holds the page back now (the visitor's Stop, tries that ended short), or null; marks aside. */
 function heldBy(s: Saved, now: number): string | null {
   if (s.off) return s.off
@@ -449,9 +455,11 @@ function inWords(ms: number): string {
 /**
  * The record over `store` and `locks` (null: none; then every mark found is a page that died, and tabs are not kept
  * apart), about `pin`, the source's current pin: a record written under another pin, or before the record named one
- * (about the model its source served before: siteModel.ts RETIRED), reads as clear, Stop, failures, closed pages and
- * mark alike, and the next write puts this pin's record in its place. A visitor's Stop of the former model's download
- * never holds the current one back.
+ * (about the model its source served before: siteModel.ts RETIRED), reads as clear but for the visitor's own Stop
+ * (failures, closed pages and mark alike are dropped), and the next write puts this pin's record in its place. A
+ * visitor who stopped the former model's download is not handed the current one by itself either: the page waits
+ * for the button, as their Stop said. A Stop under another source's pin (the web copy's, read by the app) is not
+ * this one's.
  */
 export function createAutoRecord(
   store: AutoStore | null, locks: AutoLocks | null, pin: SiteModelPin = SITE_MODEL,
@@ -468,8 +476,10 @@ export function createAutoRecord(
       const v: unknown = JSON.parse(raw)
       if (typeof v !== 'object' || v === null || Array.isArray(v)) return {}
       const o = v as Record<string, unknown>
-      // Written under another pin, or before the record named one: nothing of it is about this pin.
-      if (o.pin !== pin.sha256) return {}
+      // Written under another pin, or before the record named one: of it, only the visitor's own Stop is about this
+      // pin too (they stopped the page getting a model by itself), where it was this source's (a former pin, or none
+      // named); its failures, closed pages and mark are not.
+      if (o.pin !== pin.sha256) return o.off === STOPPED && (o.pin === undefined || formerPins(pin).has(o.pin as string)) ? { off: STOPPED } : {}
       const count = (n: unknown): number | undefined => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined)
       const m = o.mark as { at?: unknown; lock?: unknown } | undefined
       return {

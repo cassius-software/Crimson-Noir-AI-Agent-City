@@ -613,7 +613,7 @@ test('the card: the site\'s model is offered when no model answers, got in one t
   assert.match(card, /if \(end\.how === 'tap'\) refocusAtEnd\(\)/, 'only the visitor\'s own tap brings focus back to the field')
   assert.match(card, /useEffect\(\(\) => \{ onChat\.current = dialogue\.brief\?\.chat === true \}\)/, 'read when the download ends, not from the render that started it')
   assert.match(card, /\}, \[offering, fetchingSite, noneOf, siteModel\]\)/, 'the offer is asked again at each conversation with no model and after each try, so "kept" is never stale and a site out of reach once is asked again')
-  assert.match(card, /downloaded once from this site, checked against the copy this page was built for, and kept in this browser \(Apache-2\.0\)/)
+  assert.match(card, /downloaded from this site, later updates to it included, checked against the copy this page was built for, and kept in this browser \(Apache-2\.0\)/)
   // The Windows app's model is beside the app already: the card says it is copied from the app, not downloaded.
   assert.match(card, /const from: SiteModelFrom = siteModel\?\.from \?\? 'site'/)
   assert.match(card, /it came with this app, and is checked against the copy the app was built for and kept in this page \(Apache-2\.0\)/)

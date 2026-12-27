@@ -87,7 +87,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   final message's turn and just after the assistant's turn opens: a new question under the same system prompt reads
   only the question again. Without a snapshot, or on any failure, the whole prompt is read again, as after a failed
   cut before. In the page, a returning visitor who kept the model the site served before (in the Windows app and the
-  NixOS launcher, the model they carried before) gets the new one by itself, as a fresh visitor does: `siteModel.ts`
+  NixOS launcher, the model they carried before) gets the new one by itself, as a fresh visitor does, unless they
+  stopped the page getting the former one: `siteModel.ts`
   `RETIRED` records each source's former pin (file, size, SHA-256), and a kept file of that name and size is the
   page's former copy, not a model of the visitor's own (`siteAuto.ts` `ownModel`, `ownChoice`). It is forgotten only
   once the new one is kept to last and has loaded on this device (`keepReplacing`, `createLoadedMark`). It is never
@@ -101,88 +102,90 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   or load in flight has ended (a tap's keep unloads it at once; a tap meanwhile stops what runs on the former model,
   not an answer asked of the new one). Sloane's card offers the button under her reply while the former model is the
   page's model file (chosen or in use), where this device can run the new one. The record of Stops and failed tries is
-  tied to the pin it was written under. A choice of the former file that is no longer kept heals to the new pin where
-  that is kept. Not fixed: every tab writes all of the page's model settings at its next change, so a tab opened
-  before the keep that changes one afterwards writes its choice of the former file back, and the next visit, where the
-  former one is still kept, keeps both until the new one is chosen. A phone whose browser reports 1 GB of memory is
-  now refused the site's model (0.54 GB as the page counts, over the 0.4 GB the plan gives such a phone; the 0.5B
-  fitted): a decision, pinned by `siteLadder.test.ts`. In CI, `site-model.yml` now also builds the page and runs each
-  pinned file through the model in this page in the runner's Chrome (the browser smoke's new `realmodel` scenario,
-  `--model <file> --expect-arch qwen35 --expect-think`: kept, loaded on the processor with the plan's context, the
-  architecture and trained context read from the runtime's log, no allocation that failed, two questions answered in
-  words with no thinking and no template tag, `ask think on` bringing thinking and words (an answer whose tokens all
-  went on thinking fails), the lite profile's phone loading it with 4,096 tokens of context and answering once, both
-  browsers audited), keeps what the smoke wrote as an artifact (each browser's page console and transcript are written
-  as they grow, so a run cut off by its time limit still leaves them), saves the checked file to its cache right after
-  the check (so a browser check that fails still leaves it cached), and also runs on a change to the in-page runtime
-  or what it reads (`inPageCaps.ts`, whether the browser can run it at all; `localCompute.ts`, the system prompt and
-  the first-piece and stall limits) or the smoke (time limits of 45 and 60 minutes, not measured); with no `--model`
-  the scenario writes one row, so the browser job pays nothing. `native-llm.yml`'s real-model tests now assert the
-  architecture `qwen35` and hybrid, the four markers as one token each, the GGUF template's own source writing both
-  thinking forms exactly as the runner does, the rendered prompt, an answer with no think tag, one asked to think that
-  shows no think tag or turn marker (and, when it ends by itself, stays under a loose bound of 300 bytes), and the
-  kept context going back exactly to the snapshot taken as the assistant's turn opened, giving the same greedy text as
-  a fresh read (`tests/real.rs` on the 0.8B; `tests/desktop.rs` checks the 2B's answer for think tags too). Sizes:
-  GitHub Pages' soft limit of 100 GB a month is now about 170 full downloads of the site's model (about 250 before);
-  the web copy with the 0.8B and the speech pack comes to about 636 MB, projected from the last measurement and not
-  measured, under the 950,000,000-byte budget; each Linux package, `.dmg` and zip grows to about 1.5 GB (estimated),
-  under GitHub's 2 GiB for one file. Tests: `siteLadder.test.ts` (4, new: the pins against the rungs; each licence
-  copy byte for byte, by blob id and unconverted on checkout, that last asked of git in a git checkout and skipped in
-  a tree with no `.git`; the in-page plan for both, the 1 GB phone refused; the GGUF reader on `qwen35`),
-  `siteAuto.test.ts` (32, 13 new: the former model), `formerModel.test.ts` (22, new: the record tied to the pin, the
-  rule for the card's offer under a reply, the page's own keep choosing and keeping the pin at once while the answer
-  in flight ends, a tap meanwhile stopping what runs on the former model but not an answer asked of the new one, a
-  page closed or a city halted meanwhile, the console's unload making no switch, an answer whose list was read across
-  the keep running on the new one, a choice of the former model, or a forget of it or of the new one, meanwhile, a
-  load of the new one that failed meanwhile not tried again on its own, a load of the former one that failed meanwhile
-  refusing nothing asked of the new one and kept out of the runtime row, a forget of a file asked of that is neither
-  in use nor switched to, a phone's unload in the background or a runtime that stops meanwhile saying the next ask
-  loads the new one, the former copy not forgotten while this tab answers with it, the loaded mark, two tabs with fake
-  Web Locks, the heal), `pageMind.test.ts` (7, 1 new), `brainReadout.test.ts` (20, 1 new), `chat.test.ts` and
-  `inPageWiring.test.ts` (the card's offer under a reply, the page's own keep and its line, read from the source),
-  `siteModel.test.ts` (23: the new folders, the rounded size), `nativeRunner.test.ts` (10, 1 new: the runner closes
-  the thinking block, spells a think tag out for the filters, and every real-model answer is checked for think tags;
-  the kept-context check's exact place is pinned to the runner's way of counting tokens), `webApp.test.ts` (4 new: the
-  workflow's browser check; its model cache restored before the fetch and saved right after the check; realmodel's
-  thinking check run on sample answers, one whose tokens all went on thinking failing; realmodel's page consoles and
-  transcripts written as they grow, and no other scenario's), the others moved to the new pins; in Rust, `template.rs`
-  (2), `text.rs` (the thinking filter at every byte split), `gen.rs` (4: where the snapshots go, and a hybrid's
-  bookkeeping over a conversation) and `tests/hybrid.rs` (3, new: a tiny qwen35 model the test writes itself, which
-  llama.cpp loads as hybrid, the snapshots giving the same greedy text as a fresh read, and a control `<think>`
-  neither shown nor ending the turn). All of these passed in the container that wrote this (`cargo test --release`: 26
-  unit tests, 3 in `hybrid.rs`, 18 in `tiny.rs`, 3 in `wire.rs`). The `realmodel` scenario ran there with the tiny
-  model in the real one's place: every check passed but the thinking one, which a model with no thinking mode cannot
-  pass. Documented in MANUAL.md, NOTICE.md, docs/ip-audit.md, docs/zero-trust-audit.md,
-  docs/agent-city-v1-beta-blueprint.md, README.md and LICENSE. The pins (revision, size, SHA-256, licence blob) are
-  the ladder's, which the `model-ladder` workflow matched against Hugging Face on 28 November 2026. CI's first runs of
-  the real files, on 16 December 2026: `native-llm.yml`'s real-model tests passed on x86-64 Linux, arm64 Linux and
-  Apple silicon (the 0.8B is `qwen35`, hybrid, trained on 262,144 tokens of context, its markers one token each, its
-  template writing the runner's two thinking forms; it answered and ended its turn; the kept context gave the same
-  greedy text), and the 2B answered with each desktop's plan on x86-64 Linux (on the processor, 22 tokens a second)
-  and Apple silicon (its weights on the hosted Mac's Metal GPU, 1.1 a second). Asked to think, the 0.8B ended its turn
-  after about 155 tokens on two runners and used all 256 of the test's cap with no word on x86-64 Linux, which that
-  test then allowed. `site-model.yml`'s browser check ran each file in the page (MANUAL.md has what it showed) and
-  failed one check for each: asked to think, each thought through all 2,048 tokens of a desktop's cap and wrote no
-  word (597 s and 1,155 s on the runner's processor). The 0.8B's think tags are plain tokens, neither control tokens
-  nor an end of turn, on all three runners. So a thinking block now has a budget of half the answer's cap
-  (`inPagePlan.ts` `thinkBudget`: 1,024 tokens on a desktop, 256 on a phone). The page loads its runtime with
-  llama.cpp's reasoning budget set to it (`reasoning_budget_tokens`, and `reasoning_budget_message`, a line of the
-  page's own written before the close tag), and the apps' runner closes the block the same way (`gen.rs`
-  `think_budget` and `THINK_BUDGET_MESSAGE`, held equal to the page's by `inPagePlan.test.ts`; the page never asks
-  the apps' runner to think today, `nativeMind.ts`). `tests/hybrid.rs`'s new test, on a tiny model that never closes
-  the block itself, fails without it, and `real.rs`'s answer asked to think must now bring words. With the budget,
-  the same day, CI passed both: in the page each model wrote 1,035 pieces of thinking (the budget and the closing
-  line) and then the sum in words (294 s and 392 s), and in the apps' runner the 0.8B answered "yes" and ended its
-  turn after 142 tokens on all three runners. The Linux, Windows and macOS packages carrying the 2B built in CI. Not
-  verified: the snapshots' speed; real phones
-  (memory, speed, the 120 s stall limit with a slower model, a tab the system ends for memory); real GPUs (WebGPU on
-  `qwen35`, and Metal beyond a few tokens on a hosted Mac); a former model forgotten in a real browser, the in-use
-  locks across real tabs, the card's offer under a reply, and the page's own keep letting an answer in flight end
-  (only the Node tests run them, the card's offer by its rule and its source; a tab of the version before holds no
-  in-use lock, so one that still chooses the former model says at its next answer, once a newer tab has forgotten
-  the former copy, that the file has gone, until it is reloaded); and how well either model converses (CI's answers
-  show them weak: the 2B gave its first answer again, word for word, to the second question, and on the phone
-  profile both wrote parts of the system prompt's list of city actions into their answers).
+  tied to the pin it was written under; of a former pin's record only the visitor's Stop carries over, so a visitor
+  who stopped the former model's download is not handed the new one by itself either, and Sloane's card says that
+  later updates come with the model from this site. A choice of the former file that is no longer kept heals to the
+  new pin where that is kept. Not fixed: every tab writes all of the page's model settings at its next change, so a
+  tab opened before the keep that changes one afterwards writes its choice of the former file back, and the next
+  visit, where the former one is still kept, keeps both until the new one is chosen. A phone whose browser reports 1
+  GB of memory is now refused the site's model (0.54 GB as the page counts, over the 0.4 GB the plan gives such a
+  phone; the 0.5B fitted): a decision, pinned by `siteLadder.test.ts`. In CI, `site-model.yml` now also builds the
+  page and runs each pinned file through the model in this page in the runner's Chrome (the browser smoke's new
+  `realmodel` scenario, `--model <file> --expect-arch qwen35 --expect-think`: kept, loaded on the processor with the
+  plan's context, the architecture and trained context read from the runtime's log, no allocation that failed, two
+  questions answered in words with no thinking and no template tag, `ask think on` bringing thinking and words (an
+  answer whose tokens all went on thinking fails), the lite profile's phone loading it with 4,096 tokens of context
+  and answering once, both browsers audited), keeps what the smoke wrote as an artifact (each browser's page console
+  and transcript are written as they grow, so a run cut off by its time limit still leaves them), saves the checked
+  file to its cache right after the check (so a browser check that fails still leaves it cached), and also runs on a
+  change to the in-page runtime or what it reads (`inPageCaps.ts`, whether the browser can run it at all;
+  `localCompute.ts`, the system prompt and the first-piece and stall limits) or the smoke (time limits of 45 and 60
+  minutes, not measured); with no `--model` the scenario writes one row, so the browser job pays nothing.
+  `native-llm.yml`'s real-model tests now assert the architecture `qwen35` and hybrid, the four markers as one token
+  each, the GGUF template's own source writing both thinking forms exactly as the runner does, the rendered prompt, an
+  answer with no think tag, one asked to think that shows no think tag or turn marker (and, when it ends by itself,
+  stays under a loose bound of 300 bytes), and the kept context going back exactly to the snapshot taken as the
+  assistant's turn opened, giving the same greedy text as a fresh read (`tests/real.rs` on the 0.8B;
+  `tests/desktop.rs` checks the 2B's answer for think tags too). Sizes: GitHub Pages' soft limit of 100 GB a month is
+  now about 170 full downloads of the site's model (about 250 before); the web copy with the 0.8B and the speech pack
+  comes to about 636 MB, projected from the last measurement and not measured, under the 950,000,000-byte budget; each
+  Linux package, `.dmg` and zip grows to about 1.5 GB (estimated), under GitHub's 2 GiB for one file. Tests:
+  `siteLadder.test.ts` (4, new: the pins against the rungs; each licence copy byte for byte, by blob id and
+  unconverted on checkout, that last asked of git in a git checkout and skipped in a tree with no `.git`; the in-page
+  plan for both, the 1 GB phone refused; the GGUF reader on `qwen35`), `siteAuto.test.ts` (32, 13 new: the former
+  model), `formerModel.test.ts` (22, new: the record tied to the pin, the rule for the card's offer under a reply, the
+  page's own keep choosing and keeping the pin at once while the answer in flight ends, a tap meanwhile stopping what
+  runs on the former model but not an answer asked of the new one, a page closed or a city halted meanwhile, the
+  console's unload making no switch, an answer whose list was read across the keep running on the new one, a choice of
+  the former model, or a forget of it or of the new one, meanwhile, a load of the new one that failed meanwhile not
+  tried again on its own, a load of the former one that failed meanwhile refusing nothing asked of the new one and
+  kept out of the runtime row, a forget of a file asked of that is neither in use nor switched to, a phone's unload in
+  the background or a runtime that stops meanwhile saying the next ask loads the new one, the former copy not
+  forgotten while this tab answers with it, the loaded mark, two tabs with fake Web Locks, the heal),
+  `pageMind.test.ts` (7, 1 new), `brainReadout.test.ts` (20, 1 new), `chat.test.ts` and `inPageWiring.test.ts` (the
+  card's offer under a reply, the page's own keep and its line, read from the source), `siteModel.test.ts` (23: the
+  new folders, the rounded size), `nativeRunner.test.ts` (10, 1 new: the runner closes the thinking block, spells a
+  think tag out for the filters, and every real-model answer is checked for think tags; the kept-context check's exact
+  place is pinned to the runner's way of counting tokens), `webApp.test.ts` (4 new: the workflow's browser check; its
+  model cache restored before the fetch and saved right after the check; realmodel's thinking check run on sample
+  answers, one whose tokens all went on thinking failing; realmodel's page consoles and transcripts written as they
+  grow, and no other scenario's), the others moved to the new pins; in Rust, `template.rs` (2), `text.rs` (the
+  thinking filter at every byte split), `gen.rs` (4: where the snapshots go, and a hybrid's bookkeeping over a
+  conversation) and `tests/hybrid.rs` (3, new: a tiny qwen35 model the test writes itself, which llama.cpp loads as
+  hybrid, the snapshots giving the same greedy text as a fresh read, and a control `<think>` neither shown nor ending
+  the turn). All of these passed in the container that wrote this (`cargo test --release`: 26 unit tests, 3 in
+  `hybrid.rs`, 18 in `tiny.rs`, 3 in `wire.rs`). The `realmodel` scenario ran there with the tiny model in the real
+  one's place: every check passed but the thinking one, which a model with no thinking mode cannot pass. Documented in
+  MANUAL.md, NOTICE.md, docs/ip-audit.md, docs/zero-trust-audit.md, docs/agent-city-v1-beta-blueprint.md, README.md
+  and LICENSE. The pins (revision, size, SHA-256, licence blob) are the ladder's, which the `model-ladder` workflow
+  matched against Hugging Face on 28 November 2026. CI's first runs of the real files, on 16 December 2026:
+  `native-llm.yml`'s real-model tests passed on x86-64 Linux, arm64 Linux and Apple silicon (the 0.8B is `qwen35`,
+  hybrid, trained on 262,144 tokens of context, its markers one token each, its template writing the runner's two
+  thinking forms; it answered and ended its turn; the kept context gave the same greedy text), and the 2B answered
+  with each desktop's plan on x86-64 Linux (on the processor, 22 tokens a second) and Apple silicon (its weights on
+  the hosted Mac's Metal GPU, 1.1 a second). Asked to think, the 0.8B ended its turn after about 155 tokens on two
+  runners and used all 256 of the test's cap with no word on x86-64 Linux, which that test then allowed.
+  `site-model.yml`'s browser check ran each file in the page (MANUAL.md has what it showed) and failed one check for
+  each: asked to think, each thought through all 2,048 tokens of a desktop's cap and wrote no word (597 s and 1,155 s
+  on the runner's processor). The 0.8B's think tags are plain tokens, neither control tokens nor an end of turn, on
+  all three runners. So a thinking block now has a budget of half the answer's cap (`inPagePlan.ts` `thinkBudget`:
+  1,024 tokens on a desktop, 256 on a phone). The page loads its runtime with llama.cpp's reasoning budget set to it
+  (`reasoning_budget_tokens`, and `reasoning_budget_message`, a line of the page's own written before the close tag),
+  and the apps' runner closes the block the same way (`gen.rs` `think_budget` and `THINK_BUDGET_MESSAGE`, held equal
+  to the page's by `inPagePlan.test.ts`; the page never asks the apps' runner to think today, `nativeMind.ts`).
+  `tests/hybrid.rs`'s new test, on a tiny model that never closes the block itself, fails without it, and `real.rs`'s
+  answer asked to think must now bring words. With the budget, the same day, CI passed both: in the page each model
+  wrote 1,035 pieces of thinking (the budget and the closing line) and then the sum in words (294 s and 392 s), and in
+  the apps' runner the 0.8B answered "yes" and ended its turn after 142 tokens on all three runners. The Linux,
+  Windows and macOS packages carrying the 2B built in CI. Not verified: the snapshots' speed; real phones (memory,
+  speed, the 120 s stall limit with a slower model, a tab the system ends for memory); real GPUs (WebGPU on `qwen35`,
+  and Metal beyond a few tokens on a hosted Mac); a former model forgotten in a real browser, the in-use locks across
+  real tabs, the card's offer under a reply, and the page's own keep letting an answer in flight end (only the Node
+  tests run them, the card's offer by its rule and its source; a tab of the version before holds no in-use lock, so
+  one that still chooses the former model says at its next answer, once a newer tab has forgotten the former copy,
+  that the file has gone, until it is reloaded); and how well either model converses (CI's answers show them weak: the
+  2B gave its first answer again, word for word, to the second question, and on the phone profile both wrote parts of
+  the system prompt's list of city actions into their answers).
 - **The small models answer in words, and write a city action line only when asked for a change.** In CI the 0.8B
   answered "Say hello to the city in one short sentence." with only `ACTION: greeting 0`. Every tethered ask was
   taught the city actions' four lines (they stood in the shared part of the system prompt), and the lines offered

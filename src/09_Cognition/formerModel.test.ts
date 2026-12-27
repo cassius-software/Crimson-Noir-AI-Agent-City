@@ -198,10 +198,18 @@ function returning(record: ReturnType<typeof createAutoRecord>, work: () => Prom
   return { run: createSiteAuto(h, pin), started: () => started }
 }
 
-test('a record written under no pin or the former one holds nothing back; one under the pin does', async () => {
+test('a record written under no pin or the former one holds nothing back but the visitor\'s Stop; one under the pin does', async () => {
+  // The visitor stopped the page getting the former model by itself: it does not get the current one by itself either.
+  for (const saved of [{ v: 1, off: STOPPED }, { v: 1, pin: RETIRED.site[0].sha256, off: STOPPED, fails: 2, failedAt: 1 }]) {
+    const store = memStore()
+    store.map.set(AUTO_KEY, JSON.stringify(saved))
+    const p = returning(createAutoRecord(store, null, SITE_MODEL), async () => 'kept')
+    assert.equal(await p.run(), STOPPED, `${JSON.stringify(saved)}: the page waits for the button`)
+    assert.equal(p.started(), 0)
+    assert.equal(await createAutoRecord(store, null, SITE_MODEL).hold(1e12), STOPPED, 'its failures are not carried')
+  }
   const held: Record<string, unknown>[] = [
-    { v: 1, off: STOPPED },
-    { v: 1, pin: RETIRED.site[0].sha256, off: STOPPED },
+    { v: 1, pin: RETIRED.site[0].sha256, off: 'the page closed while it was getting the model, twice, so it waits for the button' },
     { v: 1, fails: 3, failedAt: 1 },
     // A page that closed mid-way once before, and its mark left with no lock: it would have made two.
     { v: 1, kills: 1, mark: { at: 1, lock: null } },
@@ -216,7 +224,7 @@ test('a record written under no pin or the former one holds nothing back; one un
     assert.equal(p.started(), 1, `${JSON.stringify(saved)}: the job starts, as for a fresh visitor`)
     const mid = JSON.parse(store.map.get(AUTO_KEY) ?? 'null') as Record<string, unknown> | null
     assert.equal(mid?.pin, SITE_MODEL.sha256, 'the record is written under the current pin at its next write')
-    assert.equal(mid?.off ?? mid?.fails ?? mid?.kills, undefined, 'and nothing of the former pin\'s is carried')
+    assert.equal(mid?.off ?? mid?.fails ?? mid?.kills, undefined, 'and nothing else of the former pin\'s is carried')
     arrived.resolve('kept')
     assert.equal(await run, 'kept')
     assert.equal(store.map.get(AUTO_KEY), undefined, 'kept: nothing left in the record')
