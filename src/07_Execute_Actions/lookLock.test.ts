@@ -183,16 +183,15 @@ test('wired: the card locks the player\'s own look through the shopkeeper, never
   const card = read('./Customizer.tsx')
   assert.ok(card.includes("keeper?: Pick<Shopkeeper, 'owns' | 'onChange'>"))
   assert.ok(card.includes('useEffect(() => keeper?.onChange(() => setBought((v) => v + 1)), [keeper])'), 'a purchase redraws the card')
-  assert.ok(card.includes(': <LookEditor worn={worn} seed={seed} onChange={onChange} owns={owns} t={t} />'), 'the You tab is locked')
-  assert.ok(card.includes('<LookEditor worn={worn} seed={seed} onChange={wear} t={t} />'), 'an agent\'s tab is not')
+  assert.ok(card.includes(': <LookEditor look={worn} seed={seed} onChange={(next) => { if (next) onChange(next) }} owns={owns} t={t} />'), 'the You tab is locked')
+  assert.ok(card.includes('<LookEditor look={id.look} seed={seed} onChange={wear} t={t} />'), 'an agent\'s tab is not')
   assert.ok(card.includes('const [kept] = useState(worn)'), 'what the card opened on stays on')
   assert.ok(card.includes('const set = (slot: LookSlot, value: number) => choose(withLookSlot(worn, slot, value), slot)'))
   for (const bundle of ['onClick={() => wearAll(p.look)}', 'onClick={() => wearAll(lookFromSeed(randomSeed()))}', 'onClick={() => wearAll(lookFromSeed(seed))}', 'wearAll(parsed)']) assert.ok(card.includes(bundle), bundle)
   assert.ok(card.includes("onClick={() => choose(next, 'garment')}"), 'a coat among the garments is locked like the layer')
-  // The editor wears a look in three places only: a choice the lock let through, a bundle with no lock (an agent's
-  // tab), a bundle fitted.
+  // The editor wears a look in two places only: a choice the lock let through, and a bundle, or a step taken back, fitted.
   const editor = card.slice(card.indexOf('function LookEditor('), card.indexOf('function AgentEditor('))
-  assert.deepEqual([...editor.matchAll(/\bonChange\(([^)]*)\)/g)].map((m) => m[1]).slice(1), ['next', 'next', 'fit.look'], 'nothing worn around the lock')
+  assert.deepEqual([...editor.matchAll(/\bonChange\(([^)]*)\)/g)].map((m) => m[1]).slice(1), ['next', 'fit.look'], 'nothing worn around the lock')
   // A locked option stays a pressable button (switch scanning skips a disabled one), says the lock and wears nothing.
   assert.doesNotMatch(card, /\sdisabled=/)
   assert.ok((card.match(/aria-disabled=\{line \? true : undefined\}/g) ?? []).length >= 4, 'swatches, pills, garments and designs')
