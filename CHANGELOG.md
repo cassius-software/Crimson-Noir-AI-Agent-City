@@ -52,6 +52,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **The sound check counts the gaps in the city's sound, and comes back after a walk.** A sound whose work takes
+  longer than it plays breaks off and comes back, many times a second, while its state reads `running` and its meter
+  a good level: the report made it look healthy. It now carries the browser's own count of the gaps since the city's
+  sound began (`AudioContext.playbackStats`, in Chrome from 146; a browser that keeps no count is said to keep none)
+  and the frames a second and the quality tier the city is drawn at, and it is read again as the city comes up under
+  the card. What the sound costs shows only while the city is walked and driven through, so on a visit that asked for
+  the check a Sound check button stands under the HUD's header: it opens the card again where it was closed, its
+  answers kept, and says in plain words how often the sound broke off since then. The browser job opens the card
+  again that way on its Android phone and reads the count (`controls`, `soundChecked`).
 
 ### Fixed
 
@@ -102,6 +111,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
   checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
   owner's phone is the test.
+- **The sound check opens on a first visit, and a beep nobody played is not called silent.** `?soundcheck` was read
+  only by the city's own shell, so a browser new to the city showed the onboarding's questions and no check, and the
+  first walk after them speaks its lines aloud, over the beeps. On a visit that asks for the check neither is shown
+  and nothing of either is saved: the next visit is a first visit still. Where the city's own beep was skipped
+  because the city was still starting, the verdict said that its mixer was silent; it now says that the beep has not
+  been played, and offers it again once the city is up. And the city's output, which the first press makes, is waited
+  for as long as the check's other outputs are (2.5 s; it had 0.4 s). The browser job opens the check on two first
+  visits, on a phone without WebGPU and on a desktop with it (`fail`).
 
 ## [1.3.0-stable-beta] - 2026-12-24
 

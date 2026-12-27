@@ -40,7 +40,7 @@ import {
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
 import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind } from './speakers.ts'
-import { BEEP, beepSamples, type CityFacts } from './soundCheck.ts'
+import { BEEP, beepSamples, gapsOf, type CityFacts } from './soundCheck.ts'
 
 export interface AudioFrame {
   dt: number
@@ -2437,7 +2437,8 @@ export class Soundscape {
   /**
    * What the sound says of itself, for the sound check's report (soundCheck.ts): the state, the output's own word for
    * its state (a browser has more than this file's three: a phone can interrupt an output), its rate, delays and
-   * clock, the switch and the volume, the voicing, the level, and why the stack was released if it was.
+   * clock, the switch and the volume, the voicing, the level, the gaps it has had (a sound that costs more than the
+   * device has breaks off and comes back), and why the stack was released if it was.
    */
   probe(): CityFacts {
     const ctx = this.ctx, g = this.graph
@@ -2461,6 +2462,7 @@ export class Soundscape {
       voices: st.voices,
       failure: this.failure,
       level: this.level(),
+      gaps: gapsOf(ctx),
     }
   }
 
