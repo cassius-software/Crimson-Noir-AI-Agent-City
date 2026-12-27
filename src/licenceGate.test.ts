@@ -27,10 +27,12 @@ const g = await import(GATE)
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 
+interface Listed { pattern: string; why: string; say?: string; caseSensitive?: boolean }
 interface Policy {
   workspaces: string[]
   licences: { allowed: string[]; exceptions: string[]; byCrate: Record<string, { crates: string[]; why: string }> }
-  marks: { listed: { pattern: string; why: string; say?: string }[]; notOurs: string; until: Record<string, { marker: string; why: string }>; exempt: Record<string, string> }
+  marks: { listed: Listed[]; notOurs: string; until: Record<string, { marker: string; why: string }>; exempt: Record<string, string> }
+  claims: { why: string; listed: Listed[] }
   assets: { files: { path: string; origin: string; rights: string; open?: string }[]; thirdParty: Record<string, { licence: string; text: string; carries?: string[] }> }
 }
 const POLICY: Policy = g.loadPolicy()
@@ -272,8 +274,8 @@ test('the name scan passes over what is not the repository\'s own text, and read
   assert.equal(hit('.github/workflows/ci.yml'), 1)
   for (const path of ['third_party/wllama/3.8.1/NOTICE', 'package-lock.json', 'src-tauri/Cargo.lock', 'flake.lock', 'docs/autoscaler/phone.csv']) assert.equal(hit(path), 0, path)
   for (const path of Object.keys(POLICY.marks.exempt)) assert.equal(hit(path), 0, path)
-  // Four exemptions, each a file that has to name what it guards against, and each with its reason.
-  assert.deepEqual(Object.keys(POLICY.marks.exempt).sort(), ['docs/ip-audit.md', 'src/compliance.test.ts', 'src/licenceGate.test.ts', 'tools/license/policy.json'])
+  // Five exemptions, each a file that has to name what it guards against, and each with its reason.
+  assert.deepEqual(Object.keys(POLICY.marks.exempt).sort(), ['docs/ip-audit.md', 'src/compliance.test.ts', 'src/licenceGate.test.ts', 'tools/license/policy.json', 'tools/world/real-places.mjs'])
   for (const why of Object.values(POLICY.marks.exempt)) assert.ok(why.length > 10)
   // NOTICE.md: the shipped part is read, the notes for counsel below the marker are not.
   assert.deepEqual(Object.keys(POLICY.marks.until), ['NOTICE.md'])
@@ -281,8 +283,67 @@ test('the name scan passes over what is not the repository\'s own text, and read
   assert.ok(read('NOTICE.md').includes(marker), 'the marker is a heading the notice really has')
   assert.equal(hit('NOTICE.md', `shipped ${lord}${marker}\nresearch`), 1)
   assert.equal(hit('NOTICE.md', `shipped${marker}\nresearch on ${lord}`), 0)
-  // Every pattern compiles and says why it is listed.
-  for (const m of POLICY.marks.listed) { assert.doesNotThrow(() => new RegExp(m.pattern, 'i')); assert.ok(m.why.length > 10, m.pattern) }
+  // Every pattern compiles and says why it is listed, the claims' as well as the names'.
+  for (const m of [...POLICY.marks.listed, ...POLICY.claims.listed]) { assert.doesNotThrow(() => g.markPattern(m)); assert.ok(m.why.length > 10, m.pattern) }
+  assert.ok(POLICY.claims.why.length > 10)
+})
+
+test('the names the wider customization would bring in are refused, and the plain words beside them are not (26 December 2026)', () => {
+  const scan = (text: string) => g.markFindings([['docs/some.md', text]], POLICY)
+  // Spelled in halves, as above. One of each kind: a personality test, a keyboard, a security distribution and its
+  // tools, an operating system claimed by likeness, a listing service, a transit agency and a police service, a
+  // headset game, an assistant, an interface style, a driving game, a car model and a maker's technology, a fashion
+  // house and a cosmetics shop, and a furniture and a colour maker.
+  const refused = [
+    ['Myers-', 'Briggs'], ['MB', 'TI'], ['Tri', 'type'], ['tri-', 'types'], ['Keir', 'sey'], ['HEX', 'ACO'],
+    ['FU', 'TO'], ['Sw', 'ype'], ['G', 'board'], ['Swift', 'Key'],
+    ['Ka', 'li'], ['Meta', 'sploit'], ['nm', 'ap'], ['Wire', 'shark'], ['hash', 'cat'], ['aircrack', '-ng'],
+    ['Unix', '-like'], ['UNIX', ' shell'], ['full', ' Linux'],
+    ['REAL', 'TOR'], ['real', 'tors'], ['Multiple Listing', ' Service'], ['RE/', 'MAX'], ['Zil', 'low'],
+    ['GO ', 'Transit'], ['Metro', 'linx'], ['Presto', ' card'], ['407', ' ETR'], ['Toronto', ' Police'],
+    ['VR', 'Chat'], ['Beat', ' Saber'], ['holo', 'deck'],
+    ['Al', 'exa'], ['Cor', 'tana'], ['Jar', 'vis'], ['J.A.R.', 'V.I.S'], ['HAL', ' 9000'], ['hey', ' Siri'],
+    ['Liquid', ' Glass'], ['Fluent', ' Design'],
+    ['Rockstar', ' Games'], ['gta', ' online'], ['Assetto', ' Corsa'], ['Beam', 'NG'], ['Cities:', ' Skylines'],
+    ['Je', 'ep'], ['Mi', 'ata'], ['GT', '-R'], ['VT', 'EC'], ['Citro', 'ën'],
+    ['Cha', 'nel'], ['Ro', 'lex'], ['Ray', '-Bans'], ['Dr.', ' Martens'], ['Se', 'phora'], ['IK', 'EA'], ['Pan', 'tone'], ['Sherwin', '-Williams'], ['Farrow', ' & Ball'],
+  ]
+  for (const word of refused) assert.equal(scan(`It is like ${word.join('')}, they said.`).length, 1, word.join(''))
+  assert.match(scan(`a ${['Ka', 'li'].join('')}-style toolkit`)[0], /a security distribution's or tool's name.*say the tool's own name\)$/)
+  assert.match(scan(`a female ${['Jar', 'vis'].join('')}`)[0], /never described by comparison; say Sloane, or the concierge\)$/)
+  // Initials that are also plain words are listed in their own case only (`caseSensitive`).
+  const initials = [['ML', 'S'], ['TT', 'C'], ['OP', 'P'], ['PRES', 'TO'], ['RC', 'MP'], ['GO ', 'train'], ['VIA', ' Rail'], ['UP ', 'Express'], ['GT', 'A'], ['NO', 'S'], ['HE', 'MI'], ['WR', 'X'], ['Tes', 'la'], ['Material', ' You']]
+  for (const word of initials) {
+    assert.equal(scan(`the ${word.join('')} one`).length, 1, word.join(''))
+    assert.deepEqual(scan(`the ${word.join('').toLowerCase()} one`), [], word.join('').toLowerCase())
+  }
+  assert.match(scan(`the whole ${['GT', 'A'].join('')}`)[0], /say the region, or the whole map\)$/)
+  assert.equal(POLICY.marks.listed.filter((m) => m.caseSensitive).length, 5)
+  assert.equal(g.markPattern({ pattern: 'abc' }).flags, 'i')
+  assert.equal(g.markPattern({ pattern: 'abc', caseSensitive: true }).flags, '')
+  // What is not one: the words the city, its console, its keyboard, its shops and its roads do use.
+  const fine = [
+    'sixteen patterns and nine drives', 'the type indicator beside the cursor', 'an enneagram of nine points', 'the twelve animals of the zodiac',
+    'the on-screen keyboard', 'a swipe across the keys', 'the open board', 'a kaleidoscope', 'Unix time in seconds', 'a Linux package',
+    'the property shop\'s listings', 'a real estate office', 'travel via rail', 'the transit hub', 'the express lane up ahead',
+    'the initial d-pad state', 'an assistant named Sloane', 'frosted glass', 'the material you chose', 'fiat money',
+    'a corvette-class ship', 'cars dodge it', 'type R = Result', 'a mini loft', 'nos amis', 'a tessellated floor', 'a bob cut to the jaw',
+    'a crate and a barrel', 'a panel in the hall', 'Benjamin moored the boat', 'a ray banks off the glass', 'two tones of grey',
+  ]
+  for (const text of fine) assert.deepEqual(scan(text), [], text)
+})
+
+test('an absolute claim about quality or security is refused wherever it is written, and what was tested is not', () => {
+  const scan = (text: string, path = 'README.md') => g.markFindings([[path, text]], POLICY)
+  for (const word of [['zero', ' bugs'], ['zero-', 'bug'], ['bug', '-free'], ['glitch', ' free'], ['un', 'hackable'], ['hack', '-proof'], ['military', '-grade'], ['bank', ' grade'], ['100', '% secure'], ['fully', ' secure'], ['completely', ' secure'], ['runs on every', ' platform']]) {
+    assert.equal(scan(`The city is ${word.join('')}, it says.`).length, 1, word.join(''))
+  }
+  assert.match(scan(`${['Bug', '-free'].join('')} on release`)[0], /^README\.md:1: .*no test can back; say what was tested, on what, and what was not\)$/)
+  // The same exemptions as the names: the policy, this test, the audit, and the notice below its marker.
+  for (const path of Object.keys(POLICY.marks.exempt)) assert.deepEqual(scan(['un', 'hackable'].join(''), path), [], path)
+  for (const text of ['every check on this change passed', 'no known bugs on the nine targets CI builds', 'the secure context a browser requires', 'tested on Chromium and Firefox', 'a bug was fixed', 'free of charge']) {
+    assert.deepEqual(scan(text), [], text)
+  }
 })
 
 // ---------------------------------------------------------------------------------------------------------------

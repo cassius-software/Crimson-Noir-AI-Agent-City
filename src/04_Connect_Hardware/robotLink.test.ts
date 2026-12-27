@@ -17,7 +17,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { demoArm, ROBOT_LINK, RobotBridge, type HalDoor, type RobotHost, type SocketLike } from './robotLink.ts'
+import { ARM_CAUTION, demoArm, ROBOT_LINK, RobotBridge, type HalDoor, type RobotHost, type SocketLike } from './robotLink.ts'
 import type { HalRobot, HalRobotEvent } from './hal.ts'
 import { checkTargets, type JointFrame, type Manifest } from './jointState.ts'
 import { LEGACY_CAPABILITIES, parseCapabilities, type Capabilities } from './peripheralPolicy.ts'
@@ -194,6 +194,12 @@ test('a leader over HAL/1: the whole gate around it', async () => {
   b.spawn('hal:1', 10, 18)
   assert.match(await b.arm('hal:1'), /arm refused: no-operator-tier \(operator unlock\)/)
   h.unlocked = true
+  // A real machine, the first time: the caution, nothing sent, nothing held. The same command again arms.
+  const sent = h.hal.lines.length
+  assert.equal(await b.arm('hal:1'), `hal:1: not armed yet: ${ARM_CAUTION} To go on, run robot arm hal:1 again.`)
+  assert.equal(h.hal.lines.length, sent, 'the caution sends nothing to the machine')
+  assert.equal(b.row('hal:1')!.armed, false)
+  assert.equal(b.disarm('hal:1'), 'hal:1: not armed', 'no request is left waiting')
   // The handshake: ARM out, ARMED back with the nonce.
   const arming = b.arm('hal:1')
   const armLine = h.hal.lines.at(-1)!
@@ -329,6 +335,7 @@ test('the relay door: only a loopback ws URL, the subprotocols, hello/state/arm/
   // A leader: arm through the relay, then targets as messages.
   h.unlocked = true
   b.mode('ws:1', 'leader')
+  assert.match(await b.arm('ws:1'), /^ws:1: not armed yet: this will let the city move a real machine\./)
   const arming = b.arm('ws:1')
   const arm = ws.json().at(-1)!
   assert.equal(arm.t, 'arm')
