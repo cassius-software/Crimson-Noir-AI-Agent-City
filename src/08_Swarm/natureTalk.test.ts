@@ -4,23 +4,24 @@
 /**
  * Why does this file exist? It is the evidence for how a nature is heard (natureTalk.ts): which lines ask a person
  * their sign, their mind or what drives them, and which do not; that the three answers to each are the person's own
- * (their year and how they keep it, the two faculties their mind leads with, their drives in order) and never name a
- * number, a letter code or a system; that a manner is the strongest of company, warmth and nerve, shows on as many
- * lines in four as the person leans, and is the same on every visit; and that the one line a model is told fits its
- * bound for every nature there is. That every answer and every mannered line is safe to say and to hear back is held
- * in talkLines.test.ts, beside the rules every other line is held to.
- * What breaks if it is removed? 'Sign here' could be read as a question about a birth year, an answer could recite a
- * code instead of a person, a manner could flicker between visits, and nothing would say so.
+ * (their year and how they keep it, the two faculties their mind leads with, their drives in order), word for word,
+ * and never name a number, a letter code or a system, nor give a year as the reason for anything; that a manner is the
+ * strongest of company, warmth and nerve, shows on as many lines in four as the person leans, fits the moment, is said
+ * once a conversation and is the same on every visit; and that the one line a model is told fits its bound for every
+ * nature there is. That every answer and every mannered line is safe to say and to hear back is held in
+ * talkLines.test.ts, beside the rules every other line is held to.
+ * What breaks if it is removed? 'Which sign do I follow to the station?' could be answered with a birth year, an
+ * answer could recite a code instead of a person, a manner could flicker between visits, and nothing would say so.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { normalise } from '../02_Define_The_Rules/conduct.ts'
-import { DRIVES, LEVELS, MIND_LETTERS, SLOANE_NATURE, drivesOf, mindOf, natureOf, natureOfName, withMind, yearName, type Keeps, type Levels, type Nature } from './nature.ts'
+import { DRIVES, LEVELS, MINDS, SLOANE_NATURE, drivesOf, mindLine, natureOf, natureOfName, withMind, yearName, type Keeps, type Levels, type Nature } from './nature.ts'
 import {
-  MANNER_CHARS, MANNER_SENTENCES, MANNER_TAILS, MANNER_TRAITS, MANNERS, NATURE_ASK_RES, NATURE_ASKS, NATURE_TOLD_MAX, inManner, isNatureAsk, mannerOf,
-  mannerShows, mannered, natureAsk, natureFact, natureFrame, natureLines, natureTold,
+  MANNER_CHARS, MANNER_SAID, MANNER_SENTENCES, MANNER_TAILS, MANNER_TRAITS, MANNERS, MOMENTS, NATURE_ASK_RES, NATURE_ASKS, NATURE_TOLD_MAX, RESERVED_WORDS,
+  inManner, isNatureAsk, mannerOf, mannerShows, mannered, natureAsk, natureFact, natureFrame, natureLines, natureTold,
 } from './natureTalk.ts'
 
 /** A line as the intent reader hands it over: the screen's normal form, padded with a blank at both ends. */
@@ -35,28 +36,46 @@ test('the three asks: a person\'s sign, their mind and what drives them, each he
   const HEARD: Record<string, string[]> = {
     sign: [
       "What's your sign?", 'what is your zodiac', 'do you read your horoscope', 'What year were you born?', 'when were you born', 'which animal are you',
-      "what's your birth year", 'are you a year of the dragon baby', 'Year of the Rat?', 'what is your star sign', 'tell me your animal year',
+      "what's your birth year", 'are you a year of the dragon baby', 'Year of the Rat?', 'what is your star sign', 'tell me your animal year', 'whats ur sign',
+      "what's your Chinese sign?", 'what Chinese year are you', 'which sign were you born under', 'when is your birthday', "what's your birthday",
+      'are you a Fire Horse?', 'are you a tiger or a rabbit', 'do you believe in astrology', 'are you into astrology', 'what sign are you, if I may ask',
+      "so, what's your sign then", 'what element are you', 'star sign?', 'were you born in the year of the horse', "what's your name and what's your sign",
     ],
     mind: [
       'What are you like?', "what's your type", 'How do you think?', 'are you an introvert', 'an extrovert, are you?', 'tell me about your personality',
-      'describe yourself', 'what kind of person are you', 'what is your temperament', 'how does your mind work',
+      'describe yourself', 'what kind of person are you', 'what is your temperament', 'how does your mind work', 'what are you really like',
+      "what's your mind like", 'are you shy?', 'are you outgoing or shy', 'introvert or extrovert?', 'what personality type are you', 'are you an INTJ?',
+      'what are your four letters', 'how would you describe yourself', 'describe yourself in three words', 'how would your friends describe you',
+      'tell me what you are like', 'are you more of a thinker or a feeler', "what's it like to be you",
     ],
     drive: [
       'What drives you?', 'what gets you up in the morning', 'What makes you tick?', 'what do you care about', 'what matters to you', 'what motivates you',
-      'what do you live for', "what's your dream", 'what are your goals in life',
+      'what do you live for', "what's your dream", 'what are your goals in life', 'why do you get up in the morning', 'what makes you get out of bed',
+      'what keeps you going', "what's really driving you", 'what do you want out of life', 'what are your dreams?', 'what matters most to you',
+      'what are you passionate about', 'do you have any goals', "tell me, what's your biggest dream",
     ],
   }
-  for (const [ask, lines] of Object.entries(HEARD)) for (const line of lines) assert.equal(natureAsk(padded(line)), ask, line)
-  // Plain talk that only holds one of the words asks nothing: a bare 'sign' or 'type', a year, a drive somewhere.
+  /** As the intent reader asks: the line whole, then each of its clauses. */
+  const asked = (line: string) => natureAsk(padded(line), ...line.split(/[.,;:!?]+/).map(padded))
+  for (const [ask, lines] of Object.entries(HEARD)) for (const line of lines) assert.equal(asked(line), ask, line)
+  // The same words open many another question, tell of the player, or stand on a wall: none of these asks who the person is.
   for (const line of [
     'sign here', 'type it in', 'there is a sign on the door', 'what type of work is that', 'I was born ready', 'nice year for it', 'drive me home',
     'the drive was long', 'I think so', 'never mind', 'mind the step', 'a dragon of a day', 'you look tired', '',
-  ]) assert.equal(natureAsk(padded(line)), null, line)
+    'what sign do I follow to get to the harbour?', 'I lost my way, which sign do I follow?', 'which sign points to the station?', 'what sign language do you use?',
+    'I like your sign, who painted it?', "what's on your sign", 'what does your sign say', 'how do I get to zodiac street?', 'is that your animal?', 'Happy year of the horse!',
+    'are you a rat?', 'how do you think I get to the station from here?', 'how do you think we can fix this code?', 'how do you think this ends?', 'what are you like at Rust?',
+    'what are you like with cars', "what's your type script experience?", "I'm a bit of an introvert myself", "I'm an introvert, any tips?", 'am I your type?', 'my friend is an extrovert',
+    'I love your personality', "what's on your mind?", 'how was your drive?', 'how is your drive to work?', "what's your dream car?", 'is this your dream job?', 'your drives are full',
+    'what drives you crazy about this job?', 'what gets you up to the roof?', 'what gets you up here', 'what moves you around the city, a car?', 'what matters to you in a code review',
+    'what do you care about more, speed or safety', 'what drives you to work',
+  ]) assert.equal(asked(line), null, line)
   // No pattern looks behind or backtracks without bound: a long line of near misses is read at once.
-  const long = padded(`${'what year were you '.repeat(400)}born`)
-  const t0 = performance.now()
-  for (let i = 0; i < 50; i++) natureAsk(long)
-  assert.ok(performance.now() - t0 < 500, `${performance.now() - t0} ms`)
+  for (const long of [`${'what year were you '.repeat(400)}born then so`, `${'what is your chinese lunar star '.repeat(300)}x`, `${'are you a bit of a kind of '.repeat(300)}x`, `what drives you${' in the morning every day'.repeat(300)} x`]) {
+    const t0 = performance.now()
+    for (let i = 0; i < 20; i++) natureAsk(padded(long))
+    assert.ok(performance.now() - t0 < 500, `${Math.round(performance.now() - t0)} ms for ${long.slice(0, 40)}...`)
+  }
 })
 
 test('the answers are the person\'s own: their year as they keep it, the two faculties of their mind, their drives in order', () => {
@@ -69,32 +88,47 @@ test('the answers are the person\'s own: their year as they keep it, the two fac
   assert.deepEqual(natureLines({ ...base, year: 42, keeps: 0 }, 'sign'), [
     "Fire Horse, on paper. I don't read much into it.",
     'They say Fire Horse. My work tells me more than a calendar does.',
-    "Fire Horse, for what it's worth. I make my own luck.",
+    "Fire Horse, for what it's worth. The rest is up to me.",
+  ])
+  assert.deepEqual(natureLines({ ...base, year: 42, keeps: 1 }, 'sign'), [
+    'Fire Horse, if you go by the old calendar.',
+    'A Fire Horse year, they tell me. It comes up every New Year.',
+    'Fire Horse. I think of it when the lanterns go up.',
   ])
   assert.deepEqual(natureLines({ ...base, year: 5, keeps: 2 }, 'sign'), [
-    'An Earth Snake year. My family never let me forget it.',
-    'Earth Snake, and glad of it. We keep the count at home.',
-    'Born in an Earth Snake year. My grandmother had plans for that.',
+    'An Earth Snake year. My family made a feast of it.',
+    'Earth Snake, and glad of it. We keep the old calendar at home.',
+    'Born in an Earth Snake year. My grandmother was very pleased.',
   ])
   // Nobody says a year makes them who they are: no answer about the year claims a trait for it.
   for (let year = 0; year < 60; year++) {
-    for (const keeps of [0, 1, 2] as Keeps[]) for (const line of natureLines({ ...base, year, keeps }, 'sign')) assert.doesNotMatch(line, /\b(?:so I am|that is why|which makes me|makes me)\b/i, line)
+    for (const keeps of [0, 1, 2] as Keeps[]) for (const line of natureLines({ ...base, year, keeps }, 'sign')) assert.doesNotMatch(line, /\b(?:so I am|so I'm|that is why|that's why|because|which makes me|makes me|means I|explains)\b/i, line)
   }
-  // The mind: the first faculty as they turn it, then the second; sixteen minds, sixteen different answers.
+  // The mind: the first faculty as they turn it, then the second; sixteen minds, sixteen different answers, word for word.
+  const FIRST: Record<string, [string, string]> = {
+    thinking: ["I talk a thing through until it's in order.", 'I work a thing through in my head before I say a word.'],
+    feeling: ['I read the room before anything else, people before plans.', 'I go by what sits right with me, and I keep it quiet.'],
+    sensation: ["I trust what's in front of me, hands on and eyes open.", 'I notice the small things and I keep them.'],
+    intuition: ['I see where a thing could go and I chase it.', 'I get a hunch and follow it down on my own.'],
+  }
+  const SECOND: Record<string, string> = {
+    thinking: 'Then I check that the sums add up.', feeling: 'Then I ask who a plan is good for.',
+    sensation: 'Then I check the facts on the ground.', intuition: 'Then I look at what a thing could turn into.',
+  }
   const said = new Set<string>()
-  for (const letters of MIND_LETTERS) {
-    const levels = withMind(base.levels, letters) as Levels
+  for (const mind of MINDS) {
+    const levels = withMind(base.levels, mind) as Levels
     const [plain, asked, mostly] = natureLines({ ...base, levels }, 'mind')
     said.add(plain)
     assert.equal(asked, `Since you ask. ${plain}`)
     assert.equal(mostly, `${plain} That's me, mostly.`)
-    assert.match(plain, / Then I /, letters)
+    assert.equal(plain, `${FIRST[mind.first][mind.outward ? 0 : 1]} ${SECOND[mind.second]}`, mindLine(mind))
     // A person speaks of how they are, never of a code or a system.
-    for (const line of [plain, asked, mostly]) assert.doesNotMatch(line, new RegExp(`\\b(?:${MIND_LETTERS.join('|')})\\b|\\btype\\b|\\bintrovert|\\bextr[ao]vert`), line)
+    for (const line of [plain, asked, mostly]) assert.doesNotMatch(line, /\b[EI][NS][FT][JP]\b|\btype\b|\bintrovert|\bextr[ao]vert/, line)
   }
   assert.equal(said.size, 16)
-  assert.equal(natureLines({ ...base, levels: [-2, -1, 3, 1, 2] }, 'mind')[0], 'I get a hunch and follow it down on my own. Then I check that it adds up.')
-  assert.equal(natureLines({ ...base, levels: [2, 1, -3, -1, 2] }, 'mind')[0], "I trust what's in front of me, hands on and eyes open. Then I ask who it's good for.")
+  assert.equal(natureLines({ ...base, levels: [-2, -1, 3, 1, 2] }, 'mind')[0], 'I get a hunch and follow it down on my own. Then I check that the sums add up.')
+  assert.equal(natureLines({ ...base, levels: [2, 1, -3, -1, 2] }, 'mind')[0], "I trust what's in front of me, hands on and eyes open. Then I ask who a plan is good for.")
   // The drives: in their order, in the words a person uses of themselves; never a number.
   assert.deepEqual(natureLines({ ...base, drives: [5, 1, 4] }, 'drive'), [
     'What gets me up? Understanding how things work. Setting things right comes a close second.',
@@ -110,7 +144,7 @@ test('the answers are the person\'s own: their year as they keep it, the two fac
 test('a manner is the strongest of company, warmth and nerve, and how far the person leans that way', () => {
   assert.deepEqual(MANNER_TRAITS, [0, 1, 4])
   assert.deepEqual(MANNERS, ['reserved', 'outgoing', 'frank', 'warm', 'sensitive', 'steady'])
-  assert.deepEqual(Object.keys(MANNER_TAILS).sort(), ['frank', 'outgoing', 'sensitive', 'steady', 'warm'], 'a reserved person adds nothing: they say less')
+  assert.deepEqual(Object.keys(MANNER_TAILS).sort(), [...MANNERS].sort())
   const of = (levels: Levels, tie = 0) => mannerOf({ ...base, levels }, tie)
   assert.deepEqual(of([3, 1, 2, 2, 1]), { name: 'outgoing', far: 3 })
   assert.deepEqual(of([-2, 1, 3, 3, 1]), { name: 'reserved', far: 2 }, 'order and curiosity, however strong, are not a manner')
@@ -119,7 +153,7 @@ test('a manner is the strongest of company, warmth and nerve, and how far the pe
   assert.deepEqual(of([1, 1, 1, 1, -2]), { name: 'sensitive', far: 2 })
   assert.deepEqual(of([-1, 2, 1, 1, 3]), { name: 'steady', far: 3 })
   assert.ok(Object.isFrozen(of([1, 1, 1, 1, 1])))
-  // Equal leanings fall by the person's own number: the same way every time, and not the same way for everyone.
+  // Equal leanings fall by a number of the person's own: the same way every time, and not the same way for everyone.
   const even: Levels = [2, -2, 1, 1, 2]
   assert.deepEqual(of(even, 7), of(even, 7))
   assert.deepEqual(new Set([0, 1, 2].map((t) => of(even, t).name)), new Set(['outgoing', 'frank', 'steady']))
@@ -152,33 +186,70 @@ test('a manner shows on one line in four for a slight leaning, two for a plain o
   }
 })
 
-test('inManner and mannered: a reserved person drops a closing sentence that holds no slot, anyone else adds one of their three, within three sentences and 240 characters', () => {
-  assert.deepEqual([MANNER_SENTENCES, MANNER_CHARS], [3, 240])
+test('the sentences a manner adds are written for the moment, short, and none is written twice', () => {
+  assert.deepEqual(MOMENTS, ['greet', 'self', 'thanks', 'other'])
+  const all: string[] = []
+  for (const name of MANNERS) {
+    assert.deepEqual(Object.keys(MANNER_TAILS[name]), [...MOMENTS], name)
+    for (const moment of MOMENTS) {
+      const tails = MANNER_TAILS[name][moment]
+      assert.ok(Object.isFrozen(tails) && tails.length >= 2 && tails.length <= 8, `${name} ${moment}`)
+      for (const tail of tails) {
+        assert.match(tail, /^[A-Z][^.!?{}]*\.$/, `one plain sentence, no question, no slot: ${tail}`)
+        assert.ok(tail.length <= 40, tail)
+        all.push(tail)
+      }
+    }
+  }
+  assert.equal(new Set(all).size, all.length, 'a sentence belongs to one manner and one moment')
+  // Nothing said on meeting someone sends them away, and nobody takes leave of a person who is only saying thanks.
+  for (const name of MANNERS) for (const moment of ['greet', 'thanks'] as const) for (const tail of MANNER_TAILS[name][moment]) assert.doesNotMatch(tail, /\b(?:come (?:back|find)|look after yourself|take care|see you (?:later|around|soon)|goodbye|so long)\b/i, tail)
+})
+
+test('inManner: a reserved person drops the closing sentence a line can spare; else a person adds one of their manner\'s for the moment, within three sentences and 240 characters', () => {
+  assert.deepEqual([MANNER_SENTENCES, MANNER_CHARS, RESERVED_WORDS], [3, 240, 3])
   const line = 'Evening. I do {skill} mostly.'
-  assert.equal(inManner(line, 'warm', 0), 'Evening. I do {skill} mostly. Look after yourself out there.')
-  assert.equal(inManner(line, 'warm', 1), 'Evening. I do {skill} mostly. I mean that kindly.')
-  assert.equal(inManner(line, 'warm', 5), 'Evening. I do {skill} mostly. Glad you stopped.', 'the pick wraps')
-  assert.equal(inManner(line, 'steady', 0), 'Evening. I do {skill} mostly. No rush.')
-  assert.equal(inManner(line, 'reserved', 0), line, 'the closing sentence holds a slot: nothing of what they do is lost')
-  assert.equal(inManner('Evening. I do {skill} mostly. Ask away.', 'reserved', 0), 'Evening. I do {skill} mostly.')
-  assert.equal(inManner('Evening.', 'reserved', 0), 'Evening.', 'one sentence is never dropped')
-  assert.equal(inManner('One. Two! Three?', 'outgoing', 0), 'One. Two! Three?', 'three sentences are full')
-  assert.equal(inManner('Is that so? Well.', 'frank', 2), 'Is that so? Well. Take it or leave it.')
+  for (const [name, moment, pick, tail] of [
+    ['warm', 'greet', 0, "It's good to see you."], ['warm', 'greet', 1, 'I hope the day has been kind to you.'], ['warm', 'greet', 5, 'Take all the time you need.'],
+    ['steady', 'self', 1, 'It gets done.'], ['frank', 'thanks', 0, 'No need to make a thing of it.'], ['sensitive', 'other', 3, "I hope that wasn't important."],
+    ['outgoing', 'self', 0, 'Best part of it is the people.'], ['reserved', 'greet', 0, "I'm not much of a talker."],
+  ] as const) assert.equal(inManner(line, name, moment, pick), `${line} ${tail}`, `${name} ${moment} ${pick}`)
+  // A reserved person says less where they can, but never less than an answer, and never drops what the player needs.
+  assert.equal(inManner('Evening. I do {skill} mostly. The light is going.', 'reserved', 'greet', 0), 'Evening. I do {skill} mostly.')
+  assert.equal(inManner('Boss, checking in. What now?', 'reserved', 'greet', 0), 'Boss, checking in.', 'a question at the end is theirs to leave out')
+  assert.equal(inManner('Hm. Say it another way?', 'reserved', 'other', 0), 'Hm. Say it another way?', "'Hm.' alone answers nobody")
+  for (const kept of ['I do {skill}. Sloane hands out the jobs.', "Can't say I follow. Ask me about my work.", 'You lost me there. Try me on {skill}.', 'Lost me there. Give it to me plain.', 'That went by me. Say it again.', 'I bring what I can. Some {skill2} too.']) {
+    assert.ok(inManner(kept, 'reserved', 'self', 0).startsWith(kept), kept)
+  }
+  assert.equal(inManner('One moment please.', 'reserved', 'self', 1), 'One moment please. Not much more to tell.', 'one sentence is never dropped')
+  // A line that ends by asking hands the player their turn: nobody talks on after it. Three sentences are full.
+  assert.equal(inManner('Night shift, then. What do you have for me?', 'steady', 'greet', 0), 'Night shift, then. What do you have for me?')
+  assert.equal(inManner('One. Two! Three.', 'outgoing', 'greet', 0), 'One. Two! Three.')
+  assert.equal(inManner('Is that so? Well.', 'frank', 'self', 2), 'Is that so? Well. Take it or leave it.')
   // 240 characters with the added sentence is room enough; 241 is not.
   const fits = `${'w'.repeat(240 - ' No rush.'.length - 1)}.`
-  assert.equal(inManner(fits, 'steady', 0), `${fits} No rush.`)
-  assert.equal(inManner(fits, 'steady', 0).length, 240)
-  assert.equal(inManner(`w${fits}`, 'steady', 0), `w${fits}`, 'no room in 240 characters')
-  for (const odd of [Number.NaN, -1, 2.9, Number.POSITIVE_INFINITY]) assert.ok(inManner(line, 'frank', odd).startsWith(line), String(odd))
-  // mannered: as written when the manner does not show, in the manner when it does, and always the same for a number.
+  assert.equal(inManner(fits, 'steady', 'greet', 0), `${fits} No rush.`)
+  assert.equal(inManner(fits, 'steady', 'greet', 0).length, 240)
+  assert.equal(inManner(`w${fits}`, 'steady', 'greet', 0), `w${fits}`, 'no room in 240 characters')
+  for (const odd of [Number.NaN, -1, 2.9, Number.POSITIVE_INFINITY]) assert.ok(inManner(line, 'frank', 'greet', odd).startsWith(line), String(odd))
+  // What a conversation has heard is not said in it again: the next of the moment's sentences, then none.
+  const said = new Set<number>([3, 17])
+  const heard = [0, 0, 0, 0].map((pick) => inManner(line, 'warm', 'greet', pick, said))
+  assert.deepEqual(heard, [...MANNER_TAILS.warm.greet.map((tail) => `${line} ${tail}`), line])
+  assert.equal(inManner(line, 'warm', 'thanks', 0, said), `${line} ${MANNER_TAILS.warm.thanks[0]}`, 'another moment has its own')
+  assert.deepEqual([...said].filter((id) => id < MANNER_SAID), [3, 17], "the lines' own ids in the same set are left alone")
+})
+
+test('mannered: as written when the manner does not show, in the manner when it does, and always the same for a number', () => {
+  const line = 'Evening. I do {skill} mostly.'
   const warm = { name: 'warm', far: 2 } as const
   let plain = 0
   const tails = new Set<string>()
   for (let salt = 0; salt < 400; salt++) {
-    const said = mannered(line, warm, salt)
-    assert.equal(said, mannered(line, warm, salt))
+    const said = mannered(line, warm, 'self', salt)
+    assert.equal(said, mannered(line, warm, 'self', salt))
     if (said === line) { plain++; assert.equal(mannerShows(2, salt), false) } else {
-      assert.ok(said.startsWith(`${line} `) && MANNER_TAILS.warm.includes(said.slice(line.length + 1)), said)
+      assert.ok(said.startsWith(`${line} `) && MANNER_TAILS.warm.self.includes(said.slice(line.length + 1)), said)
       tails.add(said)
     }
   }
@@ -186,12 +257,12 @@ test('inManner and mannered: a reserved person drops a closing sentence that hol
   assert.equal(tails.size, 3, 'each of the three sentences is used')
 })
 
-test('what a model is told: three leanings in plain words, then the year and how they keep it, the mind and what moves them, in one line of at most 240 characters', () => {
+test('what a model is told: three leanings in plain words, then the year, how they keep it and that it explains nothing, the mind and what moves them, in one line of at most 280 characters', () => {
   assert.equal(natureFrame(SLOANE_NATURE), 'By nature you are very careful, very steady and warm.')
-  assert.equal(natureFact(SLOANE_NATURE), 'Born in a Fire Goat year; you keep that lightly. Your mind turns outward, feeling first. What moves you: to set things right, then to be needed.')
+  assert.equal(natureFact(SLOANE_NATURE), 'Born in a Fire Goat year, a custom you keep lightly; it explains nothing about you. Your mind turns outward, feeling first. What moves you: to set things right, then to be needed.')
   assert.equal(natureTold(SLOANE_NATURE), `${natureFrame(SLOANE_NATURE)} ${natureFact(SLOANE_NATURE)}`)
-  assert.equal(natureFact({ levels: [-2, -1, 3, 1, 2], drives: [5, 1, 4], year: 5, keeps: 2 }), 'Born in an Earth Snake year; you hold that dear. Your mind turns inward, intuition first. What moves you: to understand, then to set things right.')
-  assert.equal(NATURE_TOLD_MAX, 240)
+  assert.equal(natureFact({ levels: [-2, -1, 3, 1, 2], drives: [5, 1, 4], year: 5, keeps: 2 }), 'Born in an Earth Snake year, a custom you hold dear; it explains nothing about you. Your mind turns inward, intuition first. What moves you: to understand, then to set things right.')
+  assert.equal(NATURE_TOLD_MAX, 280)
   // Every nature there is: 7,776 sets of leanings, their drives under every tie, the longest years, each keeping.
   const longYears = Array.from({ length: 60 }, (_, y) => y).sort((a, b) => yearName(b).length - yearName(a).length || a - b).slice(0, 3)
   let longest = 0
@@ -202,13 +273,15 @@ test('what a model is told: three leanings in plain words, then the year and how
       const drives = drivesOf(levels, tie)
       for (const year of longYears) for (const keeps of [0, 1, 2] as Keeps[]) longest = Math.max(longest, natureTold({ levels, drives, year, keeps }).length)
     }
-    // The line never carries a letter code or a number: a model is told a person, not a label.
+    // The line never carries a letter code or a number: a model is told a person, not a label. And it always says that
+    // the year is no reason for anything: a model has read what every animal is said to be like.
     const told = natureTold({ ...base, levels, drives: drivesOf(levels, 0) })
     assert.doesNotMatch(told, /\d/)
-    assert.ok(!told.includes(mindOf(levels).letters), told)
+    assert.match(told, / year, a custom you [a-z ]+; it explains nothing about you\. /)
+    assert.doesNotMatch(told, /\b[EI][NS][FT][JP]\b/)
     assert.ok(!told.includes('\n'))
   }
-  assert.ok(longest <= NATURE_TOLD_MAX && longest > 200, `the longest is ${longest}`)
+  assert.ok(longest <= NATURE_TOLD_MAX && longest > 260, `the longest is ${longest}`)
 })
 
 test('the module is pure: no DOM, no engine, no clock, no randomness, no lookbehind, and it takes only the hash and the nature', () => {

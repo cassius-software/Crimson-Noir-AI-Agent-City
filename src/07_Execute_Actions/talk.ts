@@ -662,7 +662,7 @@ export class TalkController {
     if (how === 'voice') {
       this.#announce(lead)
       this.#emit()
-    } else this.#say(conv, openerFor(who, this.#host.hour?.() ?? Number.NaN), true, false, `${lead} `)
+    } else this.#say(conv, openerFor(who, this.#host.hour?.() ?? Number.NaN, conv.used), true, false, `${lead} `)
     return conv
   }
 

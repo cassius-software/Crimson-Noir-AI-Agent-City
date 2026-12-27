@@ -384,7 +384,7 @@ export class Roster {
       }
       case 'nature': {
         // A nature as kept (the Customizer's dials), words that change the one they have, or 'none' for their name's own.
-        if (value === null || value === 'none' || value === 'name') { next = { ...was, nature: null }; break }
+        if (value === null || (typeof value === 'string' && /^\s*(?:none|name)\s*$/i.test(value))) { next = { ...was, nature: null }; break }
         const nature = typeof value === 'string' ? parseNature(value, natureOfIdentity(was)) : validateNature(value)
         if (typeof nature === 'string') throw new Error(nature)
         if (!nature) throw new Error('not a nature this city keeps')

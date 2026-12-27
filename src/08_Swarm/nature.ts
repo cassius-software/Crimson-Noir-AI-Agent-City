@@ -6,22 +6,26 @@
  * nature is five leanings, and three readings of the person that fans of older systems of character will know.
  * - The five leanings (TRAITS) are the engine: company (reserved or outgoing), warmth (frank or warm), order
  *   (easygoing or careful), curiosity (practical or curious) and nerve (sensitive or steady). They are the five broad
- *   traits that a century of personality research keeps finding, under plain words of this city's own. Each is a
+ *   traits that personality research keeps finding, under plain words of this city's own. Each is a
  *   level of 1 to 3 one way or the other and never the dead middle: most people lean only a little (five in eight),
  *   some plainly (five in sixteen), a few strongly (one in sixteen), as scores do in life.
  * - Mind is the reading in Carl Jung's terms of 1921: turned outward or inward, and which two of his four faculties
  *   (thinking, feeling, sensation, intuition) come first and second; one of them judges and the other perceives, as
  *   he held. It is read off the leanings, as the studies say it can be: company gives the turn, warmth the judging
- *   faculty, curiosity the perceiving one. Which of the two leads follows the convention later writers hung on order;
- *   no study has borne that order out, so nothing in the city depends on it. The four letters after it are the
- *   shorthand many readers know, one letter a leaning.
+ *   faculty, curiosity the perceiving one. Which of the two leads follows the convention later writers hung on order,
+ *   which has had little support when it was tested: here it decides which is said first, and nothing else. It is
+ *   always told in Jung's own words.
+ *   The four-letter shorthand many readers know is understood where a player types it (mindSaid) and never shown: it
+ *   is the face of another owner's questionnaire, and nothing here is one.
  * - Drives is the reading in nine motives, three to each of three centres (gut, heart, head). A person has one from
- *   each centre, the strongest first. Each drive pulls on the leanings as the published comparisons of the nine-point
- *   tradition with the five traits found (DRIVES.votes), so a person's drives agree with how they act.
+ *   each centre, the strongest first. Each drive pulls on the leanings as nine studies of the nine-point tradition
+ *   and the five traits found, counted in one published review (DRIVES.votes), so a person's strongest drives agree
+ *   with how they lean; the third, the best of its centre, need not.
  * - Year is their birth year's place in the sixty-year count of the Chinese calendar: one of twelve animals from the
  *   year's branch and one of five phases from its stem, reckoned as the tradition reckons them. It is drawn apart
- *   from the leanings and never touches them: no study has found that a year makes a character, and the tests hold
- *   the two independent. What differs between people is how much they keep the count (keeps), which is a custom.
+ *   from the leanings and never touches them, and the tests hold the two independent: we found no study that tests
+ *   whether these years make a character, and the large one of birth signs found that those do not. What differs
+ *   between people is how much they keep the count (keeps), which is a custom.
  * A person of the crowd has the nature their row gives (natureOf), the same on every visit and every device, and
  * nothing is stored. An agent of the player's own has the nature their name gives (natureOfName) until the player
  * sets one (parseNature, validateNature; 08_Swarm/roster.ts keeps it). Sloane's is SLOANE_NATURE. A nature shades how
@@ -87,46 +91,69 @@ export function natureLine(levels: Levels): string {
 export const FACULTIES = ['thinking', 'feeling', 'sensation', 'intuition'] as const
 export type Faculty = (typeof FACULTIES)[number]
 
-/** A person's mind in Jung's terms: the turn, the two faculties in order, and the four-letter shorthand. */
+const judges = (f: Faculty): boolean => f === 'thinking' || f === 'feeling'
+/** The faculties that can come second to `first`: the two of the other kind. */
+export const secondsTo = (first: Faculty): readonly Faculty[] => FACULTIES.filter((f) => judges(f) !== judges(first))
+
+/** A person's mind in Jung's terms: the turn, and the faculty that leads and the one that helps, of the other kind. */
 export interface Mind {
   readonly outward: boolean
   readonly first: Faculty
   readonly second: Faculty
-  readonly letters: string
 }
+
+/** The sixteen minds: turned outward, then inward, by the faculty that leads and the one that helps. */
+export const MINDS: readonly Mind[] = Object.freeze(
+  [true, false].flatMap((outward) => FACULTIES.flatMap((first) => secondsTo(first).map((second) => Object.freeze({ outward, first, second })))),
+)
 
 /**
  * The mind a set of leanings reads as. Outward with company; feeling with warmth and thinking without; intuition
  * with curiosity and sensation without. The judging faculty leads for an outward, careful person and for an inward,
- * easygoing one, and the perceiving faculty for the other two: the convention of the sixteen-fold scheme, kept so the
- * letters and the faculties agree as its readers expect.
+ * easygoing one, and the perceiving faculty for the other two: the convention of the sixteen-fold scheme its readers
+ * expect.
  */
 export function mindOf(levels: Levels): Mind {
   const outward = levels[0] > 0
   const judging: Faculty = levels[1] > 0 ? 'feeling' : 'thinking'
   const perceiving: Faculty = levels[3] > 0 ? 'intuition' : 'sensation'
-  const settled = levels[2] > 0
-  const judgingFirst = outward === settled
-  const letters = `${outward ? 'E' : 'I'}${levels[3] > 0 ? 'N' : 'S'}${levels[1] > 0 ? 'F' : 'T'}${settled ? 'J' : 'P'}`
-  return Object.freeze({ outward, first: judgingFirst ? judging : perceiving, second: judgingFirst ? perceiving : judging, letters })
+  const judgingFirst = outward === levels[2] > 0
+  return Object.freeze({ outward, first: judgingFirst ? judging : perceiving, second: judgingFirst ? perceiving : judging })
 }
 
-/** The sixteen shorthands, in a fixed order. */
-export const MIND_LETTERS: readonly string[] = Object.freeze(
-  ['E', 'I'].flatMap((a) => ['N', 'S'].flatMap((b) => ['F', 'T'].flatMap((c) => ['J', 'P'].map((d) => `${a}${b}${c}${d}`)))),
-)
-
-/** A mind in one line: 'inward · intuition first, thinking second (INTJ)'. */
+/** A mind in one line: 'inward · intuition first, thinking second'. */
 export function mindLine(mind: Mind): string {
-  return `${mind.outward ? 'outward' : 'inward'} · ${mind.first} first, ${mind.second} second (${mind.letters})`
+  return `${mind.outward ? 'outward' : 'inward'} · ${mind.first} first, ${mind.second} second`
 }
 
-/** `levels` turned to read as the mind `letters` names: the four leanings change side where they must and keep how far they lean. */
-export function withMind(levels: Levels, letters: string): Levels | null {
-  const s = String(letters ?? '').trim().toUpperCase()
-  if (!MIND_LETTERS.includes(s)) return null
+/**
+ * `mind` with one part of it changed. Turned the other way, it keeps its faculties. A faculty put first keeps the one
+ * that helps where it can; where that is of the same kind, or is the one put first, the faculty that led helps
+ * instead. A second faculty of the first one's own kind changes nothing.
+ */
+export function turnedMind(mind: Mind, part: { readonly outward?: boolean; readonly first?: Faculty; readonly second?: Faculty }): Mind {
+  const outward = part.outward ?? mind.outward
+  const first = part.first ?? mind.first
+  const kept = judges(first) === judges(mind.first) ? mind.second : mind.first
+  const second = part.second !== undefined && judges(part.second) !== judges(first) ? part.second : kept
+  return Object.freeze({ outward, first, second })
+}
+
+/** `levels` turned to read as `mind`: the four leanings change side where they must and keep how far they lean. Null where it is no mind. */
+export function withMind(levels: Levels, mind: Mind): Levels | null {
+  if (!MINDS.some((m) => m.outward === mind?.outward && m.first === mind.first && m.second === mind.second)) return null
   const side = (level: Level, up: boolean): Level => (Math.abs(level) * (up ? 1 : -1)) as Level
-  return Object.freeze([side(levels[0], s[0] === 'E'), side(levels[1], s[2] === 'F'), side(levels[2], s[3] === 'J'), side(levels[3], s[1] === 'N'), levels[4]]) as Levels
+  const has = (f: Faculty): boolean => mind.first === f || mind.second === f
+  return Object.freeze([side(levels[0], mind.outward), side(levels[1], has('feeling')), side(levels[2], mind.outward === judges(mind.first)), side(levels[3], has('intuition')), levels[4]]) as Levels
+}
+
+/** The mind a typed four-letter shorthand names (any case), or null: a way in for readers who think in it, never a way out. */
+export function mindSaid(word: string): Mind | null {
+  const m = /^([ei])([ns])([ft])([jp])$/i.exec(String(word ?? '').trim())
+  if (!m) return null
+  const [, turn, perceiving, judging, settled] = m.map((x) => x.toLowerCase())
+  const levels = [turn === 'e' ? 1 : -1, judging === 'f' ? 1 : -1, settled === 'j' ? 1 : -1, perceiving === 'n' ? 1 : -1, 1] as const
+  return mindOf(levels)
 }
 
 /** The three centres a drive belongs to. */
@@ -135,11 +162,11 @@ export type Centre = (typeof CENTRES)[number]
 
 /**
  * One of the nine drives. `aim` is what the drive is for ('to understand'), `doing` the same as the person would say
- * it of themselves ('understanding how things work'). `votes` is how the published comparisons found people of that
- * point to stand on each of the five traits: of nine studies in the one systematic review of the field, how many
- * found them higher (a positive count) or lower (a negative one), in the order of TRAITS, with nerve counted as the
- * reverse of the review's fifth trait; 0 where fewer than five agreed. `pull` is those votes as a direction of length
- * 100, so no drive outweighs another by how many traits it touches.
+ * it of themselves ('understanding how things work'). `votes` is how people of that point were found to stand on each
+ * of the five traits: of the nine studies one published review of the field counts, how many found them higher (a
+ * positive count) or lower (a negative one), in the order of TRAITS, with nerve counted as the reverse of the
+ * review's fifth trait; 0 where fewer than five agreed. `pull` is those votes as a direction of length 100, so no
+ * drive outweighs another by how many traits it touches.
  */
 export interface Drive {
   readonly n: number
@@ -275,12 +302,15 @@ export function natureOf(row: number): Nature | null {
   return natureOfSeed(Math.imul(row, 0x9e3779b1) ^ ROW_SALT)
 }
 
-/** The nature a name gives (any case, so a rename that only changes capitals keeps it): what a roster agent has until the player sets one. */
-export function natureOfName(name: string): Nature {
+/** A name's own number (any case, so a rename that only changes capitals keeps it), a 32-bit whole number. */
+export function seedOfName(name: string): number {
   let h = 0x811c9dc5
   for (const ch of String(name ?? '').trim().toLowerCase()) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 0x01000193)
-  return natureOfSeed(h ^ 0x27d4eb2f)
+  return h ^ 0x27d4eb2f
 }
+
+/** The nature a name gives: what a roster agent has until the player sets one. */
+export const natureOfName = (name: string): Nature => natureOfSeed(seedOfName(name))
 
 /**
  * Sloane's own nature: warm, very careful, very steady, curious, and a little more outgoing than not. It is fixed, so
@@ -304,42 +334,45 @@ export function validateNature(raw: unknown): Nature | null {
 
 /**
  * `nature` with one thing changed, as a card's dials change it. Each returns a valid nature, or `nature` itself when
- * what was asked is not one (a level that is not a level, letters that name no mind, a drive that is not a drive).
+ * what was asked is not one (a level that is not a level, faculties that make no mind, a drive that is not a drive).
  * A changed leaning or mind lets the drives follow the leanings again, as the console's words do; a drive set by
- * hand stays until the next such change.
+ * hand stays until the next such change. What is asked for and already so changes nothing: `nature` itself comes back,
+ * so a press on the lit stop leaves the drives and the name's own nature alone.
  */
 export function withLevel(nature: Nature, trait: number, level: number): Nature {
-  if (!(Number.isInteger(trait) && trait >= 0 && trait < TRAITS.length) || !isLevel(level)) return nature
+  if (!(Number.isInteger(trait) && trait >= 0 && trait < TRAITS.length) || !isLevel(level) || nature.levels[trait] === level) return nature
   const levels = Object.freeze(nature.levels.map((v, i) => (i === trait ? level : v))) as unknown as Levels
   return Object.freeze({ ...nature, levels, drives: drivesOf(levels, 0) })
 }
 
-/** `nature` read as the mind `letters` name (withMind), the drives following. */
-export function withMindOf(nature: Nature, letters: string): Nature {
-  const levels = withMind(nature.levels, letters)
+/** `nature` with one part of its mind changed (turnedMind), the leanings turned to match and the drives following them. */
+export function withMindPart(nature: Nature, part: Parameters<typeof turnedMind>[1]): Nature {
+  const now = mindOf(nature.levels), next = turnedMind(now, part)
+  if (next.outward === now.outward && next.first === now.first && next.second === now.second) return nature
+  const levels = withMind(nature.levels, next)
   return levels ? Object.freeze({ ...nature, levels, drives: drivesOf(levels, 0) }) : nature
 }
 
 /** `nature` with drive `n` in the place of the drive of its centre: the order of the three centres is kept. */
 export function withDrive(nature: Nature, n: number): Nature {
   const d = DRIVES[n - 1]
-  if (!Number.isInteger(n) || !d) return nature
+  if (!Number.isInteger(n) || !d || nature.drives.includes(n)) return nature
   return Object.freeze({ ...nature, drives: Object.freeze(nature.drives.map((m) => (DRIVES[m - 1].centre === d.centre ? n : m))) as unknown as Drives })
 }
 
 /** `nature` with the drive of `centre` first, the other two in the order they had. */
 export function withLead(nature: Nature, centre: Centre): Nature {
   const lead = nature.drives.find((n) => DRIVES[n - 1].centre === centre)
-  if (lead === undefined) return nature
+  if (lead === undefined || lead === nature.drives[0]) return nature
   return Object.freeze({ ...nature, drives: Object.freeze([lead, ...nature.drives.filter((n) => n !== lead)]) as unknown as Drives })
 }
 
 /** `nature` born in the year at `place` of the count, or keeping the count as `keeps`. */
 export function withYear(nature: Nature, place: number): Nature {
-  return inCount(place) ? Object.freeze({ ...nature, year: place }) : nature
+  return inCount(place) && place !== nature.year ? Object.freeze({ ...nature, year: place }) : nature
 }
 export function withKeeps(nature: Nature, keeps: number): Nature {
-  return keeps === 0 || keeps === 1 || keeps === 2 ? Object.freeze({ ...nature, keeps }) : nature
+  return (keeps === 0 || keeps === 1 || keeps === 2) && keeps !== nature.keeps ? Object.freeze({ ...nature, keeps }) : nature
 }
 
 /** A nature as the console and a card show it: four lines. */
@@ -352,24 +385,42 @@ export function describeNature(nature: Nature): string[] {
   ]
 }
 
+/** Other words a player may type for a turn or a faculty. */
+const MIND_WORDS: ReadonlyMap<string, string> = new Map([
+  ['introvert', 'inward'], ['introverted', 'inward'], ['extravert', 'outward'], ['extraverted', 'outward'], ['extrovert', 'outward'], ['extroverted', 'outward'],
+  ['sensing', 'sensation'], ['intuitive', 'intuition'],
+])
+
+/** What 'drives' takes, with what each of the nine numbers stands for. */
+export const DRIVES_HELP = `drives are three numbers, one from each centre, the first the strongest: ${CENTRES.map((c) => `${c} ${centreDrives(c).map((n) => `${n} ${DRIVES[n - 1].aim}`).join(', ')}`).join('; ')}`
+
 const SIDE_WORDS = new Map<string, readonly [number, 1 | -1]>(TRAITS.flatMap((t, i) => [[POLES[t].low, [i, -1]] as const, [POLES[t].high, [i, 1]] as const]))
 
 /**
  * `base` changed as `text` asks, or a line saying what was not understood. The words, in any order, separated by
- * commas, spaces or 'and': a leaning by its word, plain, after 'a bit' or after 'very' ('very outgoing, a bit frank'); a mind
- * by its four letters ('INTJ': the four leanings change side as they must and keep how far they lean); 'drives' and
- * three numbers, one from each centre ('drives 5 1 4'); 'year' with a phase and an animal ('year fire horse'); and
- * 'keeps' with 'keenly', 'lightly' or 'little'. Drives the text does not name follow the leanings again whenever a
- * leaning or the mind changes.
+ * spaces, 'and' or any closing or pausing mark, a later one winning over an earlier: a leaning by its word, plain,
+ * after 'a bit' or after 'very' ('very outgoing, a bit frank'); a mind by its turn and its faculties ('inward,
+ * intuition first, thinking second', or any one of them: the four leanings change side as they must and keep how far
+ * they lean, so 'very outgoing, inward' leaves someone very reserved), or by the four-letter shorthand (mindSaid);
+ * 'drives' and three numbers, one from each centre ('drives 5 1 4'; 'drives' alone is answered with the nine); 'year'
+ * with a phase and an animal ('year fire horse'); and 'keeps' with 'keenly', 'lightly' or 'little'. Drives the text
+ * does not name follow the leanings again whenever a leaning or the mind changes.
  */
 export function parseNature(text: string, base: Nature): Nature | string {
-  const words = String(text ?? '').toLowerCase().replace(/[,;·]+/g, ' ').split(/\s+/).filter((w) => w && w !== 'and')
-  if (!words.length) return 'say what to change: a leaning (very outgoing), a mind (INTJ), drives 5 1 4, year fire horse, keeps keenly'
+  const words = String(text ?? '').toLowerCase().replace(/[,;:.!?·]+/g, ' ').split(/\s+/).filter((w) => w && w !== 'and')
+  if (!words.length) return 'say what to change: a leaning (very outgoing), a mind (outward, thinking first), drives 5 1 4, year fire horse, keeps keenly'
   const levels = [...base.levels] as Level[]
   let drives: Drives | null = null
   let year = base.year
   let keeps = base.keeps
   let leaned = false
+  /** Whether a faculty has been put first by this text: one named bare after it is the second. */
+  let led = false
+  const turn = (mind: Mind): void => {
+    const turned = withMind(levels as unknown as Levels, mind)
+    if (turned) for (let k = 0; k < levels.length; k++) levels[k] = turned[k]
+    leaned = true
+  }
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     let far = 2
@@ -378,21 +429,27 @@ export function parseNature(text: string, base: Nature): Nature | string {
     const side = SIDE_WORDS.get(words[at] ?? '')
     if (side) { levels[side[0]] = (far * side[1]) as Level; leaned = true; i = at; continue }
     if (at !== i) return `after '${words.slice(i, at).join(' ')}' comes a leaning: ${[...SIDE_WORDS.keys()].join(', ')}`
-    if (w === 'mind' && words[i + 1] !== undefined) { i++ }
-    const letters = words[i].toUpperCase()
-    if (MIND_LETTERS.includes(letters)) {
-      const turned = withMind(levels as unknown as Levels, letters)!
-      for (let k = 0; k < levels.length; k++) levels[k] = turned[k]
-      leaned = true
+    if (w === 'mind' && words[i + 1] !== undefined) i++
+    const now = mindOf(levels as unknown as Levels)
+    const short = mindSaid(words[i])
+    if (short) { turn(short); led = true; continue }
+    const part = MIND_WORDS.get(words[i]) ?? words[i]
+    if (part === 'outward' || part === 'inward') { turn(turnedMind(now, { outward: part === 'outward' })); continue }
+    const faculty = FACULTIES.find((f) => f === part)
+    if (faculty) {
+      const said = words[i + 1] === 'first' || words[i + 1] === 'second' ? words[++i] : led ? 'second' : 'first'
+      if (said === 'first') { turn(turnedMind(now, { first: faculty })); led = true; continue }
+      if (!secondsTo(now.first).includes(faculty)) return `${now.first} is helped by a faculty of the other kind: ${secondsTo(now.first).join(' or ')}`
+      turn(turnedMind(now, { second: faculty }))
       continue
     }
-    if (w === 'mind') return `a mind is four letters, one of ${MIND_LETTERS.join(' ')}`
+    if (w === 'mind') return `a mind is a turn and two faculties (inward, intuition first, thinking second): outward or inward; ${FACULTIES.join(', ')}`
     if (w === 'drives' || w === 'drive') {
       // Three numbers as three words ('5 1 4') or run together in one ('5-1-4', '514').
       const joined = /^[1-9][^0-9]*[1-9][^0-9]*[1-9]$/.test(words[i + 1] ?? '')
       const said = joined ? [...words[i + 1].replace(/[^0-9]/g, '')] : words.slice(i + 1, i + 4)
       const picked = validateDrives(said.map(Number))
-      if (!picked) return `drives are three numbers, one from each centre: gut ${centreDrives('gut').join(' ')}, heart ${centreDrives('heart').join(' ')}, head ${centreDrives('head').join(' ')}`
+      if (!picked) return DRIVES_HELP
       drives = picked
       i += joined ? 1 : 3
       continue
@@ -411,7 +468,7 @@ export function parseNature(text: string, base: Nature): Nature | string {
       i++
       continue
     }
-    return `not a word for a nature: '${w}'`
+    return `not a word for a nature: '${w.length > 24 ? `${w.slice(0, 23)}…` : w}'`
   }
   const kept = validateLevels(levels)
   if (!kept) return 'that leaves the leanings unusable'

@@ -7,7 +7,7 @@
  * one of the player's own agents and never on the player's own; what they show is the nature in force, the name's own
  * until one is set; every press hands the roster one whole nature made by the pure rules (08_Swarm/nature.ts), never a
  * level or a number of the component's own; the dials are folded until asked for; and every control is a button in a
- * labelled group, so a finger, a keyboard, a pad's menu and switch scanning reach it. These are pins on the source,
+ * labelled group, so a finger, a mouse, a keyboard and switch scanning reach it. These are pins on the source,
  * read as text; what a browser must show is the smoke test's `desktop` and `lite` scenarios (tools/browser/smoke.mjs),
  * whose selectors are pinned here too.
  * What breaks if it is removed? An edit to the card could offer the dials for the player, or drop a refusal, with
@@ -49,20 +49,22 @@ test('a press goes to the roster, which validates and keeps it, and a refusal is
   assert.doesNotMatch(DIALS, /localStorage|sessionStorage|fetch\(|Date\b|Math\.random/)
 })
 
-test('the dials are folded until asked for, so the look below stays near and a pad steps past two buttons, not eighty', () => {
+test('the dials are folded until asked for, so the look below stays near and a keyboard or a switch steps past two buttons, not seventy', () => {
   assert.match(DIALS, /onClick=\{\(\) => setOpen\(!open\)\} aria-expanded=\{open\} aria-controls=\{dials\} /)
-  assert.match(DIALS, /<div id=\{dials\} hidden=\{!open\} data-nature-dials>\n\s+\{open && \(/, 'folded, no dial is on the page for a pad, a scan or a reader to walk through')
+  assert.match(DIALS, /<div id=\{dials\} hidden=\{!open\} data-nature-dials>\n\s+\{open && \(/, 'folded, no dial is on the page for a key, a scan or a reader to walk through')
   const shut = DIALS.slice(0, DIALS.indexOf('{open && ('))
   assert.equal(count(shut, '<button'), 2, 'the name\'s own, and the fold')
   assert.match(shut, /data-nature-says/, 'what the nature reads as is there either way')
 })
 
 test('every press hands one whole nature, made by the pure rules or null for the name\'s own', () => {
-  const handed = [...DIALS.matchAll(/onClick=\{\(\) => onChange\((.*?)\)\} /g)].map((m) => m[1])
+  const handed = [...DIALS.matchAll(/onClick=\{\(\) => (?:onChange|put)\((.*?)\)\} /g)].map((m) => m[1])
   assert.deepEqual(handed, [
     'null',
     'withLevel(nature, i, level)',
-    'withMindOf(nature, letters)',
+    "withMindPart(nature, { outward: turn === 'outward' })",
+    'withMindPart(nature, { first: faculty })',
+    'withMindPart(nature, { second: faculty })',
     'withDrive(nature, n)',
     'withLead(nature, centre)',
     'withYear(nature, yearNamed(p, animal))',
@@ -70,12 +72,15 @@ test('every press hands one whole nature, made by the pure rules or null for the
     'withKeeps(nature, k)',
   ])
   assert.equal(count(DIALS, 'onClick='), handed.length + 1, 'the only other press is the fold')
+  // Everything but the way back to the name's own goes through `put`, so a press on what is chosen already is no change.
+  assert.match(DIALS, /const put = \(next: Nature\): void => \{ if \(next !== nature\) onChange\(next\) \}\n/)
+  assert.deepEqual(DIALS.match(/onClick=\{\(\) => onChange\([^)]*\)/g), ['onClick={() => onChange(null)'])
 })
 
 test('every control is a button in a labelled group that says what is chosen, and nothing here is a list or a field', () => {
   assert.doesNotMatch(DIALS, /<(?:select|option|input|textarea|a|svg|img)\b/)
   const buttons = DIALS.match(/<button\b[^\n]*/g) ?? []
-  assert.equal(buttons.length, 9)
+  assert.equal(buttons.length, 11)
   for (const b of buttons) {
     assert.match(b, /^<button (?:key=\{\w+\} )?type="button" /, b.slice(0, 80))
     assert.match(b, /role="radio" aria-checked=\{|aria-pressed=\{!own\}|aria-expanded=\{open\}/, b.slice(0, 80))
@@ -84,7 +89,7 @@ test('every control is a button in a labelled group that says what is chosen, an
   assert.match(DIALS, /aria-label=\{cap\(traitWord\(trait, level\)\)\}/)
   assert.match(DIALS, /<span aria-hidden="true">\{MARKS\[Math\.abs\(level\)\]\}<\/span>/)
   const groups = DIALS.match(/<div\b[^\n]*role="radiogroup"[^\n]*/g) ?? []
-  assert.equal(groups.length, 7)
+  assert.equal(groups.length, 9)
   for (const g of groups) assert.match(g, / aria-label=(?:"[^"]+"|\{`[^`]+`\})/, g.slice(0, 120))
 })
 
@@ -93,14 +98,18 @@ test('a leaning\'s six stops stand on one row on the narrowest phone: a stop giv
   assert.match(DIALS, /<div className=\{`@container mt-3 /, 'the card\'s own width decides, so a larger text size does too')
   const stop = (DIALS.match(/<button key=\{level\}[^\n]*/) ?? [''])[0]
   assert.match(stop, /className=\{`\$\{STOP\} \$\{pill\}`\}/, 'the pill still sets how tall it is (--noir-hit)')
+  // Two halves side by side where the card has 12 rem of its own; under that each half stands under its own word.
+  assert.match(DIALS, /const LEANING = 'grid grid-cols-1 [^']*@min-\[12rem\]:grid-cols-2 [^']*@min-\[31rem\]:grid-cols-\[5rem_auto_auto_1fr\]/)
+  assert.match(DIALS, /\{SIDES\.map\(\(levels, high\) => \(\n\s*<Fragment key=\{levels\[0\]\}>\n\s*<span [^\n]*\{high \? POLES\[trait\]\.high : POLES\[trait\]\.low\}<\/span>\n\s*<div /)
   // The voice row above wraps on a phone, as every other row does, rather than pushing the whole tab sideways.
   assert.match(fn('AgentEditor'), /change\('voice', voiceText\) \}\} className="flex flex-wrap items-center gap-1\.5">/)
 })
 
 test('every stop there is can be reached: the rows, minds, drives, phases, animals and keepings come from the rules\' own lists', () => {
-  for (const list of ['TRAITS.map(', 'SIDES.map(', 'levels.map(', 'MIND_LETTERS.map(', 'centreDrives(centre).map(', 'PHASES.map(', 'ANIMALS.map(', 'KEEPS_SHORT.map(']) assert.equal(count(DIALS, list), 1, list)
+  for (const list of ['TRAITS.map(', 'SIDES.map(', 'levels.map(', 'TURNS.map(', 'FACULTIES.map(', 'secondsTo(mind.first).map(', 'centreDrives(centre).map(', 'PHASES.map(', 'ANIMALS.map(', 'KEEPS_SHORT.map(']) assert.equal(count(DIALS, list), 1, list)
   assert.equal(count(DIALS, 'CENTRES.map('), 2, 'the drives by centre, and which centre leads')
   assert.match(DIALS, /const SIDES = \[LEVELS\.slice\(0, 3\), LEVELS\.slice\(3\)\] as const\n/, 'both sides, three stops each')
+  assert.match(DIALS, /const TURNS = \['outward', 'inward'\] as const\n/)
   assert.equal(LEVELS.length, 6)
 })
 

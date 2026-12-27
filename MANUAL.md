@@ -2197,22 +2197,23 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   pronouns (they/them, she/her, he/him, any), a role in your words (one line, at most 48 characters, held to the same
   14A screen as names), a voice (one of twelve profiles, six that lean neither way, three lighter, three deeper, or a
   voice name your speech provider lists), a nature, and a look over the same wardrobe. **Hear** says a line in that
-  voice: a profile shapes the browser's offline voice; a provider voice is said by the provider at your head.
-  **Nature** (`NatureEditor.tsx`) is who they are apart from what they do (see Their nature under Talking to people). It
-  starts as the one their name gives, and the tab says what it reads as, with a line they would say of themselves. **Set
-  it yourself** opens the dials, every one a button: five rows of six stops for the leanings (one, two or three marks to
-  either side, and no middle), the sixteen minds, a drive each from the gut, the heart and the head with which one comes
-  first, and the birth year's phase, its animal and how keenly they keep the count. Setting a leaning or a mind lets the
-  drives follow it; a drive you choose stays until you do. **As their name gives** goes back to the first one.
-  `agent hire <name> [<skill>]` in the console asks someone nearby with that skill over as them, dresses that pedestrian in the
-  agent's look, and from then on their prompts are told who they are ("You go by Nova (she/her), a quant analyst.")
-  and `say` speaks them in their provider voice. A hire lasts while that person stays with you: one who leaves or is
-  dismissed is let go and dressed as the city dresses them, and no hire outlasts the visit. An agent can also be posted
-  at an agent workstation in a home you own (Furnishing, Staff tab): they stand there between visits and step away
-  while hired. The roster itself is kept
-  in this browser only (key `civic-simulation:roster:v1`); every stored record is validated on the way in. Forget
-  removes an agent from the roster and dresses their pedestrian as the city does; it does not break the tether
-  (`recruit dismiss` does).
+  voice: a profile shapes the browser's offline voice; a provider voice is said by the provider at your head. **Nature**
+  (`NatureEditor.tsx`) is who they are apart from what they do (see Their nature under Talking to people). It starts as
+  the one their name gives, and the tab says what it reads as, with a line they would say of themselves. **Set it
+  yourself** opens the dials, every one a button: five rows of six stops for the leanings (one, two or three marks to
+  either side, and no middle), the mind in three small groups (which way it turns, what comes first and what helps it),
+  a drive each from the gut, the heart and the head with which one comes first, and the birth year's phase, its animal
+  and how keenly they keep the count. Setting a leaning or the mind lets the drives follow it; a drive you choose stays
+  until you do that again. A press on what is already lit changes nothing, and **As their name gives** goes back to the
+  first one. Where the screen is narrow for the text size, the labels stand above their rows, and narrower still each
+  side of a leaning has its word over its own three stops. `agent hire <name> [<skill>]` in the console asks someone
+  nearby with that skill over as them, dresses that pedestrian in the agent's look, and from then on their prompts are
+  told who they are ("You go by Nova (she/her), a quant analyst.") and `say` speaks them in their provider voice. A hire
+  lasts while that person stays with you: one who leaves or is dismissed is let go and dressed as the city dresses them,
+  and no hire outlasts the visit. An agent can also be posted at an agent workstation in a home you own (Furnishing,
+  Staff tab): they stand there between visits and step away while hired. The roster itself is kept in this browser only
+  (key `civic-simulation:roster:v1`); every stored record is validated on the way in. Forget removes an agent from the
+  roster and dresses their pedestrian as the city does; it does not break the tether (`recruit dismiss` does).
 - **Limits.** Recruits who are not on your roster are not dressed automatically, though `look show <agent>`
   reads what any pedestrian wears. A voice profile shapes only the browser's voice (pitch and rate); a provider
   voice is the provider's to sound like. The tie's cloth, the bag's leather, the skirt suit's hose and the iris keep
@@ -2628,12 +2629,13 @@ maximised stood scrolled up at an older line until the next Enter.
 - `memory` says where the swarm's memory is kept, how many people it holds, and what each person tethered now
   remembers; `memory <agent>` lists one pedestrian's episodes (see The swarm's memory below).
 - `agent` lists your agents; `agent new <name>` adds one; `agent <name> pronouns|role|voice|look|name|nature <value...>`
-  sets one field (a look as a code from the wardrobe; a nature in words, any of them in one line: a leaning as `very
-  outgoing`, `careful` or `a bit frank`, a mind as its four letters, `drives 5 1 4`, `year fire horse`, `keeps
-  keenly|lightly|little`, or `none` for the nature their name gives; see Their nature under Talking to people); `agent
-  hire <name> [<skill>]` asks someone with that skill (the first skill unless named) over as them; `agent dismiss
-  <name>` lets them go; `agent forget <name>` removes them; `agent voices` lists the twelve profiles (see The character
-  customizer).
+  sets one field (a look as a code from the wardrobe; a nature in words, any of them in one line and a later one winning
+  over an earlier: a leaning as `very outgoing`, `careful` or `a bit frank`, a mind as `outward, thinking first,
+  intuition second` or any one part of it, `drives 5 1 4` (`drives` alone prints what the nine are), `year fire horse`,
+  `keeps keenly|lightly|little`, or `none` for the nature their name gives; the four-letter shorthand some readers think
+  in is understood when you type it and is shown nowhere; see Their nature under Talking to people); `agent hire <name>
+  [<skill>]` asks someone with that skill (the first skill unless named) over as them; `agent dismiss <name>` lets them
+  go; `agent forget <name>` removes them; `agent voices` lists the twelve profiles (see The character customizer).
 - `sloane` says whether Sloane speaks, in which tier, and in which voice; `sloane on|off` switches the voice (the
   card stays); `sloane voice <name>` prefers a browser voice by name or a word of it; `sloane voices` lists the
   browser's offline voices; `sloane say <text...>` has Sloane say a line now (see Onboarding and the spatial HUD).
@@ -3339,34 +3341,43 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
 - **Their nature.** Everyone has one (`08_Swarm/nature.ts`, `natureTalk.ts`): five leanings and three readings of them.
   The leanings are company (reserved or outgoing), warmth (frank or warm), order (easygoing or careful), curiosity
   (practical or curious) and nerve (sensitive or steady): the five broad traits personality research keeps finding,
-  under plain words. Each leans a little, plainly or strongly one way and never sits in the dead middle; in a crowd five
-  people in eight lean a little, five in sixteen plainly and one in sixteen strongly. The **mind** is the reading in
-  Carl Jung's terms of 1921: turned outward or inward, and which two of thinking, feeling, sensation and intuition come
-  first and second (one judges, the other perceives), read off the leanings, with the four-letter shorthand many readers
-  know after it. The **drives** are three of nine motives, one each from the gut, the heart and the head, the strongest
-  first; each motive pulls on the leanings the way nine published comparisons found, so a person's drives agree with how
-  they come across. The **year** is the birth year's place in the sixty-year count of the Chinese calendar, an animal
-  and a phase (`Fire Horse`), reckoned as the calendar reckons it (1984 began the count again with a Wood Rat year) and
-  drawn apart from the leanings, which it never touches: the largest study of signs found they predict neither
-  personality nor work, so here a year is a custom people keep keenly, lightly or hardly at all, and never a cause. A
-  person of the crowd has the nature their number gives, the same on every visit and every device, and nothing is
-  stored; one of your own agents has the nature their name gives until you set one (the dials on their tab of the
-  wardrobe card, see Your agents under The character customizer, or `agent <name> nature …` under Ring-0 console), kept
-  on this device with the rest of their record. Ask and they tell you: their sign ("what's your
-  sign?", "what year were you born?"), their mind ("what are you like?", "how do you think?") or what drives them ("what
-  gets you up in the morning?"). The script answers those three, never a model, in three lines each built from the
-  person's own year and keeping, the two faculties of their mind, and their drives; nobody recites a code or a number.
-  Their manner is the strongest of company, warmth and nerve, the three a listener can tell from a few sentences: a
-  reserved person leaves off a closing sentence, and an outgoing, warm, frank, steady or sensitive one adds a short one
-  of their own ("Glad you stopped.", "No point dressing it up.", "No rush."), on one line in four for a slight leaning,
-  two for a plain one and three for a strong one, the same on every visit. A line that tells you where to turn, a
-  goodbye, a refusal and an answer about their nature are said as written. A model that answers for them is told one
-  more line, at most 240 characters: three leanings in plain words ("a bit", "very"), their year and how they keep it,
-  their mind and what moves them. A nature shades how someone talks. It never decides what anyone can do (skills and
-  leanings are drawn apart, so no trade has a temperament), and nothing here reads, scores or types you. Sloane's own
-  nature is fixed (warm, very careful, very steady, curious) and her wording does not use it yet. Unverified: how the
-  manners sound in a real voice, and whether a small model holds to the line it is told (studies found large models do
-  and small ones barely).
+  under plain words. Each leans a little, plainly or strongly one way and never sits in the dead middle; on each of them
+  five people in eight lean a little, five in sixteen plainly and one in sixteen strongly. The **mind** is the reading
+  in Carl Jung's terms of 1921: turned outward or inward, and which two of thinking, feeling, sensation and intuition
+  come first and second (one judges, the other perceives), read off the leanings. The **drives** are three of nine
+  motives, the strongest first, one from each centre. From the gut: to set things right (1), to hold one's own (8) or to
+  keep the peace (9). From the heart: to be needed (2), to get ahead (3) or to stay true to oneself (4). From the head:
+  to understand (5), to know where one stands (6) or to try everything once (7). Each pulls on the leanings the way nine
+  studies found that one published review counts, so a person's strongest drives agree with how they lean; the third,
+  the best of its centre, need not. The **year** is the birth year's place in the sixty-year count of the Chinese
+  calendar, an animal and a phase (`Fire Horse`), reckoned as the calendar reckons it (1984 began the count again with a
+  Wood Rat year) and drawn apart from the leanings, which it never touches. A large study in China found that Western
+  star signs predict neither personality nor work, and we found no study that tests the year animals themselves; here a
+  year is a custom people keep keenly, lightly or hardly at all, and never a cause. A person of the crowd has the nature
+  their number gives, the same on every visit and every device, and nothing is stored; one of your own agents has the
+  nature their name gives until you set one (the dials on their tab of the wardrobe card, see Your agents under The
+  character customizer, or `agent <name> nature …` under Ring-0 console), kept on this device with the rest of their
+  record. Ask and they tell you: their sign ("what's your sign?", "what year were you born?"), their mind ("what are you
+  like?", "how do you think?") or what drives them ("what gets you up in the morning?"). When you talk with someone in
+  the street the script answers those three, never a model, in three lines each built from the person's own year and
+  keeping, the two faculties of their mind, and their drives; nobody recites a code or a number. It knows many ways of
+  asking, not every one: a question it does not take for one of the three is answered as any other question is. The
+  console's `ask` goes by a skill and is told nothing of a nature. An agent you gave a provider voice says these lines,
+  as every other line of theirs, in that voice, so the words go to that provider. Their manner is the strongest of
+  company, warmth and nerve, the three that judges could tell apart in short generated passages. A reserved person
+  leaves off a closing sentence the line can spare, never one that names Sloane or says what to ask next. Otherwise a
+  person adds a short sentence of their manner's own, written for the moment: "It's good to see you." at a greeting, "No
+  point dressing it up." of their work, "No rush.", each at most once a conversation. The manner shows on one line in
+  four that has room for it for a slight leaning, two for a plain one and three for a strong one, the same on every
+  visit. A line that tells you where to turn, a goodbye, a refusal and an answer about their nature are said as written.
+  A model that answers for them is told one more line, at most 280 characters: three leanings in plain words ("a bit",
+  "very"), their year, how they keep it and that it explains nothing about them, their mind and what moves them. A
+  nature shades how someone talks. It never decides what anyone can do (skills and leanings are drawn apart, so no trade
+  has a temperament), and nothing here reads, scores or types you. Sloane's own nature is fixed (warm, very careful,
+  very steady, curious), but her wording does not use it yet, and asked about it on her card she answers from her model,
+  which is not told. Unverified: how the manners sound in a real voice, and whether a small model holds to the line it
+  is told (in one study such a line moved what large models write; smaller ones moved less on questionnaires, and their
+  writing was not tested).
 - **Voices and captions.** With the city's sound on (whatever `sloane off` says), a hired agent you gave a provider
   voice is heard at their head, with the walls and the room, as `say` is; everyone else speaks in an offline browser
   voice of their own (never the one Sloane uses, where the device has another), quieter with distance, and a caption
@@ -3393,18 +3404,19 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   speech provider you set up (see Speech); passers-by never use it.
 - **Names (the town preview).** Opened with `?town=1`, the people of the crowd go by a name that stays
   (`08_Swarm/resident.ts`): the crowd row picks one of 4,096 pairs of a given and a family name from two lists of 64
-  made for this city, the same on every visit and every device and different for each of the first 4,095 people.
-  That covers the Lite profile's crowd (2,500); the other crowds are larger (5,000 to 14,000, and 32,768 on a
-  workstation, unless the link sets one), so there the names come round again, up to four people to a name at 14,000
-  and eight at 32,768, and the number in the panel tells two of them apart. The label and the **Talk to …** chip show the name (`Nasim Lindrow`), and the line
-  under it says what the person is doing now: `Out walking`, `Waiting to cross`, `Crossing`, `Stepping back`,
-  `Coming over`, `Standing by`, `At work` (with the room for someone at a station: `Rust · At work, Fleet Bay`) or
-  `To or from work`. It is read from the crowd a few times a second and changes only once the same new reading has
-  stood two scans. The panel is headed by the name with its number beside it (`No. 1234`); the transcript and the
-  screen reader use the given name (`Nasim:`), and the HUD's message reads "Nasim Lindrow walked on." Someone you
-  asked over keeps today's line under their name, and a hired agent keeps the name and the line you gave them.
-  Captions (`[Pedestrian 1234 (Rust) speaking]`), a voice at a head, the AI model's prompt and the console still use
-  the number. Without `?town=1` nothing here changes.
+  made for this city, the same on every visit and every device and different for each of the first 4,095 people. That
+  covers the Lite profile's crowd (2,500); the other crowds are larger (5,000 to 14,000, and 32,768 on a workstation,
+  unless the link sets one), so there the names come round again, up to four people to a name at 14,000 and eight at
+  32,768, and the number in the panel tells two of them apart. The label and the **Talk to …** chip show the name
+  (`Nasim Lindrow`), and the line under it says what the person is doing now: `Out walking`, `Waiting to cross`,
+  `Crossing`, `Stepping back`, `Coming over`, `Standing by`, `At work` (with the room for someone at a station: `Rust ·
+  At work, Fleet Bay`) or `To or from work`. It is read from the crowd a few times a second and changes only once the
+  same new reading has stood two scans. The panel is headed by the name with its number beside it (`No. 1234`); the
+  transcript and the screen reader use the given name (`Nasim:`), and the HUD's message reads "Nasim Lindrow walked on."
+  Someone you asked over keeps today's line under their name, and a hired agent keeps the name and the line you gave
+  them. Captions (`[Pedestrian 1234 (Rust) speaking]`), a voice at a head, the AI model's prompt and the console still
+  use the number. Without `?town=1` nothing here changes. The people of the city are invented. Any likeness to a real
+  person is a coincidence.
 - **Not here.** Talking in a headset or as players 2 to 4 of a split screen; shop clerks and home staff; a pad held
   left-handed and read without its d-pad has no talk button (the chip and a greeting still work). Real browser voices,
   screen readers, phones, Safari and Firefox are unverified, and so are a partner's head turning, seen in a running city

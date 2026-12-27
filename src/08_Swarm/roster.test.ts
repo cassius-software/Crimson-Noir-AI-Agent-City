@@ -70,7 +70,7 @@ test('a record holds only what the page can show: name, pronouns, role (one admi
   const set: Nature = { levels: [3, -1, 2, -2, 1], drives: [7, 3, 8], year: 42, keeps: 2 }
   assert.deepEqual(describeIdentity({ name: 'Kai', pronouns: 'any', role: '', voice: 'even', look: null, agent: null, nature: set }).slice(4), [
     '  nature very outgoing, careful, practical, a bit frank, a bit steady',
-    '  mind   outward · thinking first, sensation second (ESTJ)',
+    '  mind   outward · thinking first, sensation second',
     '  drives 7 · 3 · 8: to try everything once, to get ahead, to hold one\'s own',
     '  year   Fire Horse (keeps the count keenly)',
   ])
@@ -101,8 +101,9 @@ test('a nature on the roster: kept and read back, set by words or as a whole, cl
   assert.throws(() => r.set('Nova', 'nature', 'very loud'), /after 'very' comes a leaning/)
   assert.throws(() => r.set('Nova', 'nature', 'drives 1 8 9'), /one from each centre/)
   assert.deepEqual(r.get('Nova')?.nature, whole, 'a refused change changes nothing')
-  // 'none' gives the name's own back; a rename then carries no set nature along, and takes the new name's.
-  for (const none of ['none', 'name', null]) {
+  // 'none' gives the name's own back, in any case, as a phone's keyboard capitals it; a rename then carries no set
+  // nature along, and takes the new name's.
+  for (const none of ['none', 'None', ' NONE ', 'name', 'Name', null]) {
     r.set('Nova', 'nature', whole)
     assert.equal(r.set('Nova', 'nature', none).nature, null)
   }
@@ -116,8 +117,8 @@ test('a nature on the roster: kept and read back, set by words or as a whole, cl
   // The console's bridge: the changed record comes back with its nature's four lines.
   const b = agentBridge(new Roster(memoryStore()), { recruit: () => Promise.resolve({ ok: false, message: 'nobody near' }), wear: () => true, skills: () => ['Rust'] })
   b.add('Kai')
-  const lines = b.set('Kai', 'nature', 'INTJ, drives 5 1 4, year water rat')
-  assert.ok(lines.some((l) => l.includes('(INTJ)')) && lines.some((l) => l.includes('drives 5 · 1 · 4')) && lines.some((l) => l.includes('Water Rat')), lines.join('\n'))
+  const lines = b.set('Kai', 'nature', 'inward, intuition first, thinking second, drives 5 1 4, year water rat')
+  assert.ok(lines.some((l) => l.endsWith('inward · intuition first, thinking second')) && lines.some((l) => l.includes('drives 5 · 1 · 4')) && lines.some((l) => l.includes('Water Rat')), lines.join('\n'))
   assert.ok(!lines.some((l) => l.includes('the nature their name gives')))
 })
 

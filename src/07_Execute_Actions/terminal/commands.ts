@@ -1332,7 +1332,7 @@ function lanesOf(b: TerminalBridge): LanesBridge {
 
 const AGENT_FIELDS = ['pronouns', 'role', 'voice', 'look', 'name', 'nature'] as const
 /** What `agent <name> nature` takes (08_Swarm/nature.ts parseNature reads the words; this file imports nothing of the swarm's). */
-const NATURE_USAGE = 'usage: agent <name> nature <words|none> (a leaning: very outgoing, careful, a bit frank; a mind: INTJ; drives 5 1 4; year fire horse; keeps keenly|lightly|little)'
+const NATURE_USAGE = 'usage: agent <name> nature <words|none> (a leaning: very outgoing, careful, a bit frank; a mind: outward, thinking first, intuition second; drives 5 1 4, or drives alone for what the nine are; year fire horse; keeps keenly|lightly|little)'
 type AgentField = (typeof AGENT_FIELDS)[number]
 const isAgentField = (v: string): v is AgentField => (AGENT_FIELDS as readonly string[]).includes(v)
 

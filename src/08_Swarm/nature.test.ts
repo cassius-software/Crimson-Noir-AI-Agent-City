@@ -19,10 +19,10 @@ import { fileURLToPath } from 'node:url'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
 import {
-  ANIMALS, CENTRES, DRIVES, FACULTIES, KEEPS_WORDS, LEVELS, MIND_LETTERS, PHASES, POLES, SLOANE_NATURE, TRAITS, YEARS, centreDrives, describeNature,
-  driveScore, drivesLine, drivesOf, isLevel, mindLine, mindOf, natureLine, natureOf, natureOfName, natureWords, parseNature, traitWord, validateDrives,
-  validateLevels, validateNature, withDrive, withKeeps, withLead, withLevel, withMind, withMindOf, withYear, yearAnimal, yearName, yearNamed, yearPhase, yearPlace,
-  type Level, type Levels, type Nature,
+  ANIMALS, CENTRES, DRIVES, DRIVES_HELP, FACULTIES, KEEPS_WORDS, LEVELS, MINDS, PHASES, POLES, SLOANE_NATURE, TRAITS, YEARS, centreDrives, describeNature,
+  driveScore, drivesLine, drivesOf, isLevel, mindLine, mindOf, mindSaid, natureLine, natureOf, natureOfName, natureWords, parseNature, secondsTo, seedOfName, traitWord,
+  turnedMind, validateDrives, validateLevels, validateNature, withDrive, withKeeps, withLead, withLevel, withMind, withMindPart, withYear, yearAnimal,
+  yearName, yearNamed, yearPhase, yearPlace, type Faculty, type Level, type Levels, type Mind, type Nature,
 } from './nature.ts'
 
 /** A crowd large enough to count shares in: the rows a full city has, and more. */
@@ -83,7 +83,7 @@ test('natureOf: a pedestrian row\'s own nature, the same on every visit, frozen 
   assert.deepEqual(natureOf(4242), { levels: [-1, 1, 1, 1, 2], drives: [5, 9, 2], year: 2, keeps: 2 })
   assert.deepEqual(describeNature(natureOf(4242)!), [
     'nature steady, a bit reserved, a bit warm, a bit careful, a bit curious',
-    'mind   inward · intuition first, feeling second (INFJ)',
+    'mind   inward · intuition first, feeling second',
     'drives 5 · 9 · 2: to understand, to keep the peace, to be needed',
     'year   Fire Tiger (keeps the count keenly)',
   ])
@@ -150,56 +150,90 @@ test('the leanings are independent of one another, of a person\'s skills and of 
   for (const name of ['mindOf', 'drivesOf', 'driveScore', 'traitWord', 'natureWords']) assert.doesNotMatch(body(name), /year|keeps|ANIMALS|PHASES/, `${name} reads nothing of the year`)
 })
 
+/**
+ * The sixteen minds by the shorthand a reader may type for each: its turn and its first and second faculty. The
+ * product takes it as an answer and never shows it.
+ */
+const TYPED: Readonly<Record<string, readonly [boolean, Faculty, Faculty]>> = {
+  ESTJ: [true, 'thinking', 'sensation'], ENTJ: [true, 'thinking', 'intuition'], ESFJ: [true, 'feeling', 'sensation'], ENFJ: [true, 'feeling', 'intuition'],
+  ESTP: [true, 'sensation', 'thinking'], ESFP: [true, 'sensation', 'feeling'], ENTP: [true, 'intuition', 'thinking'], ENFP: [true, 'intuition', 'feeling'],
+  ISTJ: [false, 'sensation', 'thinking'], ISFJ: [false, 'sensation', 'feeling'], INTJ: [false, 'intuition', 'thinking'], INFJ: [false, 'intuition', 'feeling'],
+  ISTP: [false, 'thinking', 'sensation'], INTP: [false, 'thinking', 'intuition'], ISFP: [false, 'feeling', 'sensation'], INFP: [false, 'feeling', 'intuition'],
+}
+const mind = (outward: boolean, first: Faculty, second: Faculty): Mind => ({ outward, first, second })
+
 test('the mind: turned outward or inward, one faculty that judges and one that perceives, in the order the sixteen-fold convention gives', () => {
   assert.deepEqual(FACULTIES, ['thinking', 'feeling', 'sensation', 'intuition'])
-  assert.equal(MIND_LETTERS.length, 16)
-  assert.equal(new Set(MIND_LETTERS).size, 16)
-  // The sixteen, each with its turn and its first and second faculty.
-  const WANT: Record<string, [boolean, string, string]> = {
-    ESTJ: [true, 'thinking', 'sensation'], ENTJ: [true, 'thinking', 'intuition'], ESFJ: [true, 'feeling', 'sensation'], ENFJ: [true, 'feeling', 'intuition'],
-    ESTP: [true, 'sensation', 'thinking'], ESFP: [true, 'sensation', 'feeling'], ENTP: [true, 'intuition', 'thinking'], ENFP: [true, 'intuition', 'feeling'],
-    ISTJ: [false, 'sensation', 'thinking'], ISFJ: [false, 'sensation', 'feeling'], INTJ: [false, 'intuition', 'thinking'], INFJ: [false, 'intuition', 'feeling'],
-    ISTP: [false, 'thinking', 'sensation'], INTP: [false, 'thinking', 'intuition'], ISFP: [false, 'feeling', 'sensation'], INFP: [false, 'feeling', 'intuition'],
-  }
-  assert.deepEqual(Object.keys(WANT).sort(), [...MIND_LETTERS].sort())
   const judges = new Set(['thinking', 'feeling'])
+  assert.deepEqual(FACULTIES.map(secondsTo), [['sensation', 'intuition'], ['sensation', 'intuition'], ['thinking', 'feeling'], ['thinking', 'feeling']])
+  assert.equal(MINDS.length, 16)
+  assert.equal(new Set(MINDS.map(mindLine)).size, 16)
+  for (const m of MINDS) assert.ok(Object.isFrozen(m) && judges.has(m.first) !== judges.has(m.second), mindLine(m))
   const seen = new Set<string>()
   for (const levels of everyLevels()) {
-    const mind = mindOf(levels)
-    seen.add(mind.letters)
-    assert.deepEqual([mind.outward, mind.first, mind.second], WANT[mind.letters], `${levels.join()} reads ${mind.letters}`)
-    // One letter a leaning: company, curiosity, warmth, order. Nerve has no letter.
-    assert.equal(mind.letters, `${levels[0] > 0 ? 'E' : 'I'}${levels[3] > 0 ? 'N' : 'S'}${levels[1] > 0 ? 'F' : 'T'}${levels[2] > 0 ? 'J' : 'P'}`)
-    assert.notEqual(judges.has(mind.first), judges.has(mind.second), 'one of the two judges and the other perceives')
-    assert.deepEqual(mindOf([levels[0], levels[1], levels[2], levels[3], -levels[4] as Level]), mind, 'nerve changes nothing of the mind')
+    const m = mindOf(levels)
+    seen.add(mindLine(m))
+    // One leaning a part: company turns it, warmth and curiosity name the faculties, order says which leads; nerve says nothing.
+    const typed = `${levels[0] > 0 ? 'E' : 'I'}${levels[3] > 0 ? 'N' : 'S'}${levels[1] > 0 ? 'F' : 'T'}${levels[2] > 0 ? 'J' : 'P'}`
+    assert.deepEqual([m.outward, m.first, m.second], TYPED[typed], levels.join())
+    assert.deepEqual(mindOf([levels[0], levels[1], levels[2], levels[3], -levels[4] as Level]), m, 'nerve changes nothing of the mind')
   }
-  assert.equal(seen.size, 16)
-  assert.equal(mindLine(mindOf([-2, -1, 3, 1, 2])), 'inward · intuition first, thinking second (INTJ)')
-  assert.equal(mindLine(mindOf([2, 1, -3, -1, 2])), 'outward · sensation first, feeling second (ESFP)')
-  // withMind turns the four leanings to the side each letter asks and keeps how far they lean; nerve is left alone.
+  assert.deepEqual([...seen].sort(), MINDS.map(mindLine).sort())
+  assert.equal(mindLine(mindOf([-2, -1, 3, 1, 2])), 'inward · intuition first, thinking second')
+  assert.equal(mindLine(mindOf([2, 1, -3, -1, 2])), 'outward · sensation first, feeling second')
+  // withMind turns the four leanings to the side each part asks and keeps how far they lean; nerve is left alone.
   const base: Levels = [3, -1, 2, -2, -3]
-  for (const letters of MIND_LETTERS) {
-    const turned = withMind(base, letters)
-    assert.ok(turned && Object.isFrozen(turned), letters)
-    assert.equal(mindOf(turned).letters, letters)
-    assert.deepEqual(turned.map(Math.abs), base.map(Math.abs), `${letters}: how far they lean is kept`)
+  for (const m of MINDS) {
+    const turned = withMind(base, m)
+    assert.ok(turned && Object.isFrozen(turned), mindLine(m))
+    assert.deepEqual(mindOf(turned), m)
+    assert.deepEqual(turned.map(Math.abs), base.map(Math.abs), `${mindLine(m)}: how far they lean is kept`)
     assert.equal(turned[4], base[4])
-    assert.deepEqual(withMind(base, ` ${letters.toLowerCase()} `), turned)
   }
-  assert.deepEqual(withMind(base, 'ESTJ'), [3, -1, 2, -2, -3], 'already that mind: nothing changes')
-  for (const bad of ['', 'XXXX', 'INT', 'INTJJ', 'EIEI', null as unknown as string]) assert.equal(withMind(base, bad), null, String(bad))
+  assert.deepEqual(withMind(base, mind(true, 'thinking', 'sensation')), base, 'already that mind: nothing changes')
+  for (const bad of [null, {}, mind(true, 'thinking', 'feeling'), mind(true, 'sensation', 'sensation'), { outward: true, first: 'x', second: 'thinking' }]) assert.equal(withMind(base, bad as Mind), null, JSON.stringify(bad))
   // In a crowd no mind is rare: each of the sixteen is between one in twenty-two and one in twelve.
   const count = new Map<string, number>()
-  for (const n of crowd()) count.set(mindOf(n.levels).letters, (count.get(mindOf(n.levels).letters) ?? 0) + 1)
-  for (const letters of MIND_LETTERS) assert.ok((count.get(letters) ?? 0) / CROWD > 0.045 && (count.get(letters) ?? 0) / CROWD < 0.085, `${letters}: ${count.get(letters)}`)
+  for (const n of crowd()) count.set(mindLine(mindOf(n.levels)), (count.get(mindLine(mindOf(n.levels))) ?? 0) + 1)
+  for (const line of MINDS.map(mindLine)) assert.ok((count.get(line) ?? 0) / CROWD > 0.045 && (count.get(line) ?? 0) / CROWD < 0.085, `${line}: ${count.get(line)}`)
 })
 
-test('the nine drives: three to a centre, each in the city\'s own words, each pulling on the leanings as the published votes fell', () => {
+test('a mind changed one part at a time is always a mind, and keeps what it can of the rest', () => {
+  for (const m of MINDS) {
+    assert.deepEqual(turnedMind(m, {}), m)
+    // Turned the other way: the same two faculties, in the same order.
+    assert.deepEqual(turnedMind(m, { outward: !m.outward }), mind(!m.outward, m.first, m.second))
+    for (const f of FACULTIES) {
+      // Put first: of the leader's own kind, the helper stays; of the other kind, the leader helps.
+      const led = turnedMind(m, { first: f })
+      assert.equal(led.first, f)
+      assert.equal(led.second, secondsTo(f).includes(m.second) ? m.second : m.first, `${mindLine(m)}, ${f} first`)
+      assert.ok(MINDS.some((x) => mindLine(x) === mindLine(led)))
+      // Put second: only a faculty of the other kind can help; another changes nothing.
+      const helped = turnedMind(m, { second: f })
+      assert.deepEqual(helped, secondsTo(m.first).includes(f) ? mind(m.outward, m.first, f) : m, `${mindLine(m)}, ${f} second`)
+    }
+  }
+  assert.deepEqual(turnedMind(mind(true, 'feeling', 'intuition'), { outward: false, first: 'sensation', second: 'thinking' }), mind(false, 'sensation', 'thinking'), 'all at once')
+})
+
+test('the four-letter shorthand is understood where a player types it and is written nowhere the product shows', () => {
+  assert.equal(Object.keys(TYPED).length, 16)
+  for (const [word, want] of Object.entries(TYPED)) for (const said of [word, word.toLowerCase(), ` ${word} `]) assert.deepEqual(mindSaid(said), mind(...want), said)
+  for (const bad of ['', 'XXXX', 'INT', 'INTJJ', 'EIEI', 'TSEJ', null as unknown as string]) assert.equal(mindSaid(bad), null, String(bad))
+  const code = new RegExp(`\\b(?:${Object.keys(TYPED).join('|')})\\b`, 'i')
+  assert.match('a mind (INTJ)', code)
+  for (const n of [SLOANE_NATURE, ...crowd().slice(0, 512)]) assert.doesNotMatch([...describeNature(n), natureLine(n.levels)].join('\n'), code)
+  const file = readFileSync(fileURLToPath(new URL('./nature.ts', import.meta.url)), 'utf8')
+  assert.doesNotMatch(file, code, 'not even in the rules\' own words')
+})
+
+test('the nine drives: three to a centre, each in the city\'s own words, each pulling on the leanings as the studies\' votes fell', () => {
   assert.deepEqual(CENTRES, ['gut', 'heart', 'head'])
   assert.deepEqual(DRIVES.map((d) => d.n), [1, 2, 3, 4, 5, 6, 7, 8, 9])
   assert.deepEqual(CENTRES.map(centreDrives), [[1, 8, 9], [2, 3, 4], [5, 6, 7]])
-  // The votes: of nine published comparisons, how many found people of that point higher (+) or lower (−) on each
-  // leaning, in the order company, warmth, order, curiosity, nerve; none where fewer than five agreed.
+  // The votes: of the nine studies one published review counts, how many found people of that point higher (+) or
+  // lower (−) on each leaning, in the order company, warmth, order, curiosity, nerve; none where fewer than five agreed.
   assert.deepEqual(DRIVES.map((d) => d.votes), [
     [0, 0, 9, 0, 0], [9, 7, 0, 0, 0], [6, -5, 5, 0, 0], [0, 0, -6, 6, -8], [-9, 0, 0, 0, 0], [-6, 0, 0, -5, -8], [9, 0, -6, 9, 0], [8, -9, 0, 0, 6], [0, 9, 0, 0, 0],
   ])
@@ -319,7 +353,7 @@ test('a nature as kept: five levels, three drives of three centres, a place in t
   assert.ok(Object.isFrozen(SLOANE_NATURE))
   assert.deepEqual(describeNature(SLOANE_NATURE), [
     'nature very careful, very steady, warm, curious, a bit outgoing',
-    'mind   outward · feeling first, intuition second (ENFJ)',
+    'mind   outward · feeling first, intuition second',
     'drives 1 · 2 · 7: to set things right, to be needed, to try everything once',
     'year   Fire Goat (keeps the count lightly)',
   ])
@@ -333,6 +367,9 @@ test('natureOfName: the nature a name gives, whatever its capitals, apart from t
   assert.ok(new Set(names.map((n) => JSON.stringify(natureOfName(n)))).size >= names.length - 1, 'different names, different natures')
   for (const n of names) assert.deepEqual(validateNature(natureOfName(n)), natureOfName(n), n)
   for (const odd of ['', null, undefined, 42, {}]) assert.ok(validateNature(natureOfName(odd as string)), String(odd))
+  // The number under it, which settles what a nature leaves even (talkLines.ts): whole, and the name's in any case.
+  for (const n of names) assert.ok(Number.isInteger(seedOfName(n)) && seedOfName(n) === seedOfName(` ${n.toUpperCase()} `), n)
+  assert.equal(new Set(names.map(seedOfName)).size, names.length)
 })
 
 test('parseNature: the words the console takes change what they name and nothing else, and anything else is said back plainly', () => {
@@ -355,17 +392,30 @@ test('parseNature: the words the console takes change what they name and nothing
   assert.deepEqual(ok('very outgoing and a bit frank').levels, leaned.levels)
   assert.deepEqual(ok('reserved frank easygoing practical sensitive').levels, [-2, -2, -2, -2, -2])
   assert.deepEqual(ok('very outgoing · very warm · very careful · very curious · very steady').levels, [3, 3, 3, 3, 3])
-  // A mind by its four letters: sides change, how far they lean stays, nerve stays.
-  for (const letters of MIND_LETTERS) {
-    for (const text of [letters, letters.toLowerCase(), `mind ${letters}`]) {
+  // Any mark that closes or pauses is a gap, so a line reads as typed with a colon or a full stop.
+  assert.deepEqual(ok('Very outgoing. A bit frank!').levels, leaned.levels)
+  assert.deepEqual(ok('mind: inward; year: fire horse; drives: 5 1 4; keeps: keenly.'), { levels: withMind(base.levels, mind(false, 'thinking', 'sensation')), drives: [5, 1, 4], year: 42, keeps: 2 })
+  // A mind by its turn and its faculties, as its line is written, or by the shorthand: sides change, how far they lean
+  // stays, nerve stays.
+  for (const [word, want] of Object.entries(TYPED)) {
+    const m = mind(...want)
+    const turnWord = m.outward ? 'outward' : 'inward'
+    for (const text of [mindLine(m), `mind ${turnWord} ${m.first} ${m.second}`, `${turnWord}, ${m.first}, ${m.second}`, word, word.toLowerCase(), `mind ${word}`]) {
       const turned = ok(text)
-      assert.equal(mindOf(turned.levels).letters, letters, text)
+      assert.deepEqual(mindOf(turned.levels), m, text)
       assert.deepEqual(turned.levels.map(Math.abs), base.levels.map(Math.abs))
       assert.equal(turned.levels[4], base.levels[4])
       assert.deepEqual(turned.drives, drivesOf(turned.levels, 0))
     }
   }
-  assert.deepEqual(ok('INTJ, very reserved').levels, [-3, -1, 1, 2, -1], 'a mind, then a leaning said after it')
+  // Mira's mind is outward, thinking first, sensation second. One part of it alone, and the other words for the parts.
+  assert.equal(mindLine(mindOf(base.levels)), 'outward · thinking first, sensation second')
+  for (const [text, want] of [
+    ['inward', mind(false, 'thinking', 'sensation')], ['introverted', mind(false, 'thinking', 'sensation')], ['extraverted', mind(true, 'thinking', 'sensation')],
+    ['feeling first', mind(true, 'feeling', 'sensation')], ['feeling', mind(true, 'feeling', 'sensation')], ['intuition second', mind(true, 'thinking', 'intuition')],
+    ['intuition first', mind(true, 'intuition', 'thinking')], ['sensing first, feeling second', mind(true, 'sensation', 'feeling')], ['mind intuitive', mind(true, 'intuition', 'thinking')],
+  ] as const) assert.deepEqual(mindOf(ok(text).levels), want, text)
+  assert.deepEqual(ok('inward, intuition first, thinking second, very reserved').levels, [-3, -1, 1, 2, -1], 'a mind, then a leaning said after it')
   // Drives by number, one from each centre, in the order given; then they stay as named whatever else changes.
   for (const text of ['drives 5 1 4', 'drives 5-1-4', 'drives 514', 'drive 5, 1, 4', 'drives 5 · 1 · 4']) assert.deepEqual(ok(text).drives, [5, 1, 4], text)
   assert.deepEqual(ok('drives 5 1 4').levels, base.levels)
@@ -378,7 +428,7 @@ test('parseNature: the words the console takes change what they name and nothing
   assert.deepEqual(['keeps little', 'keeps lightly', 'keeps keenly'].map((t) => ok(t).keeps), [0, 1, 2])
   assert.deepEqual(ok('keeps keenly').drives, base.drives)
   // All at once, as the usage line shows it.
-  const all = ok('very outgoing, a bit frank, INTJ, drives 5 1 4, year water rat, keeps keenly')
+  const all = ok('very outgoing, a bit frank, inward, intuition first, thinking second, drives 5 1 4, year water rat, keeps keenly')
   assert.deepEqual(all, { levels: [-3, -1, 1, 2, -1], drives: [5, 1, 4], year: 48, keeps: 2 })
   // What is not understood is said back, and nothing is changed.
   const no = (text: unknown, want: RegExp): void => { const n = parseNature(text as string, base); assert.equal(typeof n, 'string', JSON.stringify(text)); assert.match(n as string, want) }
@@ -388,10 +438,15 @@ test('parseNature: the words the console takes change what they name and nothing
   no('very', /after 'very' comes a leaning: reserved, outgoing, frank, warm, easygoing, careful, practical, curious, sensitive, steady/)
   no('a bit loud', /after 'a bit' comes a leaning/)
   no('loud', /not a word for a nature: 'loud'/)
+  no('x'.repeat(5000), /^not a word for a nature: 'x{23}…'$/)
   no('a careful', /not a word for a nature: 'a'/)
-  no('mind', /a mind is four letters/)
-  no('mind loud', /a mind is four letters, one of ENFJ ENFP/)
-  no('drives 1 8 9', /one from each centre: gut 1 8 9, heart 2 3 4, head 5 6 7/)
+  no('mind', /a mind is a turn and two faculties \(inward, intuition first, thinking second\): outward or inward; thinking, feeling, sensation, intuition/)
+  no('mind loud', /a mind is a turn and two faculties/)
+  no('feeling second', /thinking is helped by a faculty of the other kind: sensation or intuition/)
+  no('intuition first, sensation second', /intuition is helped by a faculty of the other kind: thinking or feeling/)
+  // The drives' numbers are said with what each stands for, so nobody has to know them beforehand.
+  no('drives 1 8 9', /one from each centre, the first the strongest: gut 1 to set things right, 8 to hold one's own, 9 to keep the peace; heart 2 to be needed, .*; head 5 to understand, /)
+  for (const d of DRIVES) assert.ok(DRIVES_HELP.includes(`${d.n} ${d.aim}`), d.aim)
   no('drives 5 1', /one from each centre/)
   no('drives', /one from each centre/)
   no('year fire', /a year is a phase and an animal/)
@@ -408,6 +463,7 @@ test('the dials: one thing changed at a time, always a nature the roster keeps; 
   assert.deepEqual(outgoing, { levels: [3, -1, 1, -2, -1], drives: drivesOf([3, -1, 1, -2, -1], 0), year: 1, keeps: 2 })
   for (let t = 0; t < TRAITS.length; t++) for (const level of LEVELS) {
     const next = withLevel(base, t, level)
+    if (level === base.levels[t]) { assert.equal(next, base, 'the stop that is lit: nothing changes'); continue }
     assert.deepEqual(validateNature(next), next)
     assert.ok(Object.isFrozen(next) && Object.isFrozen(next.levels))
     assert.deepEqual(next.levels.filter((_, i) => i !== t), base.levels.filter((_, i) => i !== t))
@@ -415,15 +471,17 @@ test('the dials: one thing changed at a time, always a nature the roster keeps; 
     assert.deepEqual([next.year, next.keeps], [base.year, base.keeps])
   }
   for (const [t, level] of [[5, 1], [-1, 1], [0, 0], [0, 4], [1.5, 1], [0, Number.NaN]]) assert.equal(withLevel(base, t, level), base, `${t} ${level}`)
-  // A mind: the sides it needs, how far they lean kept, the drives following.
-  for (const letters of MIND_LETTERS) {
-    const next = withMindOf(base, letters)
-    assert.equal(mindOf(next.levels).letters, letters)
-    assert.deepEqual(next.levels, withMind(base.levels, letters))
+  // A part of the mind: the sides it needs, how far they lean kept, the drives following.
+  const was = mindOf(base.levels)
+  for (const part of [{ outward: true }, { outward: false }, ...FACULTIES.map((first) => ({ first })), ...FACULTIES.map((second) => ({ second }))]) {
+    const next = withMindPart(base, part)
+    if (mindLine(turnedMind(was, part)) === mindLine(was)) { assert.equal(next, base, JSON.stringify(part)); continue }
+    assert.deepEqual(mindOf(next.levels), turnedMind(was, part), JSON.stringify(part))
+    assert.deepEqual(next.levels.map(Math.abs), base.levels.map(Math.abs))
     assert.deepEqual(next.drives, drivesOf(next.levels, 0))
     assert.deepEqual(validateNature(next), next)
   }
-  assert.equal(withMindOf(base, 'XXXX'), base)
+  assert.equal(withMindPart(base, { first: 'x' as Faculty }), base)
   // A drive takes the place of its centre's: the order of the centres stays, and the other two are untouched.
   assert.deepEqual(withDrive(base, 2).drives, [2, 8, 6])
   assert.deepEqual(withDrive(base, 9).drives, [3, 9, 6])
@@ -447,6 +505,17 @@ test('the dials: one thing changed at a time, always a nature the roster keeps; 
   for (const bad of [-1, 60, 1.5, Number.NaN]) assert.equal(withYear(base, bad), base, String(bad))
   for (const bad of [-1, 3, 1.5, Number.NaN]) assert.equal(withKeeps(base, bad), base, String(bad))
   for (const next of [withYear(base, 59), withKeeps(base, 1)]) assert.deepEqual(validateNature(next), next)
+  // What is asked for and already so gives the nature itself back, so a press on a lit stop throws nothing away: not a
+  // drive set by hand, and not the drives a name's own nature drew by lot between equals.
+  for (const n of [byHand, base, ...crowd().slice(0, 256)]) {
+    const mind = mindOf(n.levels)
+    for (let t = 0; t < TRAITS.length; t++) assert.equal(withLevel(n, t, n.levels[t]), n)
+    for (const part of [{}, { outward: mind.outward }, { first: mind.first }, { second: mind.second }, { ...mind }]) assert.equal(withMindPart(n, part), n)
+    for (const d of n.drives) assert.equal(withDrive(n, d), n)
+    assert.equal(withLead(n, DRIVES[n.drives[0] - 1].centre), n)
+    assert.equal(withYear(n, n.year), n)
+    assert.equal(withKeeps(n, n.keeps), n)
+  }
 })
 
 test('the module is pure and reads, scores or types nobody: no DOM, no engine, no clock, no randomness, no store, and only the hash from elsewhere', () => {

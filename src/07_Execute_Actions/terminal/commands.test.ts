@@ -3380,7 +3380,7 @@ test('agent, sloane and goal: the roster, the concierge\'s voice and a goal in p
   // A nature goes to the roster's bridge as typed, commas and all; with no words the usage says what it takes.
   assert.deepEqual(texts(run('agent Nova nature very outgoing, a bit frank', t, [])), ['Nova  nature=very outgoing, a bit frank'])
   assert.deepEqual(texts(run('agent Nova nature none', t, [])), ['Nova  nature=none'])
-  assert.deepEqual(texts(run('agent Nova nature', t, [])), ['usage: agent <name> nature <words|none> (a leaning: very outgoing, careful, a bit frank; a mind: INTJ; drives 5 1 4; year fire horse; keeps keenly|lightly|little)'])
+  assert.deepEqual(texts(run('agent Nova nature', t, [])), ['usage: agent <name> nature <words|none> (a leaning: very outgoing, careful, a bit frank; a mind: outward, thinking first, intuition second; drives 5 1 4, or drives alone for what the nine are; year fire horse; keeps keenly|lightly|little)'])
   const hire = run('agent hire Nova Rust', t, [])
   assert.deepEqual(texts(hire), ['agent: asking someone with Rust over as Nova...'])
   assert.deepEqual(await hire.pending, [{ kind: 'out', text: 'agent: Nova is on the way: agent 77 (Rust) is coming over' }])

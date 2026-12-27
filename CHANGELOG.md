@@ -19,29 +19,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 - **Everyone has a nature, and tells you when asked.** A person is now more than a number with two skills
   (`08_Swarm/nature.ts`, `natureTalk.ts`): five leanings (company, warmth, order, curiosity, nerve: the five broad
-  traits of personality research under plain words, each a little, plainly or strongly one way) and three readings of
-  them. The mind is told in Carl Jung's terms of 1921 (turned outward or inward; thinking, feeling, sensation,
-  intuition, one first and one second) with the four-letter shorthand after it; the drives are three of nine motives,
-  one each from the gut, the heart and the head, weighted on the leanings as nine published comparisons found; the year
-  is the birth year's animal and phase in the sixty-year count of the Chinese calendar, reckoned as the calendar does
-  and independent of the leanings (the tests hold a crowd of 8,192 to that: no animal, phase or skill leans any way).
-  Asked their sign, their mind or what drives them, a person answers from their own nature, always by the script and
-  never by a model; their manner (the strongest of company, warmth and nerve) drops or adds a closing sentence on some
-  lines of small talk; a model that answers for them is told one more line of at most 240 characters. Your own agents
-  keep a nature on the roster, the one their name gives until you set one: with the dials on their tab of the wardrobe
-  card (`NatureEditor.tsx`, folded under what the nature reads as until **Set it yourself** opens them: six stops for
-  each leaning, the sixteen minds, a drive from each centre and which comes first, the year's phase and animal and how
-  keenly it is kept, all buttons), or at the console with `agent <name> nature <words>` (`very outgoing, a bit frank`,
-  four letters for a mind, `drives 5 1 4`, `year fire horse`, `keeps keenly`, `none`). A nature never decides what
-  anyone can do, and nothing reads, scores or types the player. The names of two personality systems that belong to
-  other owners are now on the licence gate's list of marks the repository refuses. Unit tests: every answer and every
-  mannered line, for every year, mind, order of drives, role, skill pair and sample name, passes the 14A screen, is
-  never heard as a request for a recruit and keeps to three sentences of twenty syllables and 240 characters. In the
-  browser job the `desktop` scenario makes an agent at the console, sets a nature there, presses the dials with the
-  mouse and reads back what the card says, and `lite` opens them by touch on a phone 360 px wide, where each leaning
-  stands on one row; the tab no longer slides sideways there (its voice row now wraps). Not yet: Sloane's wording, and
-  any effect on what people do. Unverified: the dials on a real phone, the manners in a real voice, and a small model
-  holding to the line it is told.
+  traits of personality research under plain words, each leaning a little, plainly or strongly one way) and three
+  readings of them. The mind is told in Carl Jung's terms of 1921 (turned outward or inward; thinking, feeling,
+  sensation, intuition, one first and one second); the drives are three of nine motives, one each from the gut, the
+  heart and the head, weighted on the leanings as nine studies found that one published review counts; the year is the
+  birth year's animal and phase in the sixty-year count of the Chinese calendar, reckoned as the calendar does and
+  independent of the leanings (the tests hold a crowd of 8,192 to that: no animal, phase or skill leans any way). Asked
+  their sign, their mind or what drives them in a conversation, a person answers from their own nature, by the script
+  and never by a model; their manner (the strongest of company, warmth and nerve) drops a closing sentence the line can
+  spare or adds a short one written for the moment, once a conversation, on some lines of small talk; a model that
+  answers for them is told one more line of at most 280 characters, which says that a birth year explains nothing about
+  anyone. Your own agents keep a nature on the roster, the one their name gives until you set one: with the dials on
+  their tab of the wardrobe card (`NatureEditor.tsx`, folded under what the nature reads as until **Set it yourself**
+  opens them: six stops for each leaning, the mind's turn and its two faculties, a drive from each centre and which
+  comes first, the year's phase and animal and how keenly it is kept, all buttons), or at the console with `agent <name>
+  nature <words>` (`very outgoing, a bit frank`, `outward, thinking first`, `drives 5 1 4`, `year fire horse`, `keeps
+  keenly`, `none`). A nature never decides what anyone can do, and nothing reads, scores or types the player. The names
+  of two personality systems that belong to other owners are now on the licence gate's list of marks the repository
+  refuses. Unit tests: every answer and every mannered line, for every year, mind, order of drives, role, skill pair and
+  sample name, passes the 14A screen, is never heard as a request for a recruit and keeps to three sentences of twenty
+  syllables and 240 characters. In the browser job the `desktop` scenario makes an agent at the console, sets a nature
+  there, presses the dials with the mouse and reads back what the card says, and `lite` opens them by touch on a phone
+  360 px wide, where each leaning stands on one row, and again with the text at 200 %, where each side of a leaning has
+  a row; the tab no longer slides sideways there (its voice row now wraps). Not yet: Sloane's wording and her answers
+  about herself, and any effect on what people do. Unverified: the dials on a real phone, the manners in a real voice,
+  and a small model holding to the line it is told.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
@@ -94,12 +96,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     (`onboarding/cityNow.ts`, `CityTiles.tsx`).
   - **Names.** The label over the person offered, the **Talk to …** chip, the conversation's head, its transcript
     and the screen reader use a name that stays (`08_Swarm/resident.ts`: the crowd row picks a given and a family
-    name from two lists of 64 made for this city, the same on every visit and device, different for the first
-    4,095 people: the Lite profile's whole crowd, while a larger crowd shares names and the panel's number tells
-    people apart), and the line under it says what they are doing now (`Out walking`, `Waiting to cross`,
-    `Crossing`, `At work, Fleet Bay` …), changed only when the same reading has stood two scans. The panel shows
-    the number beside the name (`No. 1234`); captions, a voice at a head, the AI model's prompt and the console
-    keep the number, and a hired agent keeps their own name.
+    name from two lists of 64 made for this city, the same on every visit and device, different for the first 4,095
+    people: the Lite profile's whole crowd, while a larger crowd shares names and the panel's number tells people
+    apart), and the line under it says what they are doing now (`Out walking`, `Waiting to cross`, `Crossing`, `At
+    work, Fleet Bay` …), changed only when the same reading has stood two scans. The panel shows the number beside
+    the name (`No. 1234`); captions, a voice at a head, the AI model's prompt and the console keep the number, and a
+    hired agent keeps their own name. The people of the city are invented. Any likeness to a real person is a
+    coincidence.
   - The browser job gains a `town` scenario (`tools/browser/smoke.mjs`): on a faked Android phone it reads the
     names at 360 px wide, opens the tiles at 360 by 552 by touch, times each step by the page's own clock, and
     taps, double-taps and drags over the thumb controls, taps the button twice (upright and sideways) and holds
@@ -110,6 +113,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The wardrobe card holds large text on a phone.** With the text at 200 % on a phone 360 px wide, the card's own
+  header was taller than the card, so its rows had no height at all, the tabs hung over its foot and a field ran off the
+  screen; at 150 % the card slid sideways. Now, where the text leaves the card little room, the whole card scrolls as
+  one, what stands side by side wraps, no field is wider than the card, and on the narrowest a row's label stands above
+  it (`src/index.css`, by the card's own size, so a normal phone, a desktop and a window with room are as they were).
+  Measured in Chromium at 360 px at 200 %, 390 px at 150 % and 200 % and on its side at 200 %: every control can be
+  reached and nothing slides sideways.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
