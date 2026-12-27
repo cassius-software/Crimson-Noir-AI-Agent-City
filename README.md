@@ -20,6 +20,8 @@
   <a href="crimson_noir_os/README.md"><strong>Crimson Noir OS (UEFI)</strong></a>
 </p>
 
+**Seizure warning:** the city has bright lights and patterns that sweep past. Read [Before you play](MANUAL.md#before-you-play) first.
+
 ![Crimson Noir Cover](docs/cover.jpg)
 
 </div>

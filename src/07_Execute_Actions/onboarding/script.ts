@@ -106,6 +106,16 @@ export function optionsFrom(a: Answers): { startHour: number; audio: boolean } {
   return { startHour: a.hour ?? 17, audio: a.audio ?? true }
 }
 
+// ─── What the first card says before anything moves ─────────────────────────────────────────────────────────────────
+
+/**
+ * The seizure warning, on the first visit's card at every step (Onboarding.tsx) and word for word in MANUAL.md (Before
+ * you play). The card is the place for it: a still, dark page before the city is drawn, with the way past the questions
+ * on it too. The city needs one although nothing in it is meant to flash: a turn of the view at night sweeps lit shop
+ * fronts, windows and lamps across the screen, and that counts as flashing.
+ */
+export const SEIZURE_WARNING = 'Flashing lights and patterns can cause a seizure in a few people, even people who never had one. If you have had one, ask a doctor before you play. Stop at once and see a doctor if your sight changes, your eyes or muscles twitch, or you feel dizzy or confused.'
+
 // ─── What is kept between visits ────────────────────────────────────────────────────────────────────────────────────
 
 /** Keyed by the package id, like the profile, so a product rename keeps the visitor's city. */

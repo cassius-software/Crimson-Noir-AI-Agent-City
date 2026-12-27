@@ -76,6 +76,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `credits.test.ts` (4) is new. In a browser the card showed the three statements and their addresses on all three
   maps, with no link; an address selected with the mouse was copied; the focus stayed on the card as the city came up
   behind it; and Esc and Enter put it away.
+- **A seizure warning before the city opens.** The first visit's card says at every step, on a page where nothing moves
+  yet, that flashing lights and patterns can cause a seizure in a few people, even people who never had one, whom to
+  ask and when to stop (`onboarding/script.ts` SEIZURE_WARNING). The manual opens with the same words and says where
+  the city flashes: counted in the built page by the web accessibility guideline's definition, on a software graphics
+  adapter, standing still is far under the limit in rain mode and in ghost view, and turning the view at night goes
+  over it, in the plain city as in rain mode. No setting calms the lights yet. `script.test.ts` holds the warning on
+  every step and the manual to its words; in a browser at four screen sizes the first step shows it without scrolling,
+  down to a phone of 320 by 568; on one held sideways (640 by 360) its last line is at the edge.
 
 ### Changed
 

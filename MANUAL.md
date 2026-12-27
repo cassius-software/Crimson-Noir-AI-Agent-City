@@ -67,6 +67,24 @@ The city needs WebGPU:
 The crowd runs as WGSL compute and has no WebGL path. `?boot=tty` opens the Ring-0 console alone, with no WebGPU
 at all, where Sloane still answers through a model on this machine or in the app (see Track B under Ring-0 console).
 
+## Before you play
+
+**Seizure warning.** Flashing lights and patterns can cause a seizure in a few people, even people who never had one.
+If you have had one, ask a doctor before you play. Stop at once and see a doctor if your sight changes, your eyes or
+muscles twitch, or you feel dizzy or confused.
+
+The first visit's card says the same at every step, before anything moves (`07_Execute_Actions/onboarding/script.ts`).
+Play in a lit room, sit back from the screen, take a break every hour, and do not play when you are tired. Set a
+comfortable volume before you put headphones on.
+
+Nothing in the city is meant to flash, but bright things that sweep past do. The flashes were counted in the built page
+by the web accessibility guideline's definition, which allows three in a second, or more where they cover less than a
+quarter of any ten-degree patch of the view. Standing still is far under that, in rain mode and in ghost view too.
+Turning the view at night goes over it: lit shop fronts, windows and lamps cross the screen, and in rain mode the
+streams and the grid cross it as well. A slower turn flashes less. Rain mode and ghost view stay off until you ask for
+them. The count was made in a small picture on a software graphics adapter; it is no certified test, and no headset has
+been tried.
+
 ## Controls
 
 | | Keyboard and mouse | Gamepad | Touch |

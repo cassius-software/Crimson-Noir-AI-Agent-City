@@ -5,9 +5,10 @@
  * Why does this file exist? It pins the onboarding conversation: four steps then ready, at most three one-word choices
  * per step, every line plain words with no jargon, every choice a single word, an unknown answer falling to a sane
  * default, the answers becoming page options and a saved choice a returning visitor is taken back to, the onboarding
- * shown on a first visit only (and as the URL says), the map choice rules, and the voice: the script stands when the
- * model is slow, silent, long-winded or drops a choice.
- * What breaks if it is removed? A line could gain jargon, a step a fourth choice, or the saved choice stop being honoured.
+ * shown on a first visit only (and as the URL says), the map choice rules, the seizure warning on the card at every
+ * step, and the voice: the script stands when the model is slow, silent, long-winded or drops a choice.
+ * What breaks if it is removed? A line could gain jargon, a step a fourth choice, the saved choice stop being honoured,
+ * or the warning drop off the card.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -15,7 +16,7 @@ import { test } from 'node:test'
 import { REGIONS, ZONE } from '../../01_Initialize_World/lakefront.ts'
 import type { Answer, Mind, Piece } from '../operator.ts'
 import {
-  MAP_KEY, NO_ANSWERS, ONBOARDING_KEY, PLACES, SKIPPED, SOUNDS, STEPS, TIMES, answer, choicesFor, lineFor, loadMapChoice, loadOnboarding, mapWanted, needsOnboarding, nextStep, saveMapChoice,
+  MAP_KEY, NO_ANSWERS, ONBOARDING_KEY, PLACES, SEIZURE_WARNING, SKIPPED, SOUNDS, STEPS, TIMES, answer, choicesFor, lineFor, loadMapChoice, loadOnboarding, mapWanted, needsOnboarding, nextStep, saveMapChoice,
   onboardingPackFor, optionsFrom, outcomeOf, placeWanted, said, saveOnboarding,
 } from './script.ts'
 import { modelVoice, mustKeep, scriptedVoice } from './voice.ts'
@@ -46,6 +47,22 @@ test('four steps then ready; every choice is one word, at most five of them; eve
   assert.deepEqual(PLACES.map((p) => p.value), REGIONS.map((r) => r.id))
   assert.equal(TIMES.length, 3)
   assert.equal(SOUNDS.length, 2)
+})
+
+test('the first card warns of flashing lights at every step, before anything moves, in the manual\'s own words', () => {
+  // What it has to say: the cause, that it can be a first time, whom to ask, and the signs to stop at.
+  for (const must of [/flashing lights and patterns/i, /seizure/, /even people who never had one/, /ask a doctor before you play/, /Stop at once/, /sight changes/, /twitch/, /dizzy/]) assert.match(SEIZURE_WARNING, must)
+  assert.doesNotMatch(SEIZURE_WARNING, JARGON)
+  assert.ok(SEIZURE_WARNING.length < 300, `short enough to be read: ${SEIZURE_WARNING.length}`)
+  const card = readFileSync(new URL('./Onboarding.tsx', import.meta.url), 'utf8')
+  // A child of the panel itself, so no step hides it, and above the way past the questions.
+  const at = card.search(/\n {8}<p className="[^"]+" data-onboarding-warning>\n {10}<strong [^>]+>Seizure warning\.<\/strong> \{SEIZURE_WARNING\}\n {8}<\/p>/)
+  assert.ok(at > 0, 'the panel shows it at every step')
+  assert.ok(at < card.indexOf('data-onboarding-skip'), 'above the skip link')
+  // The card covers the page while it stands, and the city is drawn only once it is over.
+  assert.match(card, /className="ui-zoom absolute inset-0 z-\[1100\][^"]* bg-noir-ink /)
+  const manual = readFileSync(new URL('../../../MANUAL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  assert.ok(manual.includes(`**Seizure warning.** ${SEIZURE_WARNING}`), 'MANUAL.md says it word for word')
 })
 
 test('answers move the conversation on, and an unknown answer falls to a sane default', () => {
