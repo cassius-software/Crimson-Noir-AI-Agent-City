@@ -283,7 +283,11 @@ export interface SipocSnapshot {
     /** The team in one line for the MIC chip ("Team 24 · metro 8, warehouse 8, robotics 8 · 2 coming over", or "Team 24 · 16 workplaces" past team.ts LINE_DESKS desks); '' without one. */
     team?: string
   }
-  input: { mode: 'foot' | 'vehicle'; nearVehicle: boolean }
+  /**
+   * On foot or at a wheel, a car within reach, and for the first walk: running on foot (the run control held while
+   * walking) and how many times the clock has been turned by its controls since the page loaded.
+   */
+  input: { mode: 'foot' | 'vehicle'; nearVehicle: boolean; running?: boolean; clockTurns?: number }
   process: {
     pedestrians: number; vehicles: number; drawnNear: number; drawnFar: number
     waiting: number; crossing: number; yielding: number; safetyNudges: number; gpu: string

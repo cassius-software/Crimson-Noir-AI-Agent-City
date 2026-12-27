@@ -343,7 +343,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
    *  keeps its touches, and so does one standing above Sloane's chip. */
   const through = brief && fit.whole && fit.below
   /** The keys the stage asks for, in the device's glyphs (none where the family has no such control). */
-  const keys = assistControlsOf(card.stage).map((c) => ({ c, g: glyph(c, family) })).filter((k) => k.g !== '')
+  const keys = assistControlsOf(card.stage).map((c) => ({ c, g: glyph(c === 'leave' ? 'interact' : c, family) })).filter((k) => k.g !== '')
   return (
     <>
       {strip}
@@ -401,7 +401,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
               {keys.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
                   {keys.map((k) => (
-                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c, family)} />{tr('walk.control', { control: k.c })}</span>
+                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c === 'leave' ? 'interact' : k.c, family)} />{tr('walk.control', { control: k.c })}</span>
                   ))}
                 </div>
               )}

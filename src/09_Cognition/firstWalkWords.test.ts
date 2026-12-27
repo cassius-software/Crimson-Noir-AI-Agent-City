@@ -17,9 +17,12 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { EN } from '../lang/en/index.ts'
 import { setLang, stateFor, tr } from '../lang/store.ts'
-import { FIVE_WS, FirstWalk, STAGES, askFor, askW, assistLine, cardFor, eli5Of, fiveWsOf, hintFor, lineOf, passedBanner, passedLine, showOf, titleOf, type FirstWalkOptions, type FiveW, type Stage, type WalkPlace } from './firstWalk.ts'
+import { FIVE_WS, FirstWalk, askFor, askW, assistLine, cardFor, chapterOf, chapterTitleOf, eli5Of, fiveWsOf, hintFor, lineOf, passedBanner, passedLine, showOf, stepsOf, stuckFor, titleOf, type FirstWalkOptions, type FiveW, type WalkPlace } from './firstWalk.ts'
 
 const english = (): void => setLang(stateFor('en', 'default'))
+/** The six steps the walk had before it grew to seventeen (2026-12-27): their English is held word for word below. */
+type OldStage = 'move' | 'voice' | 'fleet' | 'work' | 'style' | 'console'
+const OLD_STAGES: readonly OldStage[] = ['move', 'voice', 'fleet', 'work', 'style', 'console']
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 // The walk's English as firstWalk.ts wrote it before its words moved into the catalog, copied word for word.
@@ -57,7 +60,7 @@ function oldDoorstepHow(o: FirstWalkOptions): string {
 }
 
 /** The card's offer while it lends a hand (shown beside the keys, not spoken: Sloane's spoken hint comes later). */
-function oldAssistLine(s: Stage, o: Pick<FirstWalkOptions, 'family'>): string {
+function oldAssistLine(s: OldStage, o: Pick<FirstWalkOptions, 'family'>): string {
   const button = o.family === 'touch' ? 'tap the button below' : 'use the button below'
   switch (s) {
     case 'fleet': return `Want a hand? Follow the marker to a parked car, or ${button} and I’ll take you there.`
@@ -67,7 +70,7 @@ function oldAssistLine(s: Stage, o: Pick<FirstWalkOptions, 'family'>): string {
 }
 
 /** The title of a stage, as the card's header shows it. */
-function oldTitleOf(s: Stage): string {
+function oldTitleOf(s: OldStage): string {
   switch (s) {
     case 'move': return 'Look and walk'
     case 'voice': return 'Talk to Sloane'
@@ -79,7 +82,7 @@ function oldTitleOf(s: Stage): string {
 }
 
 /** The accessible path's button, per stage. */
-function oldShowOf(s: Stage): string {
+function oldShowOf(s: OldStage): string {
   switch (s) {
     case 'move': return 'Walk for me'
     case 'voice': return 'Plan one for me'
@@ -91,7 +94,7 @@ function oldShowOf(s: Stage): string {
 }
 
 /** Sloane's line at a stage's start: the one thing to do, in the device's words, and the words a rewording must keep. */
-function oldAskFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readonly string[] } {
+function oldAskFor(s: OldStage, o: FirstWalkOptions): { text: string; keep: readonly string[] } {
   const name = o.name?.trim() ? `, ${o.name.trim()}` : ''
   switch (s) {
     case 'move': {
@@ -104,11 +107,10 @@ function oldAskFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readonl
       return { text: `See the cars? Find one that is parked, stand right by its door until a prompt appears, and ${oldPressHow(o, o.words.interact)} to get in. Drive a little; the car will not let you hurt anyone.`, keep: [o.words.interact] }
     case 'work':
       return { text: 'Now go indoors. Sixteen workplaces have open doors on the street, from a robotics lab, a warehouse and a kitchen to a greenhouse, a control tower and a server vault. Step through any one of them.', keep: ['door'] }
-    case 'style': {
-      const shops = o.city.stores === true ? ` Or walk into one of the shops on the street and ${oldBrowseHow(o)} to try its lines on; trying on is free.` : ''
-      const homes = o.city.homes === true ? ` Or step into a home for sale, a glass room on its own lot, and ${oldDoorstepHow(o)} to read its deed; the smallest is free to claim.` : ''
-      return { text: `Now choose how you look${name}. ${oldTap(o)} Look at the end of my chip: pick your clothes and their colours, your hair, your skin, your face and your build, then press Done.${shops}${homes}`, keep: ['Look', 'Done'] }
-    }
+    // Changed on purpose (2026-12-27): the shops and the homes are steps of their own now, so the wardrobe's line no
+    // longer adds them.
+    case 'style':
+      return { text: `Now choose how you look${name}. ${oldTap(o)} Look at the end of my chip: pick your clothes and their colours, your hair, your skin, your face and your build, then press Done.`, keep: ['Look', 'Done'] }
     case 'console':
       if (o.family === 'touch') return { text: `Last one${name}, and then the city is yours. Open the Menu in the corner and tap Console: the city’s command line, where the city answers to typed words. The moment it opens, everything here is open to you.`, keep: ['Menu', 'Console'] }
       // A pad has no ~ key: its own menu opens the console too, and the on-screen keys rise with it to type on.
@@ -118,7 +120,7 @@ function oldAskFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readonl
 }
 
 /** Sloane's hint for a stage with no progress: the how again, more plainly. */
-function oldHintFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readonly string[] } {
+function oldHintFor(s: OldStage, o: FirstWalkOptions): { text: string; keep: readonly string[] } {
   switch (s) {
     case 'move': {
       const l = oldLookHow(o), w = oldWalkHow(o)
@@ -135,11 +137,8 @@ function oldHintFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readon
       const where = p ? `The nearest is the ${p.name}, about ${n} ${n === 1 ? 'metre' : 'metres'} to the ${p.bearing}; its door faces the street.` : 'A workplace is a low building with a wide open doorway on the street.'
       return { text: `${where} Walk through the doorway and stop inside; the button on this card takes you there.`, keep: ['doorway'] }
     }
-    case 'style': {
-      const shops = o.city.stores === true ? ` A shop works too: walk in, ${oldBrowseHow(o)}, and press Done when you have looked.` : ''
-      const homes = o.city.homes === true ? ` So does a home: step inside, ${oldDoorstepHow(o)}, and press Done when you have read its deed.` : ''
-      return { text: `Look is the small word at the end of my chip. ${oldTap(o)} it, change anything you like or nothing at all, and press Done.${shops}${homes} The button on this card opens the wardrobe for you.`, keep: ['Look', 'Done'] }
-    }
+    case 'style':
+      return { text: `Look is the small word at the end of my chip. ${oldTap(o)} it, change anything you like or nothing at all, and press Done. The button on this card opens the wardrobe for you.`, keep: ['Look', 'Done'] }
     case 'console':
       if (o.family === 'touch') return { text: 'The Menu is the button marked Menu in the corner. Tap it, then tap Console at the top of the list; the button on this card opens it too.', keep: ['Menu', 'Console'] }
       if (o.family === 'pad') return { text: `The button on this card opens the console; so does ${o.words.console}, then Console, with keys that rise with it. On a keyboard it is the key left of 1, under Esc.`, keep: ['console'] }
@@ -151,13 +150,13 @@ function oldHintFor(s: Stage, o: FirstWalkOptions): { text: string; keep: readon
  * What a stage is, explained as to a five-year-old: two or three short sentences in small words, all true of the city
  * as it runs; the look stage names the shops and the homes only on a map that has them (`city.stores`, `city.homes`).
  */
-function oldEli5Of(s: Stage, city?: FirstWalkOptions['city']): string {
+function oldEli5Of(s: OldStage, _city?: FirstWalkOptions['city']): string {
   switch (s) {
     case 'move': return 'This is you, in the city. Turn your head to look around, and walk to go somewhere. The picture goes where you go.'
     case 'voice': return 'I’m Sloane, the city’s helper. Tell me what you want in your own words, and I’ll do what I can.'
     case 'fleet': return 'The city has cars. Find a parked one, get in and drive. Your car will never hurt anyone.'
     case 'work': return 'The people of the city have jobs. Walk through an open door and watch them at work.'
-    case 'style': return `You choose how you look: your clothes, your hair, your skin, your face and your shape.${city?.stores === true ? ' Shops on the street sell clothes too, and trying them on is free.' : ''}${city?.homes === true ? ' You can even have a home: the homes on the street are for sale, and the smallest one is free.' : ''}`
+    case 'style': return 'You choose how you look: your clothes, your hair, your skin, your face and your shape.'
     case 'console': return 'The console is where you type to the city. Type a word, press Enter, and the city answers.'
   }
 }
@@ -166,14 +165,13 @@ function oldEli5Of(s: Stage, city?: FirstWalkOptions['city']): string {
  * The five W's of a stage (who, what, when, where, why), each answered in a five-year-old's words, and nothing in them
  * that the city does not do (the shops only where `city.stores`, the homes only where `city.homes`).
  */
-function oldFiveWsOf(s: Stage, city?: FirstWalkOptions['city']): readonly FiveW[] {
+function oldFiveWsOf(s: OldStage, city?: FirstWalkOptions['city']): readonly FiveW[] {
   const shops = city?.stores === true
-  const homes = city?.homes === true
-  return Object.freeze(oldAnswersOf(s, shops, homes).map((answer, i) => Object.freeze({ w: FIVE_WS[i]!, answer })))
+  return Object.freeze(oldAnswersOf(s, shops).map((answer, i) => Object.freeze({ w: FIVE_WS[i]!, answer })))
 }
 
 /** The answers to who, what, when, where and why, in that order. */
-function oldAnswersOf(s: Stage, shops: boolean, homes: boolean): readonly string[] {
+function oldAnswersOf(s: OldStage, shops: boolean): readonly string[] {
   switch (s) {
     case 'move': return [
       'You. You are a person in this city, standing on the street like everyone else, not a camera floating in the sky.',
@@ -207,8 +205,8 @@ function oldAnswersOf(s: Stage, shops: boolean, homes: boolean): readonly string
       'You, and everyone else. Everyone on the street is dressed from the same wardrobe as you, and each person gets their own look, across all ten skin tones, with freckles on some and vitiligo on a few. Your own agents get a tab each, with a voice and a look.',
       'Your look: your clothes and their colours, your hair, skin, face and build. It all comes from the city’s own business-casual wardrobe: suits, smart casual, pantsuits and skirt suits, with a jacket, shirt sleeves or a coat.',
       'Any time. Look, at the end of my chip, opens the wardrobe during this walk and after it. Your look has a short code, so you can take it to another device or give it to a friend.',
-      `On the wardrobe card, which draws you just as you look on the street.${shops ? ' In a shop, while its card is open, the camera steps out and circles you like a mirror (not in a headset or a shared room).' : ''}${homes ? ' Inside a home for sale, its doorstep card shows the deed: the paper that says who owns it.' : ''}`,
-      `Because the city is yours, so you should look like you. Only the city’s own wardrobe can be worn: no typed word${shops ? ', no shared code and no shop' : ' and no shared code'} can dress anyone in anything else.${homes ? ' A home works the same way: its deed is one line in the city’s catalogue, kept in one place, so every card agrees on what is yours.' : ''}`,
+      'On the wardrobe card, which draws you just as you look on the street.',
+      `Because the city is yours, so you should look like you. Only the city’s own wardrobe can be worn: no typed word${shops ? ', no shared code and no shop' : ' and no shared code'} can dress anyone in anything else.`,
     ]
     case 'console': return [
       'You and the city. You type the words, and the city answers: the clock, the people, the cars, and the kernel underneath it all.',
@@ -258,7 +256,7 @@ test('every line of the walk reads in English word for word as before: each stag
   english()
   let lines = 0
   for (const o of everyWalk()) {
-    for (const s of STAGES) {
+    for (const s of OLD_STAGES) {
       const ask = askFor(s, o), was = oldAskFor(s, o)
       assert.equal(ask.text, was.text, `${o.family} ${s} ask`)
       assert.deepEqual(ask.keep, was.keep, `${o.family} ${s} ask keeps`)
@@ -272,15 +270,21 @@ test('every line of the walk reads in English word for word as before: each stag
       assert.equal(eli5Of(s, o.city), oldEli5Of(s, o.city), `${s} eli5`)
       assert.deepEqual(fiveWsOf(s, o.city), oldFiveWsOf(s, o.city), `${s} five W's`)
       assert.equal(assistLine(s, o), oldAssistLine(s, o), `${o.family} ${s} offer`)
-      assert.deepEqual({ ...cardFor(s, o) }, { stage: s, index: STAGES.indexOf(s) + 1, count: 6, title: oldTitleOf(s), ask: was.text, eli5: oldEli5Of(s, o.city), ws: oldFiveWsOf(s, o.city), show: oldShowOf(s) })
+      const steps = stepsOf(o.city)
+      assert.deepEqual({ ...cardFor(s, o) }, { stage: s, index: steps.indexOf(s) + 1, count: steps.length, chapter: chapterOf(s), chapterTitle: chapterTitleOf(chapterOf(s)), title: oldTitleOf(s), ask: was.text, eli5: oldEli5Of(s, o.city), ws: oldFiveWsOf(s, o.city), show: oldShowOf(s) })
       lines += 4
     }
     assert.equal(passedLine(o.name), oldPassedLine(o.name))
+    // The shop's and the home's pieces (browseHow, doorstepHow) read as before, now in their own steps' lines.
+    assert.ok(askFor('shop', o).text.includes(` and ${oldBrowseHow(o)}: its card shows what it sells`), `${o.family} shop`)
+    assert.ok(hintFor('shop', o).text.includes(`Step inside and ${oldBrowseHow(o)}; `), `${o.family} shop hint`)
+    assert.ok(askFor('home', o).text.includes(` and ${oldDoorstepHow(o)}: its card shows the deed`), `${o.family} home`)
+    assert.ok(hintFor('home', o).text.includes(`Step inside one and ${oldDoorstepHow(o)}; `), `${o.family} home hint`)
   }
   assert.ok(lines > 2000, `${lines} lines compared`)
   for (const w of FIVE_WS) assert.equal(askW(w), `${w}?`)
-  for (const s of STAGES) assert.equal(titleOf(s), oldTitleOf(s))
-  for (const s of STAGES) assert.equal(showOf(s), oldShowOf(s))
+  for (const s of OLD_STAGES) assert.equal(titleOf(s), oldTitleOf(s))
+  for (const s of OLD_STAGES) assert.equal(showOf(s), oldShowOf(s))
 })
 
 test('the two English fixes: one metre, and a workplace whose name starts with "The"; a long way is written with its comma', () => {
@@ -296,7 +300,7 @@ test('the walk says its lines in English, and the card shows each one said again
   setLang(stateFor('fr', 'url'))
   try {
     let near: WalkPlace | null = { name: 'Medical Triage Clinic', metres: 12, bearing: 'east' }
-    const w = new FirstWalk({ family: 'touch', words: TOUCH, name: 'Dana', city: { fleet: true, rooms: true, stores: true, homes: true }, place: () => near, hintMs: 1000, cooldownMs: 0 })
+    const w = new FirstWalk({ family: 'touch', words: TOUCH, name: 'Dana', city: { fleet: true, rooms: true, stores: true, homes: true }, place: () => near, hintMs: 1000, stuckMs: 15_000, cooldownMs: 0 })
     w.start(0)
     const ask = w.tick(0)!
     assert.equal(ask.text, oldAskFor('move', w.options).text, 'spoken in English')
@@ -305,14 +309,14 @@ test('the walk says its lines in English, and the card shows each one said again
     assert.notEqual(lineOf(ask, w.options), ask.text)
     assert.equal(w.card.title, tr('walk.titleMove'))
     assert.notEqual(w.card.title, 'Look and walk', 'the card is in the page\'s language')
-    // The indoor stage's hint names the workplace nearest when it was said, in every language, whatever is nearest later.
-    w.note('goal', 1)
-    w.read({ x: 0, z: 0, yaw: 0, travelled: 0, driving: false, inside: false, consoleOpen: false }, 1)
-    w.read({ x: 0, z: 0, yaw: 1, travelled: 10, driving: false, inside: false, consoleOpen: false }, 2)
-    w.read({ x: 0, z: 0, yaw: 1, travelled: 10, driving: true, inside: false, consoleOpen: false }, 3)
-    assert.equal(w.stage, 'work')
-    assert.equal(w.tick(4)?.kind, 'ask')
-    const hint = w.tick(10_000)!
+    // The indoor step's hint names the workplace nearest when it was said, in every language, whatever is nearest later.
+    const v = new FirstWalk({ ...w.options, done: ['move', 'run', 'ping', 'voice', 'clock', 'fleet', 'drive', 'garage'] })
+    v.start(0)
+    v.read({ x: 0, z: 0, yaw: 0, travelled: 0, driving: true, inside: false, consoleOpen: false }, 1)
+    v.read({ x: 0, z: 0, yaw: 1, travelled: 10, driving: false, inside: false, consoleOpen: false }, 2)
+    assert.equal(v.stage, 'work')
+    assert.equal(v.tick(2)?.kind, 'ask')
+    const hint = v.tick(10_000)!
     assert.equal(hint.kind, 'hint')
     assert.deepEqual(hint.place, near)
     near = { name: 'Executive Boardroom', metres: 400, bearing: 'west' }
@@ -320,6 +324,18 @@ test('the walk says its lines in English, and the card shows each one said again
     assert.match(lineOf(hint, w.options), /Medical Triage Clinic/)
     assert.doesNotMatch(lineOf(hint, w.options), /Executive Boardroom/)
     assert.equal(lineOf(hint, w.options, (k, a) => tr(k, a)), lineOf(hint, w.options))
+    // The offer and the asides too: spoken in English, said again in French from what made them.
+    const stuck = v.tick(20_000)!
+    assert.equal(stuck.kind, 'stuck')
+    assert.equal(stuck.text, 'No rush, Dana. If this one is fiddly, tap “Take me inside” on this card and I’ll do it for you, so you can watch how it goes.')
+    assert.equal(lineOf(stuck, w.options), stuckFor('work', w.options).text)
+    assert.match(lineOf(stuck, w.options), new RegExp(tr('walk.showWork')))
+    v.note('console', 20_001)
+    const aside = v.tick(20_001)!
+    assert.deepEqual([aside.kind, aside.why, aside.stage], ['aside', 'console', 'work'])
+    assert.equal(aside.text, 'That’s the console, the last stop of this walk. Close puts it away for now; let’s finish “Inside a workplace” first.')
+    assert.notEqual(lineOf(aside, w.options), aside.text)
+    assert.match(lineOf(aside, w.options), new RegExp(tr('walk.titleWork')))
     // The console's banner is English in every language, Sloane's line in it too.
     assert.equal(passedBanner('Dana')[0], `Sloane: ${oldPassedLine('Dana')}`)
   } finally { english() }

@@ -17,8 +17,9 @@ import type { KeyStore } from './script.ts'
 
 /**
  * Whether a first run opens on the walk at all. True: the walk is held on a first run, as the brief asks, until the
- * visitor reaches the console on its last stage; then everything is open (the console's exit program, verify_ring0,
- * spawn_subagents and unlock_city, ends it from any stage: terminal/noirscript, wired through onboarding/exam.ts).
+ * visitor reaches the console on its last step; then everything is open (the console's exit program, verify_ring0,
+ * spawn_subagents and unlock_city, opens it on that step and skips none before it: terminal/noirscript, wired through
+ * onboarding/exam.ts).
  * False: the walk shows only with `?tutorial=1`. Flip this one constant to change the default; nothing else reads a
  * setting.
  */
@@ -46,16 +47,55 @@ export function loadFirstWalk(store: KeyStore | null = browserStore()): SavedFir
   } catch { return null }
 }
 
-/** The walk was passed (the console reached, or the exit program run): kept, so the next visit opens on the city. */
+/** The walk was passed (the console reached): kept, so the next visit opens on the city; the steps' record is done with. */
 export function saveFirstWalkPassed(at: number, store: KeyStore | null = browserStore()): void {
   if (!store) return
   const s: SavedFirstWalk = { v: 1, passed: true, at: Number.isFinite(at) ? at : 0 }
   try { store.setItem(FIRST_WALK_KEY, JSON.stringify(s)) } catch { /* storage unavailable */ }
+  clearWalkSteps(store)
 }
 
 export function clearFirstWalk(store: KeyStore | null = browserStore()): void {
   if (!store) return
   try { store.removeItem(FIRST_WALK_KEY) } catch { /* storage unavailable */ }
+  clearWalkSteps(store)
+}
+
+/**
+ * The steps done so far on a walk not yet passed, so a reload (or a closed tab, a phone that slept) carries on where
+ * the visitor was instead of starting again: the step ids as 09_Cognition/firstWalk.ts names them, in the order done.
+ */
+export const FIRST_WALK_STEPS_KEY = 'civic-simulation:first-walk:steps:v1'
+/** At most this many ids are read back, each a short lower-case word: anything else in the record is not ours. */
+const STEPS_MAX = 32
+const STEP_ID = /^[a-z]{1,16}$/
+
+/** The steps kept, or none for a record that is absent, damaged or foreign (the walk itself drops any id it does not know). */
+export function loadWalkSteps(store: KeyStore | null = browserStore()): readonly string[] {
+  if (!store) return []
+  let raw: string | null
+  try { raw = store.getItem(FIRST_WALK_STEPS_KEY) } catch { return [] }
+  if (typeof raw !== 'string' || !raw || raw.length > 1024) return []
+  try {
+    const d = JSON.parse(raw) as { v?: unknown; done?: unknown }
+    if (!d || typeof d !== 'object' || d.v !== 1 || !Array.isArray(d.done)) return []
+    const out: string[] = []
+    for (const id of d.done) if (typeof id === 'string' && STEP_ID.test(id) && !out.includes(id) && out.length < STEPS_MAX) out.push(id)
+    return Object.freeze(out)
+  } catch { return [] }
+}
+
+/** The steps done so far, kept after each one (an empty list clears the record). */
+export function saveWalkSteps(done: Iterable<string>, store: KeyStore | null = browserStore()): void {
+  if (!store) return
+  const ids = [...done].filter((id) => STEP_ID.test(id)).slice(0, STEPS_MAX)
+  if (ids.length === 0) { clearWalkSteps(store); return }
+  try { store.setItem(FIRST_WALK_STEPS_KEY, JSON.stringify({ v: 1, done: ids })) } catch { /* storage unavailable */ }
+}
+
+export function clearWalkSteps(store: KeyStore | null = browserStore()): void {
+  if (!store) return
+  try { store.removeItem(FIRST_WALK_STEPS_KEY) } catch { /* storage unavailable */ }
 }
 
 /**

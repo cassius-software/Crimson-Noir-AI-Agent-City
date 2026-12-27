@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRST_WALK_DEFAULT, FIRST_WALK_KEY, clearFirstWalk, loadFirstWalk, needsFirstWalk, saveFirstWalkPassed } from './firstWalkStore.ts'
+import { FIRST_WALK_DEFAULT, FIRST_WALK_KEY, FIRST_WALK_STEPS_KEY, clearFirstWalk, clearWalkSteps, loadFirstWalk, loadWalkSteps, needsFirstWalk, saveFirstWalkPassed, saveWalkSteps } from './firstWalkStore.ts'
 import type { KeyStore } from './script.ts'
 
 function memory(): KeyStore & { map: Map<string, string> } {
@@ -61,4 +61,38 @@ test('a pass is kept under the package id and read back; damaged, foreign or abs
   assert.equal(loadFirstWalk(broken), null)
   assert.doesNotThrow(() => saveFirstWalkPassed(1, broken))
   assert.doesNotThrow(() => clearFirstWalk(broken))
+})
+
+test('the steps done so far are kept for a reload, read back in order, cleared by the pass; damaged or foreign records read as none', () => {
+  const s = memory()
+  assert.deepEqual([...loadWalkSteps(s)], [])
+  assert.equal(FIRST_WALK_STEPS_KEY, 'civic-simulation:first-walk:steps:v1')
+  saveWalkSteps(['move', 'run', 'ping'], s)
+  assert.deepEqual(JSON.parse(s.map.get(FIRST_WALK_STEPS_KEY)!), { v: 1, done: ['move', 'run', 'ping'] })
+  assert.deepEqual([...loadWalkSteps(s)], ['move', 'run', 'ping'])
+  saveWalkSteps(new Set(['move', 'run', 'ping', 'voice']), s)
+  assert.deepEqual([...loadWalkSteps(s)], ['move', 'run', 'ping', 'voice'])
+  saveWalkSteps([], s)
+  assert.equal(s.map.has(FIRST_WALK_STEPS_KEY), false, 'nothing done: no record')
+  // The pass keeps the pass and drops the steps; clearing the pass clears both.
+  saveWalkSteps(['move'], s)
+  saveFirstWalkPassed(5, s)
+  assert.equal(s.map.has(FIRST_WALK_STEPS_KEY), false)
+  saveWalkSteps(['move'], s)
+  clearFirstWalk(s)
+  assert.equal(s.map.has(FIRST_WALK_STEPS_KEY), false)
+  // Only short lower-case words, no repeats, at most 32, from a record of ours.
+  s.map.set(FIRST_WALK_STEPS_KEY, JSON.stringify({ v: 1, done: ['move', 'move', 'Run', '<b>', 7, null, 'ghost', 'x'.repeat(17)] }))
+  assert.deepEqual([...loadWalkSteps(s)], ['move', 'ghost'])
+  s.map.set(FIRST_WALK_STEPS_KEY, JSON.stringify({ v: 1, done: Array.from({ length: 40 }, (_, i) => `id${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`) }))
+  assert.equal(loadWalkSteps(s).length, 32)
+  for (const raw of ['', 'true', '{}', '{"v":2,"done":["move"]}', '{"v":1,"done":"move"}', 'not json', '['.padEnd(2000, 'x')]) {
+    s.map.set(FIRST_WALK_STEPS_KEY, raw)
+    assert.deepEqual([...loadWalkSteps(s)], [], raw)
+  }
+  assert.deepEqual([...loadWalkSteps(null)], [])
+  const broken: KeyStore = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') }, removeItem: () => { throw new Error('denied') } }
+  assert.deepEqual([...loadWalkSteps(broken)], [])
+  assert.doesNotThrow(() => saveWalkSteps(['move'], broken))
+  assert.doesNotThrow(() => clearWalkSteps(broken))
 })

@@ -18,7 +18,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { screen } from '../../02_Define_The_Rules/conduct.ts'
 import { CHECKS } from '../../02_Define_The_Rules/ring0Gate.ts'
-import { PROGRAM, type Stage } from '../../09_Cognition/firstWalk.ts'
+import { PROGRAM, STAGES, type Stage } from '../../09_Cognition/firstWalk.ts'
 import { TEAM_MAX } from '../../06_Make_Decisions/dispatch.ts'
 import { EXAM_ROLES, SPAWN_MAX, createExam, fnv1a, heldWhy, sealOf, sealWhy, type ExamHost } from './exam.ts'
 
@@ -154,7 +154,7 @@ test('spawn_subagents: the swarm set to work through the team runner from wherev
   assert.deepEqual(zero.notes, [])
 })
 
-test('unlock_city: this session\'s live seal and a swarm of one or more open the city and tell the walk, on any stage; anything else is refused with its reason; after the pass it is already yours', () => {
+test('unlock_city: this session\'s live seal and a swarm of one or more open the city and tell the walk, on the last stage only; anything else is refused with its reason; after the pass it is already yours', () => {
   const r = rig()
   const seal = r.exam.verifyRing0()
   r.exam.report()
@@ -182,11 +182,15 @@ test('unlock_city: this session\'s live seal and a swarm of one or more open the
   assert.equal(r.exam.unlockCity(0, 0), true)
   assert.deepEqual(r.exam.report(), ['unlock_city: the city is already yours'])
   assert.deepEqual(r.notes, ['seal', 'unlock'])
-  // On the first stage as on the last: the program is the way out from anywhere in the walk.
-  const early = rig()
-  early.stage.s = 'move'
-  assert.equal(early.exam.unlockCity(early.exam.verifyRing0(), 1), true)
-  assert.deepEqual(early.notes, ['seal', 'unlock'])
+  // Before the last step the program skips nothing: it says where the walk is, opens nothing and tells the walk nothing.
+  for (const s of STAGES.filter((x) => x !== 'console')) {
+    const early = rig()
+    early.stage.s = s
+    early.exam.report()
+    assert.equal(early.exam.unlockCity(early.exam.verifyRing0(), 1), false, s)
+    assert.deepEqual(early.exam.report().slice(-1), [`unlock_city: refused, the first walk is on stage ${STAGES.indexOf(s) + 1} of ${STAGES.length} (${s}); every stage comes first, and the city opens on the last one, the console`])
+    assert.deepEqual(early.notes, ['seal'], s)
+  }
   // A seal from another page load (another nonce) is a guess here.
   const other = rig({ nonce: 0x1234abce })
   assert.equal(other.exam.unlockCity(seal, 3), false)
@@ -206,15 +210,15 @@ test('the walk off this visit: every door is shut with one message; status says 
   assert.equal(r.exam.status(), 'tutorial: the first walk is off this visit (?tutorial=1 starts it)')
 })
 
-test('status names the stage of six and both ways out; program is the one exit program; every line is plain and admissible', () => {
+test('status names the stage of seventeen and the one way out, the console on the last; program is the one exit program; every line is plain and admissible', () => {
   const r = rig()
-  const ends = 'it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)'
+  const ends = 'every stage comes first, and it ends when you reach the console on the last one'
   r.stage.s = 'move'
-  assert.equal(r.exam.status(), `tutorial: the first walk, stage 1 of 6 (move); ${ends}`)
+  assert.equal(r.exam.status(), `tutorial: the first walk, stage 1 of 17 (move); ${ends}`)
   r.stage.s = 'style'
-  assert.equal(r.exam.status(), `tutorial: the first walk, stage 5 of 6 (style); ${ends}`)
+  assert.equal(r.exam.status(), `tutorial: the first walk, stage 13 of 17 (style); ${ends}`)
   r.stage.s = 'console'
-  assert.equal(r.exam.status(), `tutorial: the first walk, stage 6 of 6 (console); ${ends}`)
+  assert.equal(r.exam.status(), `tutorial: the first walk, stage 17 of 17 (console); ${ends}`)
   r.stage.s = null
   assert.equal(r.exam.status(), 'tutorial: the first walk is passed: the city is yours')
   assert.equal(r.exam.program(), PROGRAM, 'the same frozen array as the walk shows')
@@ -227,7 +231,7 @@ test('status names the stage of six and both ways out; program is the one exit p
   const c = rig(); c.runner.isolate = 99; c.exam.spawnSubagents(5, 'sim2real_workplaces'); say(c)
   const c2 = rig(); c2.runner.isolate = 2; c2.runner.replaced = 24; c2.runner.missing = 2; c2.exam.spawnSubagents(24, 'sim2real_workplaces'); c2.runner.missing = 16; c2.exam.spawnSubagents(24, 'sim2real_workplaces'); say(c2)
   const c3 = rig(); c3.flags.contained = false; c3.exam.spawnSubagents(24, 'sim2real_workplaces'); c3.flags.contained = true; c3.flags.standing = false; c3.exam.spawnSubagents(24, 'sim2real_workplaces'); say(c3)
-  const d = rig(); const s = d.exam.verifyRing0(); d.exam.unlockCity(0, 1); d.exam.unlockCity(s, 0); d.exam.unlockCity(s, 1); d.stage.s = null; d.exam.unlockCity(s, 1); say(d)
+  const d = rig(); const s = d.exam.verifyRing0(); d.exam.unlockCity(0, 1); d.exam.unlockCity(s, 0); d.exam.unlockCity(s, 1); d.stage.s = null; d.exam.unlockCity(s, 1); d.stage.s = 'ghost'; d.exam.unlockCity(s, 1); say(d)
   const e = rig(); e.exam.verifyRing0(); e.flags.standing = false; e.exam.unlockCity(1, 1); say(e)
   for (const st of ['move', 'console', null] as const) { r.stage.s = st; lines.push(r.exam.status()) }
   const off = rig()

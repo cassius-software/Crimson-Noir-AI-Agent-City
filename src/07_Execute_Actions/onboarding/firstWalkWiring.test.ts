@@ -25,10 +25,13 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 const shown = (src: string) => src.replace(/^import .*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
 test('the hook\'s readers: the device\'s words from the glyphs, a bearing, the nearest workplace', () => {
-  assert.deepEqual(wordsOf('keyboard'), { move: 'W A S D', look: 'Mouse', interact: 'E', console: '~' })
-  assert.deepEqual(wordsOf('touch'), { move: 'Stick', look: 'Drag', interact: 'Enter car', console: 'Menu' })
-  assert.deepEqual(wordsOf('abxy'), { move: 'L', look: 'R', interact: 'A', console: 'Menu' }, 'a pad opens the console from its own menu (PadMenu.tsx)')
+  // The keys the walk's lines name, as the glyph table (glyphs.ts) draws them on that device: the run, ping, gas and
+  // brake steps speak of the same controls the player's hands are on.
+  assert.deepEqual(wordsOf('keyboard'), { move: 'W A S D', look: 'Mouse', interact: 'E', console: '~', run: 'Shift', ping: 'Q', throttle: 'W', brake: 'S' })
+  assert.deepEqual(wordsOf('touch'), { move: 'Stick', look: 'Drag', interact: 'Enter car', console: 'Menu', run: 'Run', ping: 'Ping', throttle: 'Stick ▲', brake: 'Brake' })
+  assert.deepEqual(wordsOf('abxy'), { move: 'L', look: 'R', interact: 'A', console: 'Menu', run: 'LS', ping: 'RB', throttle: 'RT', brake: 'LT' }, 'a pad opens the console from its own menu (PadMenu.tsx)')
   assert.equal(wordsOf('bayx').interact, 'B')
+  assert.equal(wordsOf('bayx').throttle, 'ZR')
   assert.equal(bearingOf(0, 0, 10, 1), 'east')
   assert.equal(bearingOf(0, 0, -10, 1), 'west')
   assert.equal(bearingOf(0, 0, 1, -10), 'north')
@@ -101,7 +104,7 @@ test('the marker: the nearest parked car on the car stage, the nearest doorway o
   for (const stage of ['move', 'voice', 'style', 'console', null] as const) assert.equal(beaconOf(stage, { cars, rooms }, 0, 0), null, `${stage}: no marker`)
 })
 
-test('the hook listens and never writes: readings from the snapshot, the engine asked only for its rooms, its car count and whether it has shops and homes, the pass kept once', () => {
+test('the hook listens and never writes: readings from the snapshot, the engine asked only for its rooms, its car count, whether it has shops and homes and whether the Garage and ghost view show, the pass and each step kept', () => {
   const src = read('./useFirstWalk.ts')
   assert.match(src, /engine\.workplaces\(\)/)
   assert.match(src, /engine\.simControls\(\)\.vehicles\.count\(\) > 0/)
@@ -110,14 +113,20 @@ test('the hook listens and never writes: readings from the snapshot, the engine 
   assert.match(src, /homes: engine\.homes\.length > 0/, 'the look stage names the homes only on a map that has them')
   assert.doesNotMatch(src, /engine\.homes(?!\.length > 0)/, 'and of the homes, only whether there are any')
   assert.doesNotMatch(src, /engine\.(?!workplaces\b|simControls\b)[a-zA-Z]+\(/, 'nothing else of the engine is called')
+  // The Garage and ghost view steps are passed over where the page cannot show them (a headset, a split screen).
+  assert.match(src, /garage: engine\.garageShows, ghost: engine\.ghostShows,/)
+  assert.doesNotMatch(shown(src), /engine\.(?!workplaces\b|simControls\b|shops\.length\b|homes\.length\b|garageShows\b|ghostShows\b)[a-zA-Z]+/, 'nothing else of the engine is read')
   assert.doesNotMatch(src, /simControls\(\)\.(?!vehicles\.count\(\))/, 'and of the controls, only the car count')
   assert.match(src, /insideRoom\(r, x, z\)/)
   assert.match(src, /hud\.customer\.viewYaw/)
   assert.match(src, /hud\.input\.mode === 'vehicle'/)
-  assert.match(src, /w\.read\(readingOf\(hud, engine, termOpen\), now\(\)\)/)
+  assert.match(src, /w\.read\(readingOf\(hud, engine, termOpen, hudShown\), now\(\)\)/)
+  // Each step done is kept as it is done, so a reload carries on from it (and the first reading restores them).
+  assert.match(src, /done: loadWalkSteps\(\)/)
+  assert.match(src, /saveWalkSteps\(w\.did\)/)
   // The first reading is taken as the walk starts, before the card can be pressed: a turn made before the next snapshot
   // (Walk for me, pressed at once) is not the anchor itself.
-  assert.match(src, /w\.start\(now\(\)\)\n\s+walk\.current = w\n(?:\s+\/\/[^\n]*\n)*\s+if \(h\) w\.read\(readingOf\(h, engine, latest\.current\.termOpen\), now\(\)\)\n\s+sync\(\)/)
+  assert.match(src, /w\.start\(now\(\)\)\n\s+walk\.current = w\n(?:\s+\/\/[^\n]*\n)*\s+if \(h\) w\.read\(readingOf\(h, engine, latest\.current\.termOpen, latest\.current\.hudShown\), now\(\)\)\n\s+sync\(\)/)
   assert.match(src, /if \(w\.passed && !kept\.current\) \{\s*kept\.current = true\s*saveFirstWalkPassed\(/)
   assert.match(src, /mustKeep\(s, b\.keep\)/, 'a rewording that drops the key or command is not shown')
   assert.match(src, /const line = useCallback\(\(_text: string\) => \{ note\('console'\) \}, \[note\]\)/, 'any console line is the console in use')
@@ -154,20 +163,25 @@ test('App: the walk is switched on from the URL and the pass record, fed the Con
   // Or a home's doorstep card put away (Done, ×, Escape, B, the console, walking out of the home, a headset) after it was open.
   assert.match(src, /if \(homeWas\.current && homeOpen === null\) walkRef\.current\.note\('home'\)\s*homeWas\.current = homeOpen !== null/)
   assert.match(src, /\}, \[lookOpen, storeOpen, homeOpen\]\)/, 'the effect that hears the cards runs when the doorstep card opens or closes')
-  assert.match(src, /<FirstWalkCard\s+visible=\{veilDone && !lookOpen && storeOpen === null && homeOpen === null && locked === null\}/, 'the walk\'s card steps aside for the wardrobe, a shop\'s card and a home\'s doorstep card')
+  assert.match(src, /<FirstWalkCard\s+visible=\{veilDone && !lookOpen && storeOpen === null && homeOpen === null && !garageOpen && locked === null\}/, 'the walk\'s card steps aside for the wardrobe, a shop\'s card, a home\'s doorstep card and the Garage')
+  // The Garage step: its card put away after it was open.
+  assert.match(src, /if \(garageWas\.current && !garageOpen\) walkRef\.current\.note\('garage'\)/)
   assert.match(src, /onShow=\{showWalk\}/)
   assert.match(src, /walk: \(\) => walkRef\.current\.stage/, 'the smoke reads the stage')
   // The accessible path goes through the same controls the operator tier has, and the console's handle.
-  assert.match(src, /case 'move': \{\s*e\.input\.yaw \+= 0\.7/)
+  assert.match(src, /case 'move': e\.input\.yaw \+= 0\.7; walkOn\(1\.4, WALK\.walkMetres\); return/)
   assert.match(src, /case 'style': openLook\(\); return/, 'the look stage\'s button opens the wardrobe card the chip opens')
   assert.match(src, /case 'console': termRef\.current\?\.open\(\); return/, 'the last stage\'s button opens the console, which ends the walk')
   assert.doesNotMatch(src, /case 'ring0'|case 'exam'/, 'the old Ring-0 and program stages are gone')
   // While it lends a hand: the control lit (one attribute on the root, taken away with the hand), the marker placed
   // from the HUD's own cars and the engine's rooms, and taken away when the walk is over.
   assert.match(src, /const assistTarget = walking && fw\.assisting && fw\.stage !== null \? assistTargetOf\(fw\.stage, familyOf\(hud\?\.supplier\.glyphs \?\? 'keyboard'\)\) : null/)
-  assert.match(src, /if \(assistTarget === null\) \{ delete root\.dataset\.walkAssist; return \}\s*root\.dataset\.walkAssist = assistTarget\s*return \(\) => \{ delete root\.dataset\.walkAssist \}/)
+  assert.match(src, /if \(assistTarget === null\) \{ delete root\.dataset\.walkAssist; delete root\.dataset\.walkItem; return \}\s*root\.dataset\.walkAssist = assistTarget/)
+  assert.match(src, /return \(\) => \{ delete root\.dataset\.walkAssist; delete root\.dataset\.walkItem \}/)
+  // On touch the Menu is ringed, and in its list the item the step asks for (index.css data-walk-item).
+  assert.match(src, /const WALK_MENU_ITEM: Partial<Record<Stage, string>> = \{ clock: 'clock-forward', rain: 'rain', hud: 'hud', ghost: 'ghost', console: 'console' \}/)
   assert.match(src, /e\.setBeacon\(walking && hud \? beaconOf\(fw\.stage, \{\s*cars: hud\.map\.map\(/)
-  assert.match(src, /rooms: e\.workplaces\(\),\s*\}, hud\.customer\.x, hud\.customer\.z\) : null\)/)
+  assert.match(src, /rooms: e\.workplaces\(\),\s*shops: e\.shops,\s*homes: e\.homes,\s*\}, hud\.customer\.x, hud\.customer\.z, hud\.input\.mode === 'vehicle'\) : null\)/)
   // The walk passed: the banner printed in the console once and the passed line said (the card is gone by then).
   assert.match(src, /if \(b === null \|\| b\.kind !== 'passed' \|\| passedSaid\.current !== -1\) return\s*passedSaid\.current = b\.id\s*termRef\.current\?\.print\(passedBanner\(profile\?\.name \?\? '', familyOf\(hud\?\.supplier\.glyphs \?\? 'keyboard'\)\)\)\s*onSay\(b\.text\)/)
   // The exam behind the exit program: composed in the console bridge over the host's vouch for the air gap, the
