@@ -13,7 +13,7 @@ import type { Translation } from '../catalog.ts'
 export const act = {
   heading: ['Stadtaktion', '0mmynn0'],
   proposes: ['{who} schlägt vor:', '0rkk7pm'],
-  promise: ['Nichts ändert sich ohne deine Erlaubnis. Es läuft nur, solange es bei dir bleibt.', '0edyfus'],
+  promise: ['Nichts ändert sich ohne deine Erlaubnis. Die Aktion wird nur ausgeführt, wenn der Agent noch bei dir ist.', '0edyfus'],
   refuse: ['Ablehnen', '1786051'],
   allow: ['Erlauben', '0nfb55e'],
   hintKeys: ['{yes} erlaubt · {no} lehnt ab · die untere Aktionstaste drückt', '11refje'],

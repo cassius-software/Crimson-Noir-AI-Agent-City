@@ -13,7 +13,7 @@ import type { Translation } from '../catalog.ts'
 export const act = {
   heading: ['Ação na cidade', '0mmynn0'],
   proposes: ['{who} propõe:', '0rkk7pm'],
-  promise: ['Nada muda até você permitir. Só funciona enquanto continuar com você.', '0edyfus'],
+  promise: ['Nada muda até você permitir. A ação só é executada se o agente ainda estiver com você.', '0edyfus'],
   refuse: ['Recusar', '1786051'],
   allow: ['Permitir', '0nfb55e'],
   hintKeys: ['{yes} permite · {no} recusa · o botão inferior do controle pressiona', '11refje'],

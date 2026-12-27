@@ -32,7 +32,7 @@ export const looks = {
   frecklesDense: ['densas', '100mdgw'],
   hairStyleShort: ['curto', '1fn8tsl'],
   hairStyleLong: ['longo', '1i31ydv'],
-  hairStyleBob: ['chanel', '11e8lhw'],
+  hairStyleBob: ['bob', '11e8lhw'],
   hairStyleBun: ['coque', '0y2yhru'],
   hairStyleBald: ['careca', '0cd31e4'],
   hairStyleBuzzCut: ['raspado', '13hdu18'],
