@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? CI's browser smoke runs as two parallel jobs, each running the part of the scenarios that
+ * Why does this file exist? CI's browser smoke runs as four parallel jobs, each running the part of the scenarios that
  * tools/browser/shard.mjs gives it (`smoke.mjs --shard i/n`). A part that dropped a scenario would let a browser-only
  * bug through with every check green, so this pins, without a browser: every scenario runs in exactly one part, in
  * the smoke's own order; the parts take about the same time; `--shard` refuses anything but i/n; the time table names
- * exactly the smoke's scenarios; and ci.yml runs both parts, keeps the crowd kernels' compile in one of them, and
+ * exactly the smoke's scenarios; and ci.yml runs every part, keeps the crowd kernels' compile in one of them, and
  * keeps each part's screenshots apart.
  * What breaks if it is removed? A change to the split, the smoke or the workflow could leave a scenario out of every
  * part, and nothing would say so.
@@ -37,6 +37,9 @@ const SCENARIOS = (() => {
   return [...SMOKE.slice(from, to).matchAll(/^ {2}async (\w+)\(/gm)].map((m) => m[1])
 })()
 
+/** The jobs ci.yml runs them in. */
+const PARTS = 4
+
 const cost = (name: string) => shard.SHARD_SECONDS[name] ?? shard.SHARD_DEFAULT
 const total = (names: string[]) => names.reduce((s, name) => s + cost(name), 0)
 
@@ -63,14 +66,14 @@ test('every scenario runs in exactly one part, each part in the smoke\'s order, 
   assert.deepEqual(shard.shardOf(SCENARIOS, 1, 1), SCENARIOS, 'one part is the whole run')
 })
 
-test('the two parts CI runs take about the same time, and the longest scenarios are not in the same part', () => {
-  const [a, b] = [shard.shardOf(SCENARIOS, 1, 2), shard.shardOf(SCENARIOS, 2, 2)]
-  const [ta, tb] = [total(a), total(b)]
-  // Longest first into the lighter part is never further apart than the longest scenario; here it is far closer.
-  assert.ok(Math.abs(ta - tb) <= 60, `parts of ${ta} s and ${tb} s`)
-  assert.ok(Math.max(ta, tb) < 0.52 * total(SCENARIOS), `the longer part is ${Math.max(ta, tb)} s of ${total(SCENARIOS)} s`)
-  const [first, second] = [...SCENARIOS].sort((x, y) => cost(y) - cost(x))
-  assert.notEqual(a.includes(first), a.includes(second), `the two longest (${first} and ${second}) are split`)
+test('the four parts CI runs take about the same time, and the longest scenarios are each in a part of their own', () => {
+  const parts = Array.from({ length: PARTS }, (_, k) => shard.shardOf(SCENARIOS, k + 1, PARTS))
+  const times = parts.map(total)
+  // Longest first into the lightest part is never further apart than the longest scenario; here it is far closer.
+  assert.ok(Math.max(...times) - Math.min(...times) <= 120, `parts of ${times.join(', ')} s`)
+  assert.ok(Math.max(...times) < 0.27 * total(SCENARIOS), `the longest part is ${Math.max(...times)} s of ${total(SCENARIOS)} s`)
+  const longest = [...SCENARIOS].sort((x, y) => cost(y) - cost(x)).slice(0, PARTS)
+  assert.equal(new Set(longest.map((name) => parts.findIndex((p) => p.includes(name)))).size, PARTS, `the longest (${longest.join(', ')}) are apart`)
   // A filter (`--only`) is split the same way: the parts of a filtered list cover it once.
   const some = ['tty', 'file', 'homes', 'rest']
   assert.deepEqual([...shard.shardOf(some, 1, 2), ...shard.shardOf(some, 2, 2)].sort(), [...some].sort())
@@ -106,20 +109,23 @@ test('the smoke runs only its part with --shard, after any --only, and says whic
   assert.match(read('../tools/selfheal/checks.sh'), /page-browser\)\s+node tools\/browser\/smoke\.mjs .*\$\{BROWSER_SHARD:\+--shard "\$BROWSER_SHARD"\}/)
 })
 
-test('ci.yml runs both parts side by side, a failure in one never cancels the other, the kernels compile in one and the Nightglass check runs in the other', () => {
+test('ci.yml runs every part side by side, a failure in one never cancels another, the kernels compile in one and the Nightglass check runs in another', () => {
   const from = CI.indexOf('\n  browser:\n')
   assert.ok(from > 0, 'ci.yml has its browser job')
   const next = CI.slice(from + 1).search(/\n {2}[a-z][\w-]*:\n/)
   const job = next < 0 ? CI.slice(from) : CI.slice(from, from + 1 + next)
-  assert.match(job, /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}shard: \[1, 2\]\n/)
-  assert.match(job, /BROWSER_SHARD: \$\{\{ matrix\.shard \}\}\/2\n/)
-  assert.match(job, /run: sh tools\/selfheal\/checks\.sh page-build page-browser \$\{\{ matrix\.shard == 2 && 'page-kernels' \|\| 'page-nightglass' \}\}\n/)
+  assert.match(job, /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}shard: \[1, 2, 3, 4\]\n/)
+  assert.match(job, /BROWSER_SHARD: \$\{\{ matrix\.shard \}\}\/4\n/)
+  assert.match(job, /run: sh tools\/selfheal\/checks\.sh page-build page-browser \$\{\{ matrix\.shard == 1 && 'page-nightglass' \|\| matrix\.shard == 2 && 'page-kernels' \|\| '' \}\}\n/)
   // The Nightglass check is a checks.sh case of its own (not in ALL: it needs a Chrome), its failing pictures kept with the shots.
   assert.match(read('../tools/selfheal/checks.sh'), /\n {4}page-nightglass\) node tools\/browser\/nightglass\.mjs \$\{BROWSER_SHOTS:\+--out "\$BROWSER_SHOTS\/nightglass"\} ;;\n/)
   assert.doesNotMatch(/^ALL="([^"]*)"$/m.exec(read('../tools/selfheal/checks.sh'))![1], /page-nightglass/)
   assert.match(job, /name: browser-smoke-\$\{\{ github\.run_id \}\}-\$\{\{ matrix\.shard \}\}\n/, 'each part keeps its own screenshots')
   assert.match(job, /timeout-minutes: 90\n/)
-  // The job list's parts and the workflow's i/n agree, so no part is left unrun.
+  // The job list's parts and the workflow's i/n agree, so no part is left unrun: the parts of the very jobs ci.yml
+  // starts hold every scenario once.
   const parts = /shard: \[([\d, ]+)\]/.exec(job)![1].split(',').map((s) => Number(s.trim()))
-  assert.deepEqual(parts, Array.from({ length: 2 }, (_, k) => k + 1))
+  assert.deepEqual(parts, Array.from({ length: PARTS }, (_, k) => k + 1))
+  const of = Number(/BROWSER_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)\n/.exec(job)![1])
+  assert.deepEqual(parts.flatMap((i) => shard.shardOf(SCENARIOS, i, of)).sort(), [...SCENARIOS].sort())
 })

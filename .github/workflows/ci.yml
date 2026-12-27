@@ -22,7 +22,7 @@
 #   after a crash, in a swarm step, on the GPU or not, every worker it starts attached and audited for any address off
 #   the machine), the Lakefront Metro map with its workplaces handed to its crowd, and a city action proposed by the
 #   script, allowed from the card's key, refused, withdrawn, locked away and ended by a lost tether; the Nightglass
-#   scenes compared between WebGPU and the reference renderer (tools/browser/nightglass.mjs); the scenarios run as two
+#   scenes compared between WebGPU and the reference renderer (tools/browser/nightglass.mjs); the scenarios run as four
 #   parallel jobs (tools/browser/shard.mjs), and each job's screenshots and console transcripts are kept as an
 #   artifact;
 # - firefox: the same built page in the runner's Firefox, whose shader compiler and graphics are its own
@@ -144,18 +144,19 @@ jobs:
   # compile after them (about a minute) was cut off three seconds in. That was the runner, not the page: the two builds
   # boot in the same time on one machine (94 s and 91 s under SwiftShader, the median of three each). 90 holds that
   # runner with room for the scenarios still to come.
-  # The browser smoke runs as two jobs in parallel, each taking half of the scenarios by how long they take
-  # (tools/browser/shard.mjs; every scenario runs in exactly one of them), so neither comes near the time limit. The
-  # second also compiles every crowd kernel (about a minute); the first also runs the Nightglass check (its scenes on
-  # the WebGPU back end against the reference renderer, and its corpus compiled: about 15 s on SwiftShader, capped at
-  # 120 s). A failure in one does not cancel the other.
+  # The browser smoke runs as four jobs in parallel, each taking about a quarter of the scenarios by how long they take
+  # (tools/browser/shard.mjs; every scenario runs in exactly one of them). It was two until 27 December 2026, when the
+  # longer one took 60 to 70 minutes and every other job of a round on Linux was done in 15; on the seconds of four
+  # whole runs the longest of four takes 23 to 32. The second also compiles every crowd kernel (about a minute); the
+  # first also runs the Nightglass check (its scenes on the WebGPU back end against the reference renderer, and its
+  # corpus compiled: about 15 s on SwiftShader, capped at 120 s). A failure in one does not cancel the others.
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -165,11 +166,11 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: The build, then half of the city's scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page, city actions, the first walk, Lakefront Metro, the homes); the first half also compares the Nightglass scenes, the second compiles every crowd kernel
+      - name: The build, then a quarter of the city's scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page, city actions, the first walk, Lakefront Metro, the homes); the first job also compares the Nightglass scenes, the second compiles every crowd kernel
         env:
           BROWSER_SHOTS: ${{ runner.temp }}/browser
-          BROWSER_SHARD: ${{ matrix.shard }}/2
-        run: sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || 'page-nightglass' }}
+          BROWSER_SHARD: ${{ matrix.shard }}/4
+        run: sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 1 && 'page-nightglass' || matrix.shard == 2 && 'page-kernels' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

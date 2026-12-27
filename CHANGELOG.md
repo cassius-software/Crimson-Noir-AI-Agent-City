@@ -242,7 +242,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   and names what it counted. A pad menu whose d-pad moves nothing is left after two presses, not after
   twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
   scenario's desktop page at 1.6 to 3.7 frames a second in those 32 runs, so there a control that is really broken
-  is reported in up to about twice the time it was; every other scenario's waits are as they were.
+  is reported in up to about twice the time it was; every other scenario's waits are as they were. The same check now
+  tells a ping by its number: in one run in Firefox the keyboard's ping, ten seconds old, went out as the gamepad's
+  landed, one stood before and one after, and the row said that the button had done nothing.
+- **The browser check runs as four jobs, not two.** The longer of the two took 60 to 70 minutes, and every other Linux
+  job of a round of checks is done in about 15. By the seconds each scenario took in four whole runs on GitHub, the
+  longest of four jobs takes 23 to 32. Every scenario still runs in exactly one of them, which `browserShard.test.ts`
+  reads out of the workflow itself.
 - **Driving straight out of town no longer locks the city.** To the north, the east and the west the streets are drawn
   on over open ground past the last buildings, and after some 1.2 km the ground ended in nothing. With the pedal held
   a car was there in 36 seconds, and the Ring-0 audit, which holds a vehicle outside the ground for a broken world,
