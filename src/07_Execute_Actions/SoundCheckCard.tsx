@@ -9,7 +9,8 @@
  * ways was heard and the microphone is open, two more with the microphone released. At the end the verdict in plain
  * words, the report to copy or photograph, and the cure where the check found one: the city moved to the kind of
  * output this device plays (kept, and the page loaded again), or the microphone kept off. The microphone the check
- * released is opened again when the card goes unless it was chosen to stay off.
+ * released is opened again when the card goes unless it was chosen to stay off. Closed and opened again on the same
+ * visit (the HUD's Sound check chip), it stands where it was, and says what the city's sound did in the meantime.
  * What breaks if it is removed? `?soundcheck` opens nothing, and a silent device has no way to say why.
  */
 import { useCallback, useEffect, useId, useRef, useState, type JSX } from 'react'
@@ -17,8 +18,8 @@ import { BRAND } from '../brand.ts'
 import { deviceHints, pageBuild, pageEnv, platformOf, type UaData } from './bootFailure.ts'
 import { usePadNav } from './padNav.ts'
 import {
-  BEEP, STEPS, addressFor, playElement, playFresh, reportOf, stepsFor, verdictOf,
-  type Answer, type Answers, type CityFacts, type MicFacts, type Played, type SoundFacts, type Step, type StepId,
+  ANSWER_MS, BEEP, STEPS, addressFor, gapsSaid, gapsSince, playElement, playFresh, reportOf, stepsFor, verdictOf,
+  type Answer, type Answers, type CityFacts, type Gaps, type MicFacts, type Played, type SoundFacts, type Step, type StepId,
 } from './soundCheck.ts'
 import { OUTPUT_HINT, keepOutput, keptOutput, outputKind, type OutputKind } from './speakers.ts'
 
@@ -28,7 +29,25 @@ export interface SoundCheckHost {
   mic: { readonly open: boolean; facts(): MicFacts; mute(): unknown; listen(): Promise<unknown> }
   /** Who reads speech now: the page's own recogniser's phase and the browser's recogniser's state, in words. */
   ears(): string
+  /** What the city is drawing at: frames a second and the quality tier, or '' until it draws. */
+  pace(): string
   adapter: string
+  /** Where the check had got to when its card was last closed on this visit, or null; and the card saying where it is. */
+  kept(): SoundCheckKept | null
+  keep(at: SoundCheckKept): void
+}
+
+/**
+ * What a card opened again carries on from: the step, the answers, what each route saw, whether the microphone was
+ * open during the check and is kept off since, and the gaps the city's sound had had as the card closed.
+ */
+export interface SoundCheckKept {
+  at: number
+  answers: Answers
+  played: Partial<Record<StepId, Played>>
+  micOpen: boolean
+  keptOff: boolean
+  gaps: Gaps | null
 }
 
 const BUTTON = 'min-h-12 px-4 text-sm focus:outline-2 focus:outline-offset-2 focus:outline-noir-crimson-tint'
@@ -38,8 +57,10 @@ const SAFE_PADDING = {
 } as const
 /** How long a released microphone is given before the next beep: the device closes, and a phone leaves call mode. */
 const RELEASE_MS = 900
-/** When, into the city's beep, its level is read (the first note is sounding and the leveller has settled). */
+/** When, into the city's beep, its level is read (the first note is sounding and the limiter has settled). */
 const READ_MS = 350
+/** How often an output of the city's that is waking is asked whether it runs yet. */
+const WAKE_MS = 100
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The sound devices the browser lists, by kind and name; never an id. '' where it lists none or will not say. */
@@ -69,11 +90,12 @@ function asked(): { kind: OutputKind; why: string } {
 }
 
 /** Everything the device says of itself at this moment (soundCheck.ts SoundFacts). */
-async function gather(host: SoundCheckHost, micOpen: boolean): Promise<SoundFacts> {
+async function gather(host: SoundCheckHost, micOpen: boolean, closedAt: Gaps | null): Promise<SoundFacts> {
   const env = pageEnv()
   const p = platformOf(env.ua, env.touchPoints, env.standalone)
   const nav = navigator as Navigator & { userAgentData?: UaData; userActivation?: { hasBeenActive: boolean } }
   const [device, devices] = await Promise.all([deviceHints(nav.userAgentData), soundDevices()])
+  const city = host.city()?.probe() ?? null
   return {
     build: pageBuild(),
     version: BRAND.version,
@@ -84,9 +106,11 @@ async function gather(host: SoundCheckHost, micOpen: boolean): Promise<SoundFact
     os: `${p.os} · ${p.browser}${p.inApp ? " · inside another app's view" : ''}${env.native ? ' · the app' : ''} · ${env.touchPoints} touch points`,
     adapter: host.adapter,
     visible: `${document.visibilityState}${document.hasFocus() ? '' : ', not in front'}`,
+    pace: host.pace(),
+    since: gapsSince(city?.gaps, closedAt),
     touched: nav.userActivation ? (nav.userActivation.hasBeenActive ? 'yes' : 'no') : '',
     output: `${asked().kind} (${asked().why})`,
-    city: host.city()?.probe() ?? null,
+    city,
     mic: host.mic.facts(),
     micOpen,
     ears: host.ears(),
@@ -99,8 +123,9 @@ async function playCity(host: SoundCheckHost): Promise<Played> {
   const city = host.city()
   if (!city) return { ok: false, note: 'the city has not started' }
   city.unlock()
-  // A press wakes an output that was asleep; it is given a moment to say so.
-  if (city.probe().state !== 'running') await wait(400)
+  // A press wakes an output that was asleep, and the first press of all makes it: a slow phone whose city has only
+  // just started takes its time over that. It is waited for as long as the other routes wait for theirs.
+  for (let t = 0; t < ANSWER_MS && city.probe().state !== 'running'; t += WAKE_MS) await wait(WAKE_MS)
   const before = city.probe()
   if (!city.beep()) return { ok: false, note: `the city's sound is ${before.enabled ? before.state : 'switched off'}${before.context && before.context !== before.state ? ` (output ${before.context})` : ''}${before.failure ? `: ${before.failure}` : ''}` }
   await wait(READ_MS)
@@ -127,28 +152,50 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
   const first = useRef<HTMLButtonElement>(null)
   const title = useId()
   usePadNav(root)
-  const [at, setAt] = useState(0)
-  const [answers, setAnswers] = useState<Answers>({})
+  // Opened again on one visit (the HUD's chip, after a walk or a drive), the check stands where it was closed.
+  const [was] = useState(() => host.kept())
+  /** The microphone is still off because an earlier opening of the card kept it off (the pill may have opened it since). */
+  const [offYet] = useState(() => was?.keptOff === true && !host.mic.open)
+  const [at, setAt] = useState(was?.at ?? 0)
+  const [answers, setAnswers] = useState<Answers>(was?.answers ?? {})
   // The microphone was open at some step: only then can releasing it tell anything (soundCheck.ts stepsFor).
-  const [micOpen, setMicOpen] = useState(() => host.mic.open)
+  const [micOpen, setMicOpen] = useState(() => was?.micOpen || host.mic.open)
   const steps = stepsFor(answers, micOpen)
-  const [played, setPlayed] = useState<Partial<Record<StepId, Played>>>({})
+  const [played, setPlayed] = useState<Partial<Record<StepId, Played>>>(was?.played ?? {})
   /** The current step: waiting for its press, sounding, or asking what was heard. */
   const [phase, setPhase] = useState<'ready' | 'sounding' | 'asking'>('ready')
   const [facts, setFacts] = useState<SoundFacts | null>(null)
   const [copied, setCopied] = useState('')
   const [cityUp, setCityUp] = useState(() => host.city() !== null)
   /** The check released the microphone (the ref is for the card's going), and whether it is to stay so then. */
-  const released = useRef(false)
-  const [wasReleased, setWasReleased] = useState(false)
-  const [keepOff, setKeepOff] = useState(false)
-  const keepOffRef = useRef(false)
+  const released = useRef(offYet)
+  const [wasReleased, setWasReleased] = useState(offYet)
+  const [keepOff, setKeepOff] = useState(offYet)
+  const keepOffRef = useRef(offYet)
   const done = at >= steps.length
   const step = done ? null : steps[at]
 
   useEffect(() => {
     if (document.pointerLockElement) document.exitPointerLock()
-    first.current?.focus()
+    ;(first.current ?? root.current?.querySelector('button'))?.focus()
+  }, [])
+  // The card lies over everything, so it keeps the keyboard. The city comes up behind it, and what opens there takes
+  // focus as it would on any visit (Sloane's name field, the recovery card's Restart): the next Enter would have
+  // answered a question nobody could see. What asked for focus meanwhile has it once this card goes.
+  useEffect(() => {
+    const card = root.current
+    let waits: HTMLElement | null = null
+    const keep = (e: FocusEvent): void => {
+      const to = e.target, from = e.relatedTarget
+      if (!card || !(to instanceof HTMLElement) || card.contains(to)) return
+      if (to.matches('input, textarea') || to.closest('[role="dialog"], [role="alertdialog"]')) waits = to
+      ;(from instanceof HTMLElement && card.contains(from) ? from : first.current ?? card.querySelector('button'))?.focus()
+    }
+    document.addEventListener('focusin', keep)
+    return () => {
+      document.removeEventListener('focusin', keep)
+      if (waits?.isConnected) waits.focus({ preventScroll: true })
+    }
   }, [])
   // The city may still be starting under the card: its step waits for it.
   useEffect(() => {
@@ -156,12 +203,19 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
     const t = setInterval(() => { if (host.city() !== null) setCityUp(true) }, 500)
     return () => clearInterval(t)
   }, [cityUp, host])
-  // What the device says, read as the card opens and again at each answer: the report is whole wherever the check stops.
+  // What the device says, read as the card opens, at each answer and as the city comes up: the report is whole wherever
+  // the check stops.
   useEffect(() => {
     let shown = true
-    void gather(host, micOpen).then((f) => { if (shown) setFacts(f) }, () => undefined)
+    void gather(host, micOpen, was?.gaps ?? null).then((f) => { if (shown) setFacts(f) }, () => undefined)
     return () => { shown = false }
-  }, [host, micOpen, at, phase])
+  }, [host, micOpen, at, phase, cityUp, was])
+  // Where the check stands, handed to the host as the card goes.
+  const here = useRef<Omit<SoundCheckKept, 'gaps'> | null>(null)
+  useEffect(() => { here.current = { at, answers, played, micOpen, keptOff: wasReleased && keepOff } }, [at, answers, played, micOpen, wasReleased, keepOff])
+  useEffect(() => () => {
+    if (here.current) host.keep({ ...here.current, gaps: host.city()?.probe().gaps ?? null })
+  }, [host])
   // The microphone the check released opens again as the card goes, unless it was chosen to stay off.
   useEffect(() => () => {
     if (released.current && !keepOffRef.current) void host.mic.listen()
@@ -196,6 +250,7 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
   const kind = facts?.city?.kind ?? asked().kind
   const verdict = verdictOf(answers, kind, micOpen)
   const lines = facts ? reportOf(facts, answers, played) : ['Reading the device…']
+  const gaps = done || was ? gapsSaid(facts?.city?.gaps, facts?.since) : ''
   const text = lines.join('\n')
   const copy = useCallback(() => {
     const ok = (): void => setCopied('Copied.')
@@ -208,6 +263,12 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
     if (!off && released.current) void host.mic.listen()
     if (off && host.mic.open) { released.current = true; setWasReleased(true); host.mic.mute() }
   }, [host])
+  // The city's own beep was passed over while the city was starting: that one step again, the other answers kept.
+  const toCity = useCallback(() => {
+    setAnswers((was) => ({ ...was, city: undefined }))
+    setAt(STEPS.findIndex((s) => s.id === 'city'))
+    setPhase('ready')
+  }, [])
   // The cure for a city on the wrong kind of output: the other kind kept for this device, and the page again.
   const move = useCallback((to: OutputKind) => {
     const next = addressFor(window.location.href, to, keepOutput(to))
@@ -268,12 +329,18 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
           <div data-sound-verdict={verdict.cause}>
             <h2 className="mt-1 text-base font-semibold">{verdict.headline}</h2>
             <p className="mt-2 leading-relaxed text-noir-titanium-200">{verdict.advice}</p>
+            {verdict.cause === 'starting' && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" data-sound="city" disabled={!cityUp} onClick={toCity} className={`${BUTTON} noir-button-primary`}>Go back to the city's beep</button>
+                {!cityUp && <span className="text-xs text-noir-titanium-200" role="status">The city is still starting.</span>}
+              </div>
+            )}
             {verdict.cause === 'switch' && verdict.to && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" data-sound="move" onClick={() => move(verdict.to!)} className={`${BUTTON} noir-button-primary`}>Use the {verdict.to === 'steady' ? 'steady' : 'fast'} output for the city</button>
               </div>
             )}
-            {wasReleased && (
+            {(wasReleased || verdict.cause === 'microphone') && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" data-sound="keep" aria-pressed={keepOff} onClick={() => keep(true)} className={`${BUTTON} ${verdict.cause === 'microphone' && !keepOff ? 'noir-button-primary' : 'noir-button'}`}>Keep the microphone off</button>
                 <button type="button" data-sound="restore" aria-pressed={!keepOff} onClick={() => keep(false)} className={`${BUTTON} noir-button`}>Turn the microphone back on</button>
@@ -283,7 +350,8 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
             <p className="mt-4 text-noir-titanium-200">Take a screenshot of the report below, or copy it, and send it.</p>
           </div>
         )}
-        <details className="mt-4 text-xs text-noir-titanium-300" open={done}>
+        {gaps && <p data-sound-gaps="" className="mt-4 leading-relaxed text-noir-titanium-200">{gaps}</p>}
+        <details className="mt-4 text-xs text-noir-titanium-300" open={done || was !== null}>
           <summary className="cursor-pointer select-none leading-[var(--noir-hit)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint">What this device says</summary>
           <pre data-sound-report="" className="mt-2 select-all whitespace-pre-wrap break-words font-noir-mono text-[11px] leading-snug text-noir-titanium-200">{text}</pre>
           <div className="mt-2 flex flex-wrap items-center gap-2">

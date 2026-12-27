@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { OUTPUT_HINT, OUTPUT_KEY, SPEAKERS, keepOutput, keptOutput, outputKind, ringGains, smallSpeaker, speakerCount } from './speakers.ts'
+import { OUTPUT_HINT, OUTPUT_KEY, SPEAKERS, keepOutput, keptOutput, outputKind, ringGains, smallSpeaker, soundGrade, speakerCount } from './speakers.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
 const RAD = Math.PI / 180
@@ -227,6 +227,20 @@ test('the kind of sound output: steady on Android, quick elsewhere, unless the a
   }
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
   assert.ok(manual.includes('| `?output=steady` |') && manual.includes('| `?output=quick` |'), 'both words are written up')
+})
+
+test('how much of itself the city sounds with: light on Android, all of it elsewhere, unless the address says; the page hands it to the sound before it starts', () => {
+  assert.equal(soundGrade(null, 'android'), 'light')
+  for (const os of ['ios', 'windows', 'mac', 'linux', 'chromeos', 'other', '']) assert.equal(soundGrade(null, os), 'full', os)
+  for (const word of ['full', 'light', 'least'] as const) for (const os of ['android', 'windows']) assert.equal(soundGrade(word, os), word)
+  for (const word of ['', 'FULL', 'low', '1', undefined]) assert.deepEqual([soundGrade(word, 'android'), soundGrade(word, 'mac')], ['light', 'full'], String(word))
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
+  assert.ok(read('../App.tsx').includes("soundGrade: soundGrade(q.get('sound'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),"))
+  const engine = read('./engine.ts')
+  assert.ok(engine.includes('if (p.options.soundGrade) this.audio.setGrade(p.options.soundGrade)'), 'one player')
+  assert.ok(engine.includes('if (p.options.soundGrade) audio.setGrade(p.options.soundGrade)'), 'and each of several')
+  const manual = read('../../MANUAL.md')
+  for (const word of ['full', 'light', 'least']) assert.ok(manual.includes(`| \`?sound=${word}\` |`), `?sound=${word} is written up`)
 })
 
 test('a choice of output is kept under its own key, and a store that is missing or refuses costs nothing', () => {
