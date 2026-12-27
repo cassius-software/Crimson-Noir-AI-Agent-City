@@ -87,6 +87,20 @@ export function outputKind(word: string | null | undefined, os: string, kept?: s
   return { kind: os === 'android' ? 'steady' : 'quick', why: 'system' }
 }
 
+/** How much of itself the city sounds with (audio.ts GRADES): all of it, a light version of it, or the least that is a street. */
+export type SoundGrade = 'full' | 'light' | 'least'
+
+/**
+ * The grade the sound starts at. Android starts light: the work of the whole city's sound is a quarter of a desktop
+ * processor's core, which is more than all of one of the small cores most Android phones are made of, and a sound
+ * worked out too late is a gap. Everything else starts with all of it, and is made lighter as it plays if it turns out
+ * to lose sound (audio.ts WATCH). `word` is the address's own say (?sound=full, ?sound=light or ?sound=least).
+ */
+export function soundGrade(word: string | null | undefined, os: string): SoundGrade {
+  if (word === 'full' || word === 'light' || word === 'least') return word
+  return os === 'android' ? 'light' : 'full'
+}
+
 /** The part of a key-value store read here (localStorage is one; a test passes its own). */
 export interface OutputStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
 function pageStore(): OutputStore | null {
