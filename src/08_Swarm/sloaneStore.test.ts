@@ -5,8 +5,8 @@
  * Why does this file exist? It proves how Sloane is kept as the player set them (sloaneStore.ts): every field goes to
  * local storage and comes back; one that is damaged, unknown or from another version is the city's own again and the
  * rest stay; nothing is kept of Sloane as written, however they got back there; a value that cannot be held is refused
- * and changes nothing; everyone who listens is told once of each change and never of none; storage that refuses, or is
- * not there, costs only the next visit. Then the console's side: each dial and field shown, listed, set and refused.
+ * and changes nothing; everyone who listens is told once of each change and never of none; the last change made in words
+ * can be taken back, once, and nothing else can; storage that refuses, or is not there, costs only the next visit. Then the console's side: each dial and field shown, listed, set and refused.
  * What breaks if it is removed? A player's settings could be lost over one bad field, a record could be left behind
  * after a reset, or the card and the voice could disagree on who Sloane is.
  */
@@ -116,6 +116,38 @@ test('everyone who listens is told once of a change and not at all of none; one 
   assert.deepEqual([read().tone, seen], ['warm', 1])
 })
 
+test('the last change made in words can be taken back, once: the five dials as they stood, and nothing set since', () => {
+  const store = memoryStore()
+  const s = new SloaneStore(store)
+  assert.equal(s.undo(), null, 'nothing has been changed')
+  s.set('manners', 'formal')
+  assert.equal(s.undo(), null, 'a press on the card is not taken back by a word')
+  s.change([{ dial: 'length', stop: 'short' }, { dial: 'humour', stop: 'none' }])
+  const back = s.undo()
+  assert.deepEqual(back, { ...SELF_DEFAULT, manners: 'formal' }, 'both changes of the one line, and not the one before it')
+  assert.equal(back, s.now())
+  assert.deepEqual(new SloaneStore(store).now(), back, 'and it is kept so')
+  assert.equal(s.undo(), null, 'once')
+  // "Be yourself again" said by mistake: every dial comes back as the player had it.
+  s.set('tone', 'brisk')
+  s.change([{ dial: 'all' }])
+  assert.ok(asWritten(s.now()))
+  assert.deepEqual(s.undo(), { ...SELF_DEFAULT, manners: 'formal', tone: 'brisk' })
+  // Anything set since, on the card or at the console, stands: the word would take back something else.
+  for (const since of [() => s.set('voice', 'deep'), () => s.reset(), () => selfBridge(s).set('tone', 'plain')]) {
+    s.change([{ dial: 'length', stop: 'full' }])
+    since()
+    assert.equal(s.undo(), null)
+  }
+  // A change that was so already is one all the same, and taking it back changes nothing and tells nobody.
+  s.reset()
+  s.change([{ dial: 'length', stop: 'usual' }])
+  let told = 0
+  s.onChange(() => { told++ })
+  assert.equal(s.undo(), s.now())
+  assert.equal(told, 0)
+})
+
 test('storage that refuses, or is not there, costs the next visit and nothing else', () => {
   const broken: KeyStore = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('full') }, removeItem: () => { throw new Error('denied') } }
   for (const store of [broken, null]) {
@@ -144,7 +176,7 @@ test('the console shows Sloane, lists what a field can be with the one in use ma
   }
   s.reset()
   assert.deepEqual(b.set('jokes', 'off'), ['humour    none      no jokes'])
-  assert.deepEqual(b.set('Answers', 'brief'), ['length    short     two sentences at most'])
+  assert.deepEqual(b.set('Answers', 'brief'), ['length    short     a sentence or two'])
   assert.equal(b.set('profile', '').length, 12)
   assert.deepEqual(b.set('voice', 'Deep'), ['profile   deep'])
   assert.deepEqual(b.set('pronouns', '').filter((l) => l.startsWith('* ')), ['* they/them'])

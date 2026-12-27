@@ -38,7 +38,7 @@ const ARE_YOU = `(?:(?:are|r|re) ${YOU}|you are|you re)`
 /** What opens a question about something of theirs, up to 'your': "what's your", 'tell me about your', 'and your'. */
 const YOUR = '(?:what s|whats|what is|what are|what re|when s|whens|when is|which is|tell me|tell me about|tell me what|and|what about|how about|(?:something|anything|more|a bit|a little|all) about|describe|may i ask|can i ask|do you know)(?: then| exactly)? (?:your|ur|yer)'
 /** Words that may trail an ask before its clause ends: 'what drives you, then', "what's your sign, if I may ask". */
-const TRAIL = '(?: (?:is|are|then|anyway|anyways|by the way|btw|exactly|really|actually|though|again|too|man|mate|pal|buddy|friend|boss|please|if i may ask|if i can ask|if you don t mind(?: me asking| my asking)?|may i ask|can i ask))*'
+const TRAIL = '(?: (?:is|are|then|anyway|anyways|by the way|btw|exactly|really|actually|though|again|too|man|mate|pal|buddy|friend|boss|sloane?|please|if i may ask|if i can ask|if you don t mind(?: me asking| my asking)?|may i ask|can i ask))*'
 const ANIMAL = '(?:rat|ox|tiger|rabbit|dragon|snake|horse|goat|sheep|monkey|rooster|dog|pig)'
 const SIGN_KIND = '(?:(?:star|birth|sun|moon|chinese|lunar|zodiac|astrological) )*'
 const MORNING = '(?: (?:in the mornings?|every morning|each morning|of a morning|every day|each day|most days))*'

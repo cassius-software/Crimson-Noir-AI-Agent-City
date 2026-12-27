@@ -6,8 +6,8 @@
  * answer is there in every tone, manner, humour, length and place, says the thing it is for (that they are software
  * before all), passes the 14A screen, poses as nobody, and is short enough to be heard out; the length, the humour and
  * the manners each do to it what the card says they do; the four answers about how someone is are the same at every
- * setting, every time; an answer asked for twice says it was said; what an answer tells the player to say or press is
- * there to be said or pressed; and a change says it was made, in the new way already.
+ * setting, every time; an answer asked for twice says it was said; what an answer tells the player to say, type or press
+ * is there to be said, typed or pressed; and a change says it was made, in the new way already, and how to take it back.
  * What breaks if it is removed? One tone could forget to say Sloane is software, a joke could follow a call for help,
  * or Sloane could tell a player to say words that nothing listens for.
  */
@@ -16,11 +16,11 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { WORKPLACE_KINDS } from '../01_Initialize_World/interiors.ts'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
-import { sloaneAsk } from '../06_Make_Decisions/sloaneAsk.ts'
+import { sloaneAsk, takesBack } from '../06_Make_Decisions/sloaneAsk.ts'
 import { natureOf, natureOfName, SLOANE_NATURE, validateNature, yearName, type Nature } from './nature.ts'
 import { CARE_ASKS, isCareAsk, poses } from './plainTalk.ts'
-import { CARE_LINES, changeAnswer, changed, OWN_ASKS, SAMPLES, selfAnswer, SELF_ASKS, type SelfAsk, type SelfChange, type SelfPlace } from './sloaneLines.ts'
-import { DIAL_NAMES, DIALS_DEFAULT, formal, SELF_DEFAULT, STOPS, type DialName, type SloaneSelf, type Tone } from './sloaneSelf.ts'
+import { CARE_LINES, changeAnswer, changed, OWN_ASKS, SAMPLES, selfAnswer, SELF_ASKS, takenBack, type SelfAsk, type SelfChange, type SelfPlace } from './sloaneLines.ts'
+import { DIAL_NAMES, DIALS_DEFAULT, formal, SELF_DEFAULT, STOPS, toneOf, type DialName, type SloaneSelf, type Tone } from './sloaneSelf.ts'
 
 const as = (over: Partial<SloaneSelf>): SloaneSelf => ({ ...SELF_DEFAULT, ...over })
 const PLACES: readonly SelfPlace[] = ['city', 'console']
@@ -52,10 +52,10 @@ test('every question has an answer at every setting, in the city and in the cons
 
 test('what an answer is for is in its first part, so the shortest answer says it too', () => {
   const must: Readonly<Record<SelfAsk, RegExp>> = {
-    urgent: /\bsoftware\b.*\b911\b/, harm: /\bnot your fault\b.*\bsoftware\b.*\btell someone you trust\b/, health: /\bno doctor\b.*\bask one\b/, low: /\btell someone\b/,
+    urgent: /\bsoftware\b.*\b911\b/, harm: /\bnot your fault\b.*\bsoftware\b.*\btell someone you trust\b/, health: /\bno doctor\b.*\bask one\b/, low: /\bsoftware\b.*\bsomeone you trust, a doctor, or a helpline\b/,
     real: /\bsoftware\b.*\bnot a person\b/i, age: /\bsoftware\b.*\bgrown adult\b/i, dear: /\bsoftware\b/, own: /\bsoftware\b/, player: /\bwon't guess\b|\bNot mine to say\b/,
     sign: /\b(?:Fire|Wood|Earth|Metal|Water) \w+/, drive: /\w/, mind: /\w/,
-    who: /\bSloane\b.*\bconcierge\b.*\bsoftware\b/i, can: /\bcrowds\b.*\btraffic\b|\bonly talk\b/, how: /\bbe brief\b.*\bbe formal\b.*\bno jokes\b/, made: /\bCrimson Noir: Agent City\b/, pronouns: /\bsoftware\b.*\bMy card says\b/i,
+    who: /\bSloane\b.*\bconcierge\b.*\bsoftware\b/i, can: /\bcrowds\b.*\btraffic\b|\bonly talk\b/, how: /\bbe brief\b.*\bbe formal\b.*\bno jokes\b/, made: /\bCrimson Noir: Agent City\b/, pronouns: /\bthey\/them\b.*\bsoftware\b.*\bneither a man nor a woman\b/i, known: /\bYour name, if you gave\b.*\bthis visit\b/,
   }
   assert.deepEqual(Object.keys(must).sort(), [...SELF_ASKS].sort())
   for (const ask of SELF_ASKS) for (const tone of TONES) for (const place of PLACES) assert.match(selfAnswer(ask, as({ tone, length: 'short', humour: 'none' }), place), must[ask], `${ask} ${tone} ${place}`)
@@ -74,18 +74,36 @@ test('someone in trouble, someone asking for a doctor and someone having a hard 
   for (const line of Object.values(CARE_LINES)) assert.doesNotMatch(line, /\b(?:missed you|here for you|I understand|I know how|I feel|talk to me|always)\b/i, line)
 })
 
-test('the length says how many parts are said, and the humour adds one aside, or none', () => {
+test('the length says how many parts are said, and the humour adds one aside: right after the first part, after the last where the parts read on from one another, or none', () => {
   for (const ask of SELF_ASKS) if (!isCareAsk(ask)) for (const tone of TONES) for (const place of PLACES) {
     const said = (over: Partial<SloaneSelf>): string => selfAnswer(ask, as({ tone, ...over }), place)
     const [short, usual, full] = [said({ length: 'short' }), said({}), said({ length: 'full' })]
     assert.ok(usual.startsWith(short) && full.startsWith(usual), `${ask} ${tone}: each length begins with the shorter one`)
     assert.equal(said({ humour: 'none' }), usual, 'a fixed answer has no joke of its own to leave out')
+    // The joke plays on what the first part says, so it comes before the rest; but not between two parts that are one thought.
+    const readsOn: boolean = ask === 'drive' || ask === 'mind'
+    const lead = readsOn ? usual : short
+    const rest = usual.slice(lead.length)
     const [dry, playful] = [said({ humour: 'dry' }), said({ humour: 'playful' })]
-    assert.ok(dry.startsWith(usual) && playful.startsWith(usual))
     assert.equal(dry === usual, playful === usual, `${ask}: an aside of each kind, or neither`)
-    if (dry !== usual) assert.notEqual(dry, playful, ask)
-    assert.equal(said({ humour: 'dry', length: 'short' }), short + dry.slice(usual.length), 'the same aside at every length')
+    if (dry === usual) continue
+    assert.notEqual(dry, playful, ask)
+    for (const line of [dry, playful]) assert.ok(line.startsWith(`${lead} `) && line.endsWith(rest) && line.length > usual.length + 8, line)
+    const joke = dry.slice(lead.length + 1, dry.length - rest.length)
+    assert.match(joke, /^[A-Z][^.!?]*[.!?]$/, `${joke}: one sentence`)
+    assert.equal(said({ humour: 'dry', length: 'full' }), readsOn ? `${full} ${joke}` : `${short} ${joke}${full.slice(short.length)}`, 'the same aside at every length')
+    // A short answer is a sentence or two, the joke among them: where the first part is two already, it goes without.
+    const brief = said({ humour: 'dry', length: 'short' })
+    const count = (line: string): number => line.split(/[.!?](?=\s|$)/).filter((s) => s.trim()).length
+    assert.equal(brief, count(short) < 2 ? `${short} ${joke}` : short)
+    assert.ok(count(brief) <= 2, brief)
   }
+  // The one about who they are is of the city, which is not there at the console alone.
+  assert.notEqual(selfAnswer('who', as({ humour: 'playful' })), selfAnswer('who', SELF_DEFAULT))
+  assert.equal(selfAnswer('who', as({ humour: 'playful' }), 'console'), selfAnswer('who', SELF_DEFAULT, 'console'))
+  // With the joke between them, the second part of an answer still says what it is about.
+  assert.match(selfAnswer('real', as({ humour: 'dry' })), /^I'm software, not a person\. I checked\. This city is software too, and so is everyone who lives in it\b/)
+  assert.match(selfAnswer('sign', as({ humour: 'playful' })), /\. I still say yes to a lantern\. The year is a custom I [a-z ]+, and it explains nothing about me\.$/)
   // What is no joking matter has none.
   for (const ask of ['dear', 'player', 'how', 'pronouns'] as const) assert.equal(selfAnswer(ask, as({ humour: 'playful' })), selfAnswer(ask, SELF_DEFAULT), ask)
   // Every tone says more at some length, over all the questions.
@@ -144,6 +162,12 @@ test('at the console alone Sloane says there is no city to change; what they tel
   assert.match(card, /data-sloane-tab/, 'my tab on the wardrobe card')
   const console_ = readFileSync(new URL('../07_Execute_Actions/terminal/commands.ts', import.meta.url), 'utf8')
   assert.match(console_, /\bsloane self\b/)
+  // What the console alone is told to type is a command there: the settings, a field of them, and the model that answers.
+  assert.match(selfAnswer('how', SELF_DEFAULT, 'console'), /\bTyping sloane set in this console\b/)
+  assert.match(selfAnswer('pronouns', SELF_DEFAULT, 'console'), /\bTyping sloane set pronouns in this console\b/)
+  assert.match(console_, /'sloane set'|sloane set </)
+  for (const tone of ['warm', 'plain'] as const) assert.match(selfAnswer('made', as({ tone })), /\bthe console says which one: type operator unlock there, then ask\b/)
+  assert.match(console_, /operator unlock/)
   // The city's workplaces are as many as they say.
   const words = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
   for (const tone of ['warm', 'plain'] as const) assert.match(selfAnswer('can', as({ tone })), new RegExp(`\\b${words[WORKPLACE_KINDS.length - 10]} workplaces\\b`))
@@ -156,6 +180,10 @@ test('every phrase Sloane tells the player to say is one that is heard', () => {
   for (const phrase of selfAnswer('how', as({ tone: 'warm' })).match(/telling me: ([^.]+)\./)![1].split(', ')) offered.add(phrase)
   assert.deepEqual([...offered].sort(), ['be brief', 'be formal', 'be yourself again', 'no jokes', 'only speak when I ask'])
   for (const phrase of offered) assert.equal(sloaneAsk(phrase)?.kind, 'change', phrase)
+  // What a change offers is heard straight after one (voice.ts).
+  const [, undo] = changeAnswer([{ dial: 'length', stop: 'short' }], as({ length: 'short' }), SELF_DEFAULT).match(/"([^"]+)"/)!
+  assert.equal(undo, 'undo that')
+  assert.ok(takesBack(undo))
 })
 
 test('a change says it was made, in the new way already; one that was so says that; and how to take it back is said once', () => {
@@ -169,14 +197,23 @@ test('a change says it was made, in the new way already; one that was so says th
     const line = changeAnswer(change, now, was)
     lines.add(line)
     assert.ok(line.length <= 110 && screen(line).admissible && !poses(line) && !/\d/.test(line), line)
-    assert.equal(/undo/.test(line), stop !== DIALS_DEFAULT[dial], `${dial} ${stop}: what is the city's own needs no taking back`)
+    // A tone asked for that is the one in force by nature is no change to hear, and says so in place of how to take it back.
+    const heard = dial !== 'tone' || toneOf(now) !== toneOf(was)
+    assert.equal(/undo that/.test(line), heard && stop !== DIALS_DEFAULT[dial], `${dial} ${stop}: what is the city's own needs no taking back`)
     assert.equal(changeAnswer(change, now, now), "That's how I talk already.".replace("That's", now.manners === 'formal' ? 'That is' : "That's"), `${dial} ${stop} again`)
     if (now.manners === 'formal') assert.doesNotMatch(line, CONTRACTION)
   }
   assert.equal(lines.size, DIAL_NAMES.reduce((n, d) => n + STOPS[d].length, 0), 'one line for each')
   const two: readonly SelfChange[] = [{ dial: 'length', stop: 'short' }, { dial: 'manners', stop: 'formal' }]
-  assert.equal(changeAnswer(two, changed(SELF_DEFAULT, two), SELF_DEFAULT), 'Short answers from now on. Very well. I will speak formally from now on. Say "be yourself again" to undo it.')
-  assert.equal(changeAnswer(two, changed(as({ length: 'short' }), two), as({ length: 'short' })), 'Very well. I will speak formally from now on. Say "be yourself again" to undo it.', 'only what is new is said')
+  assert.equal(changeAnswer(two, changed(SELF_DEFAULT, two), SELF_DEFAULT), 'Short answers from now on. Very well. I will speak formally from now on. Say "undo that" to take it back.')
+  assert.equal(changeAnswer(two, changed(as({ length: 'short' }), two), as({ length: 'short' })), 'Very well. I will speak formally from now on. Say "undo that" to take it back.', 'only what is new is said')
+  // By nature Sloane is warm: asked to be warmer they stay so from now on, and do not say that they have changed.
+  const warmer: readonly SelfChange[] = [{ dial: 'tone', stop: 'warm' }]
+  assert.equal(changeAnswer(warmer, changed(SELF_DEFAULT, warmer), SELF_DEFAULT), "This is as warm as I get, but I'll keep to it.")
+  assert.equal(changeAnswer(warmer, changed(as({ tone: 'brisk' }), warmer), as({ tone: 'brisk' })), 'Warmer it is. Say "undo that" to take it back.')
+  // Taken back, that is said in the manners it goes back to.
+  assert.equal(takenBack(SELF_DEFAULT), "All right, I'm back to how I talked before.")
+  assert.equal(takenBack(as({ manners: 'formal' })), 'All right, I am back to how I talked before.')
 })
 
 test('"be yourself again" puts the five dials back, and leaves the voice, the pronouns and the nature the player chose', () => {
@@ -184,7 +221,9 @@ test('"be yourself again" puts the five dials back, and leaves the voice, the pr
   const back = changed(mine, [{ dial: 'all' }])
   for (const dial of DIAL_NAMES) assert.equal(back[dial as DialName], DIALS_DEFAULT[dial])
   assert.deepEqual([back.voice, back.pronouns, back.nature], [mine.voice, mine.pronouns, mine.nature])
-  assert.equal(changeAnswer([{ dial: 'all' }], back, mine), 'Back to my usual self.')
+  assert.equal(changeAnswer([{ dial: 'all' }], back, mine), 'Back to my usual self. Say "undo that" to take it back.')
+  assert.equal(changeAnswer([{ dial: 'all' }], SELF_DEFAULT, SELF_DEFAULT), 'This is my usual self.')
+  assert.equal(changeAnswer([{ dial: 'all' }], as({ voice: 'deep' }), as({ voice: 'deep' })), 'This is my usual self.', 'the voice is not one of the five')
   assert.deepEqual(changed(mine, []), mine)
 })
 

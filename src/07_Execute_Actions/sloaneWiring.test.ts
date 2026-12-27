@@ -66,9 +66,9 @@ test('every press on the tab hands the record one field, or puts it all back; th
   assert.doesNotMatch(TAB, /localStorage|sessionStorage|fetch\(|Date\b|Math\.random/)
   // The sample is the very line the conversation would give, and it is that line the button says.
   assert.match(TAB, /const line = selfAnswer\(ask, self\)/)
-  assert.match(TAB, /aria-live="polite" data-sloane-says>\{typeset\(line\)\}</)
+  assert.match(TAB, /<div aria-live="polite">\n\s+<p [^\n]*>“\{asked\}”<\/p>\n\s+<p [^\n]* data-sloane-says>\{typeset\(line\)\}<\/p>\n\s+<\/div>/, 'a new question is told with its answer')
   // What the tab promises about the dials.
-  assert.match(TAB, /Nothing here changes that \{CONCIERGE_NAME\} is software and says so, or what someone who needs help is told\. Kept on this device only\./)
+  assert.match(TAB, /Nothing here changes that \{CONCIERGE_NAME\} is software and says so, or what someone who needs help is told\. All of it is kept on this device; a language model you set up to write for \{CONCIERGE_NAME\} is told what you chose\./)
 })
 
 test('every control on the tab is a button in a labelled group that says what is chosen', () => {
@@ -98,17 +98,45 @@ test('a line about someone in trouble waits for no reply, and one the screen sto
   assert.doesNotMatch(CARD, /disabled=\{replying\}|chat && replying\)/, 'no way left where it would wait')
   assert.match(CARD, /<button type="submit" disabled=\{replying && !asksCare\(draft\)\}/, 'a disabled Send would stop Enter too')
   assert.match(CARD, /turnsRef\.current = r\.apart \? turnsRef\.current\.slice\(0, -1\) : \[/)
-  // With a question of the planner's open, a line about Sloane is no answer to it.
-  assert.match(CARD, /if \(dialogue\.whys && dialogue\.step && sloaneAsk\(text\) === null\) \{/)
+})
+
+test('with a question of the city\'s open, a line about Sloane is answered over it and the question waits; someone in trouble has the card alone', () => {
+  const reply = CARD.slice(CARD.indexOf('const reply = (text: string) => {'), CARD.indexOf('const submitGoal = '))
+  const at = (part: string): number => { const i = reply.indexOf(part); assert.ok(i > 0, part); return i }
+  const alone = at('if (!whys || !step || asksCare(text)) {')
+  const over = at('if (sloaneAsk(text, true) !== null || (changedLast.current && takesBack(text))) {')
+  assert.ok(alone < over && over < at('whys.answer(text)'), 'trouble first, then what is Sloane\'s, and only then an answer')
+  assert.match(reply, /const own = chat\?\.own\?\.\(turns\) \?\? null\n\s+if \(own === null\) \{\n\s+startGoal\(text\)\n\s+return/, 'where the page has no answer of its own it is talk')
+  assert.match(reply, /setDialogue\(\{ \.\.\.dialogue, aside: own\.kind === 'said' \? own\.text : REFUSED_ASIDE \}\)/, 'the question, its chips and its field stand')
+  assert.match(reply, /turnsRef\.current = \[\.\.\.turns, \{ who: 'sloane' as const, text: own\.text \}\]\.slice\(-TALK_KEPT\)/, 'and it is part of the conversation')
+  // Every other way on sets a dialogue with no aside in it.
+  assert.equal(count(CARD, 'aside:'), 1)
+  assert.match(CARD, /setDialogue\(\{ whys, step, brief, applied: done \}\)/)
+  // Shown above the question, and said before it.
+  assert.match(CARD, /view === 'goal' && step && dialogue\.aside \? <>\{say\(dialogue\.aside\)\} <span className="[^"]*\bblock\b[^"]*" data-waiting-question>\{say\(step\.question\)\}<\/span><\/>/)
+  assert.match(CARD, /dialogue\.aside \? `\$\{dialogue\.aside\} \$\{dialogue\.step\.question\}` : dialogue\.step\.question/)
+})
+
+test('"undo that" is Sloane\'s only as the next thing said after a change to how they talk, whatever the card shows by then', () => {
+  assert.equal(count(CARD, 'changedLast.current = '), 3)
+  assert.match(CARD, /changedLast\.current = justChanged\(turnsRef\.current\)\n\s+askTurns\(turnsRef\.current\)/, 'every turn of the conversation says whether it was one')
+  assert.match(CARD, /changedLast\.current = justChanged\(turns\)\n/, 'and so does one over a question')
+  assert.match(CARD, /\} else \{\n\s+changedLast\.current = false\n/, 'a goal is the last thing said, so the words are about that')
 })
 
 test('wherever somebody of the city speaks, a plain word beside their name says they are software', () => {
-  assert.match(CARD, /data-concierge-is>Software concierge · \{self\.pronouns === 'any' \? 'any pronouns' : self\.pronouns\}</, 'the word first, so a narrow card cuts the pronouns before it')
+  assert.match(CARD, /data-concierge-is>Software concierge · <span className="whitespace-nowrap">\{self\.pronouns === 'any' \? 'any pronouns' : self\.pronouns\}<\/span><\/span>/)
+  const head = CARD.slice(CARD.lastIndexOf('<div', CARD.indexOf('data-concierge-is')), CARD.indexOf('data-concierge-is'))
+  assert.match(head, /^<div className="[^"]*\bflex-wrap\b/, 'the words take the lines under the name where there is no room beside it')
+  assert.doesNotMatch(head, /truncate|line-clamp|overflow-hidden/, 'and are never cut short')
   const street = code(read('./TalkLayer.tsx'))
   assert.match(street, /<span data-talk="software">software character<\/span>/)
   const before = street.slice(0, street.indexOf('data-talk="software"'))
   assert.doesNotMatch(before.slice(before.lastIndexOf('<span className={`block')), /truncate/, 'and the line it ends is never cut short')
   assert.match(code(read('./onboarding/Onboarding.tsx')), /your guide · software character/)
+  const walk = code(read('./onboarding/FirstWalk.tsx'))
+  assert.match(walk, /const SPEAKER = `\$\{CONCIERGE_NAME\} \(software\)`/)
+  assert.equal(count(walk, '{SPEAKER}: '), 2, 'on the first walk\'s card, and to a screen reader beside its strip')
   assert.match(WARDROBE, /and software like everyone in it/)
 })
 

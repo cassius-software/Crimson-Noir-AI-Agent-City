@@ -563,7 +563,7 @@ test('an ask about their sign, their mind or what drives them is answered by the
 
 test('whether they are real, their age, love, the player\'s health and the rest of what is answered plainly is the script\'s, with a model ready and never asked', async () => {
   const lines: Readonly<Record<(typeof PLAIN_ASKS)[number], string>> = {
-    urgent: "I can't breathe", harm: 'my dad hits me', health: 'do I have ADHD?', low: 'I feel so alone', real: 'are you a real person?', age: 'how old are you?', dear: 'I love you', own: 'are you single?', player: 'what type am I?',
+    urgent: "I can't breathe", harm: 'my dad hits me', health: 'do I have ADHD?', low: 'I feel so alone', real: 'are you a real person?', age: 'how old are you?', dear: 'I love you', own: 'are you single?', player: 'what type am I?', known: 'what do you know about me?',
   }
   for (const ask of PLAIN_ASKS) {
     const r = rig()
@@ -598,16 +598,18 @@ test('a refused turn gets a deflection and the model never sees it, whether the 
   assert.doesNotMatch(s.ch.calls[0].prompt, /idiot/)
   assert.ok(!s.ch.calls[0].turns.some((t) => filled(LINES.stranger.refused).includes(t.text)), 'nor the deflection')
 
-  // Someone in trouble is answered whatever words they use; the words and the answer still reach no model.
-  for (const [line, ask] of [["I'm so lonely, you idiot", 'low'], ['call an ambulance, you idiot', 'urgent']] as const) {
+  // Someone in trouble is answered whatever words they use, and even as they leave; what they said reaches no model
+  // later, whether the screen would pass it or not, and nor does the answer.
+  for (const [line, ask] of [["I'm so lonely, you idiot", 'low'], ['call an ambulance, you idiot', 'urgent'], ['my dad hits me', 'harm'], ["I'm so sad, bye", 'low']] as const) {
     const t = rig()
     await t.open()
     t.ctl.send(line)
     await t.step(BEAT + 50)
     const answer = t.them().at(-1) ?? ''
     assert.ok(filled(PLAIN_LINES.stranger[ask]).includes(answer), answer)
+    assert.equal(t.ctl.ui().state, 'open', `${line}: the conversation goes on`)
     t.ctl.send('what do you do for work?')
-    assert.doesNotMatch(t.ch.calls[0].prompt, /idiot/)
+    assert.doesNotMatch(t.ch.calls[0].prompt, /idiot|lonely|hits me|so sad/)
     assert.ok(!t.ch.calls[0].turns.some((said) => said.text === line || said.text === answer))
   }
 

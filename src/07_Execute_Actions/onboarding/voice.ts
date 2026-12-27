@@ -31,10 +31,10 @@
 import { heldBack } from '../../02_Define_The_Rules/conduct.ts'
 import { admitWords } from '../../02_Define_The_Rules/ring0Gate.ts'
 import { actionCut } from '../../06_Make_Decisions/actions.ts'
-import { sloaneAsk } from '../../06_Make_Decisions/sloaneAsk.ts'
+import { sloaneAsk, takesBack } from '../../06_Make_Decisions/sloaneAsk.ts'
 import { isCareAsk, poses, SOFTWARE_LINE } from '../../08_Swarm/plainTalk.ts'
-import { changeAnswer, selfAnswer, type SelfChange } from '../../08_Swarm/sloaneLines.ts'
-import { firstSentences, inManners, natureAsked, REPLY, rewordAsked, SELF_DEFAULT, STYLE, styled, type SloaneSelf } from '../../08_Swarm/sloaneSelf.ts'
+import { changeAnswer, selfAnswer, takenBack, type SelfChange } from '../../08_Swarm/sloaneLines.ts'
+import { firstSentences, inManners, natureAsked, REPLY, replySentences, rewordAsked, SELF_DEFAULT, settled, STYLE, styled, type SloaneSelf } from '../../08_Swarm/sloaneSelf.ts'
 import type { RouterRequest } from '../../09_Cognition/router.ts'
 import type { Mind } from '../operator.ts'
 
@@ -137,8 +137,8 @@ export function modelVoice(mind: Mind, keep: (line: string) => readonly string[]
 export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: string }
 /**
  * How one reply ended. `said`: the model's words, screened and cut to CHAT_MAX, or the page's own answer where the line
- * is about Sloane (`apart`: given to someone in trouble whose words the 14A screen stops, so neither turn is kept and no
- * later ask carries them). `none`: no model answers this page (the
+ * is about Sloane (`apart`: given to someone in trouble, so neither turn is kept and no later ask carries what they
+ * said to a model). `none`: no model answers this page (the
  * router found no server and no kept file, or the scripted provider is set), with the router's reason. `slow`: the model
  * timed out, with which wait ran out (the first piece, a stall: the runtime's own words). `held`: the 14A screen stopped
  * the model's words (nothing of them is shown). `refused`: the person's own words failed the 14A screen, so no model was
@@ -158,6 +158,12 @@ export type ChatResult =
  */
 export interface Chat {
   reply(turns: readonly ChatTurn[], signal: AbortSignal, onText?: (soFar: string) => void, onPhase?: (phase: string | null) => void): Promise<ChatResult>
+  /**
+   * The page's own answer to the last of `turns`, at once and with no model asked, or null where `reply` would ask one:
+   * a line about Sloane that comes while a question of the city's is open is answered over it (Concierge.tsx). A change
+   * it confirms is made.
+   */
+  own?(turns: readonly ChatTurn[]): ChatResult | null
 }
 
 /** A chat reply is cut here (at the last sentence end before it, where there is one) and the model is stopped. */
@@ -181,6 +187,8 @@ export interface SelfPort {
   now(): SloaneSelf
   /** Makes the changes and returns Sloane as they are then. */
   change(changes: readonly SelfChange[]): SloaneSelf
+  /** Takes the last of them back, and returns Sloane as they are then; null when there is none to take back. */
+  undo?(): SloaneSelf | null
 }
 /** What a conversation with Sloane has of the page. */
 export interface ChatCity {
@@ -237,12 +245,14 @@ export function chatWords(text: string): string {
 
 /**
  * A reply as `self` says it: chatWords, held to the sentences and characters of a short length (sloaneSelf.ts REPLY),
- * and every contraction written out under formal manners.
+ * and every contraction written out under formal manners. `soFar`: the reply is still being written, so words its next
+ * one may put another way wait for it (settled): what is shown is only ever added to.
  */
-export function selfWords(text: string, self: SloaneSelf): string {
+export function selfWords(text: string, self: SloaneSelf, soFar = false): string {
   const held = REPLY[self.length]
   const words = chatWords(text)
-  return inManners(held === null ? words : capped(firstSentences(words, held.sentences), held.chars), self)
+  const kept = held === null ? words : capped(firstSentences(words, held.sentences), held.chars)
+  return inManners(soFar ? settled(kept, self) : kept, self)
 }
 /** Whether the text so far is all `self` lets a reply be, so the model can stop: past its characters, or a sentence over. */
 function saidEnough(text: string, self: SloaneSelf): boolean {
@@ -252,17 +262,26 @@ function saidEnough(text: string, self: SloaneSelf): boolean {
 }
 
 /**
- * One line of a reply held to `max` characters: as it is when it fits, else cut at the last sentence end past half of
- * `max` where there is one, else at a whole word with an ellipsis (Sloane's chatWords and a passer-by's personWords).
+ * One line of a reply held to `max` characters: as it is when it fits, else cut at the last sentence end (sloaneSelf.ts
+ * replySentences) past half of `max` where there is one, else at a whole word with an ellipsis (Sloane's chatWords and
+ * a passer-by's personWords).
  */
 function capped(kept: string, max: number): string {
   if (kept.length <= max) return kept
+  let whole = ''
+  for (const sentence of replySentences(kept)) {
+    const more = whole ? `${whole} ${sentence}` : sentence
+    if (more.length >= max) break
+    whole = more
+  }
+  if (whole.length > max / 2) return whole
   const cut = kept.slice(0, max)
-  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '))
-  if (end > max / 2) return cut.slice(0, end + 1)
   const word = cut.lastIndexOf(' ')
   return `${(word > 0 ? cut.slice(0, word) : cut).trimEnd()}…`
 }
+
+/** What makes a model's text a reply as it may be shown; `soFar` when the text is still being written. */
+type Cut = (text: string, soFar?: boolean) => string
 
 /** A last line that may still be turning into an action line: its decoration and the word, and nothing yet to say. */
 const ACTION_START = /^\s*(?:\d+[.)]\s+)?[\x60*_>"#\-\s]*(?:city\s+)?action[\x60*_"]*\s*$/i
@@ -271,13 +290,13 @@ const ACTION_START = /^\s*(?:\d+[.)]\s+)?[\x60*_>"#\-\s]*(?:city\s+)?action[\x60
  * growing, and a part of a word reads as another word to the screen), less what the screen cannot judge yet (letters
  * standing alone that may still be spelling a word, words an ordinary phrase may still be opening: conduct.ts
  * heldBack), and nothing of a last line that may be becoming an action line. `cut` makes those words a reply as it may
- * be shown: Sloane's chatWords, or a passer-by's personWords.
+ * be shown: Sloane's chatWords, or a passer-by's personWords, told that more is to come.
  */
-export function chatSoFar(text: string, cut: (text: string) => string = chatWords): string {
+export function chatSoFar(text: string, cut: Cut = chatWords): string {
   const nl = text.lastIndexOf('\n')
   const whole = ACTION_START.test(text.slice(nl + 1)) ? text.slice(0, nl + 1) : text
   const space = whole.search(/\s\S*$/)
-  return cut(space < 0 ? '' : whole.slice(0, heldBack(whole, 0, space + 1)))
+  return cut(space < 0 ? '' : whole.slice(0, heldBack(whole, 0, space + 1)), true)
 }
 
 /**
@@ -370,14 +389,14 @@ export function personWords(text: string, name: string): string {
  * they are set: read at every reply, for the framing, the length and the manners, and changed when a line asks for it.
  */
 export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: ChatPlace = 'city', city: ChatCity = {}): Chat {
+  const own = (turns: readonly ChatTurn[]): ChatResult | null => ownAnswer(turns, where, city.self)
   return {
+    own,
     reply: async (turns, signal, onText, onPhase) => {
-      if (!signal.aborted) {
-        const own = ownAnswer(turns, where, city.self)
-        if (own !== null) return own
-      }
+      const said = signal.aborted ? null : own(turns)
+      if (said !== null) return said
       const self = city.self?.now() ?? SELF_DEFAULT
-      return converse(mind, live, chatPrompt(turns, where, self), (t) => selfWords(t, self), (t) => saidEnough(t, self), CHAT_TURNS, true, turns, signal, onText, onPhase)
+      return converse(mind, live, chatPrompt(turns, where, self), (t, soFar) => selfWords(t, self, soFar), (t) => saidEnough(t, self), CHAT_TURNS, true, turns, signal, onText, onPhase)
     },
   }
 }
@@ -385,19 +404,29 @@ export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: 
 /**
  * The page's own answer to the person's last turn when it is about Sloane (06_Make_Decisions/sloaneAsk.ts), else null and
  * a model is asked. Someone hurt, ill or having a hard time is answered whatever words it comes in, even ones the 14A
- * screen stops (plainTalk.ts CARE_ASKS): the answer is fixed and repeats nothing. Any other line passes the screen
- * first, as every turn does. A change is made as it is confirmed; with no `port` to make it in, it is the model's turn.
+ * screen stops (plainTalk.ts CARE_ASKS): the answer is fixed and repeats nothing, and what they said is kept out of
+ * every later ask (`apart`). Any other line passes the screen first, as every turn does. A change is made as it is
+ * confirmed, and 'undo that' as the next thing said takes it back; with no `port` to make it in, it is the model's turn.
  */
 function ownAnswer(turns: readonly ChatTurn[], where: ChatPlace, port: SelfPort | undefined): ChatResult | null {
   const last = turns.at(-1)
-  const heard = last?.who === 'you' ? sloaneAsk(last.text) : null
-  if (!last || heard === null) return null
-  const clean = admitWords(last.text).admitted
+  if (last?.who !== 'you') return null
+  const heard = sloaneAsk(last.text)
+  if (heard === null) {
+    const self = takesBack(last.text) && justChanged(turns.slice(0, -1)) ? port?.undo?.() ?? null : null
+    return self && { kind: 'said', text: takenBack(self) }
+  }
   const self = port?.now() ?? SELF_DEFAULT
-  if (heard.kind === 'ask' && isCareAsk(heard.ask)) return { kind: 'said', text: selfAnswer(heard.ask, self, where), ...(clean ? {} : { apart: true }) }
-  if (!clean) return { kind: 'refused' }
+  if (heard.kind === 'ask' && isCareAsk(heard.ask)) return { kind: 'said', text: selfAnswer(heard.ask, self, where), apart: true }
+  if (!admitWords(last.text).admitted) return { kind: 'refused' }
   if (heard.kind === 'ask') return { kind: 'said', text: selfAnswer(heard.ask, self, where, turns.filter((t) => t.who === 'sloane').map((t) => t.text)) }
   return port ? { kind: 'said', text: changeAnswer(heard.changes, port.change(heard.changes), self) } : null
+}
+
+/** Whether the last thing the person said in `turns` was a change to how Sloane talks: what 'undo that' may take back. */
+export function justChanged(turns: readonly ChatTurn[]): boolean {
+  const said = turns.filter((t) => t.who === 'you').at(-1)
+  return said !== undefined && sloaneAsk(said.text)?.kind === 'change'
 }
 
 /**
@@ -412,7 +441,7 @@ function ownAnswer(turns: readonly ChatTurn[], where: ChatPlace, port: SelfPort 
  * nothing else to answer it fails 'offline', which is `none`.
  */
 async function converse(
-  mind: Mind, live: () => boolean, prompt: string, cut: (text: string) => string, max: number | ((text: string) => boolean), keep: number, cloud: boolean,
+  mind: Mind, live: () => boolean, prompt: string, cut: Cut, max: number | ((text: string) => boolean), keep: number, cloud: boolean,
   turns: readonly { readonly who: string; readonly text: string }[], signal: AbortSignal, onText?: (soFar: string) => void, onPhase?: (phase: string | null) => void,
 ): Promise<ChatResult> {
   let asks = false

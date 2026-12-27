@@ -350,7 +350,7 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /const strip = visible && foldable && slot !== null && createPortal\(\n\s+<>\n\s+<button\n/)
   // Beside the strip, a live region tells each new line, folded or open (the open card's line is then not one too),
   // and an unread line is in the strip's name; a fold that takes the focused card away gives the focus to the strip.
-  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{CONCIERGE_NAME\}: \{line\}<\/span>/)
+  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{SPEAKER\}: \{line\}<\/span>/)
   assert.match(card, /aria-live=\{foldable \? undefined : 'polite'\} data-walk-line>/)
   assert.match(card, /\$\{unread \? ` A new line from \$\{CONCIERGE_NAME\}\.` : ''\}/)
   assert.match(card, /if \(!document\.activeElement \|\| document\.activeElement === document\.body\) stripRef\.current\?\.focus\(\{ preventScroll: true \}\)/)

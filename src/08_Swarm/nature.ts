@@ -186,7 +186,7 @@ const drive = (n: number, centre: Centre, aim: string, doing: string, votes: rea
 /** The nine drives by number (DRIVES[0] is drive 1). */
 export const DRIVES: readonly Drive[] = Object.freeze([
   drive(1, 'gut', 'to set things right', 'setting things right', [0, 0, 9, 0, 0]),
-  drive(2, 'heart', 'to be needed', 'being needed', [9, 7, 0, 0, 0]),
+  drive(2, 'heart', 'to be of help', 'being of help', [9, 7, 0, 0, 0]),
   drive(3, 'heart', 'to get ahead', 'getting ahead', [6, -5, 5, 0, 0]),
   drive(4, 'heart', 'to stay true to oneself', 'staying true to myself', [0, 0, -6, 6, -8]),
   drive(5, 'head', 'to understand', 'understanding how things work', [-9, 0, 0, 0, 0]),

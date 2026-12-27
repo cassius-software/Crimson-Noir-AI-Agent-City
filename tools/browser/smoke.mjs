@@ -16,12 +16,13 @@
  *   then closing it, and Done closing it again, no error event reaching the window through the conversation's steps (a
  *   ResizeObserver loop is reported only so); an agent's nature set at the console and by its dials on the wardrobe
  *   card, and Sloane's own tab beside it: each dial changing what the sample says at the press, "who are you?" on
- *   Sloane's card answered in the words the tab showed, "be yourself again" undoing it and the console agreeing; and a
- *   car entered, driven and left; and the software adapter left as every device that is not a Peak candidate is: its
- *   range stops at Ultra, three writes no GPU timestamps, and there is no Peak rule; nor is it a multisampling
- *   candidate: one sample a pixel everywhere (FXAA alone); its ambient occlusion built and drawn once at boot (its two
- *   pipelines), then skipped below Ultra; and the sound, turned on at the console, heard: it runs, and what reaches the
- *   output is loud enough (soundHeard: the page's own meter, not the word "running");
+ *   Sloane's card answered in the words the tab showed, "how old are you?" answered over a question that waits, "be
+ *   yourself again" undoing it and the console agreeing; and a car entered, driven and left; and the software adapter
+ *   left as every device that is not a Peak candidate is: its range stops at Ultra, three writes no GPU timestamps, and
+ *   there is no Peak rule; nor is it a multisampling candidate: one sample a pixel everywhere (FXAA alone); its ambient
+ *   occlusion built and drawn once at boot (its two pipelines), then skipped below Ultra; and the sound, turned on at
+ *   the console, heard: it runs, and what reaches the output is loud enough (soundHeard: the page's own meter, not the
+ *   word "running");
  * - phone: an iPhone's user agent, screen and touch (no mouse, no keyboard): the virtual stick walking, a drag on the
  *   right half turning the head, both thumbs at once, the Run and Ping buttons, and the menu that reaches what a
  *   keyboard reaches (the console, the clock, ghost view, rain mode, hiding the HUD), also with a thumb on the stick;
@@ -2441,25 +2442,42 @@ const SCENARIOS = {
           await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).catch(() => {})
         }
         // On Sloane's own card: the word software and the pronouns set stand beside their name, "who are you?" is
-        // answered as the tab said it would be, with no model asked, and "be yourself again" puts the dials back.
+        // answered as the tab said it would be, with no model asked, a question about them is answered over one of
+        // theirs that waits for the visitor's answer, and "be yourself again" puts the dials back.
         if (told) {
-          const line = async (text, test) => {
+          const say = async (text) => {
             await p.type(text)
             await p.b.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' })
             await p.b.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+          }
+          const line = async (text, test) => {
+            await say(text)
             return p.waitFor(`(() => { const t = ${SLOANE_TALK}; return t.state === 'said' && (${test})(t.line.replaceAll("'", '’')) && t.line })()`, 15_000).catch(() => null)
           }
-          const field = !!(await clickOn(p, '[data-concierge="chip"]', 20_000)) && await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your goal'`, 10_000).then(() => true, () => false)
+          const openCard = async () => !!(await clickOn(p, '[data-concierge="chip"]', 20_000)) && await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your goal'`, 10_000).then(() => true, () => false)
+          const closeCard = async () => {
+            for (let i = 0; i < 3 && await p.eval(`!!document.querySelector('aside[data-concierge]')`); i++) {
+              await p.tap('Escape', 'Escape', 27)
+              await p.waitFor(`!document.querySelector('aside[data-concierge]')`, 5_000).catch(() => {})
+            }
+          }
+          const field = await openCard()
           const is = field ? await p.eval(`document.querySelector('[data-concierge-is]')?.textContent ?? ''`) : ''
           const answer = field ? await line('who are you?', `(l) => l === ${JSON.stringify(told)}`) : null
           await p.shot('desktop-sloane-says')
-          const back = answer ? await line('be yourself again', `(l) => l === 'Back to my usual self.'`) : null
+          if (answer) await say('make it quiet')
+          const asks = answer ? await p.waitFor(`document.querySelectorAll('aside[data-concierge] [data-chip="answer"]').length > 1 && document.querySelector('aside[data-concierge] p[aria-live]').textContent`, 10_000).catch(() => null) : null
+          if (asks) await say('how old are you?')
+          const held = asks ? await p.waitFor(`(() => { const c = document.querySelector('aside[data-concierge]'), q = c?.querySelector('[data-waiting-question]')
+            return q && { question: q.textContent, line: c.querySelector('p[aria-live]').textContent, chips: c.querySelectorAll('[data-chip="answer"]').length, field: document.activeElement?.getAttribute('aria-label') ?? '' } })()`, 10_000).catch(() => null) : null
+          await p.shot('desktop-sloane-waits')
+          check(!!held && held.question === asks && held.line.startsWith('No age. Software, written as a grown adult.') && held.line.endsWith(asks) && held.chips > 1, 'desktop: with a question of Sloane\'s open, one about Sloane is answered over it, and it waits with its buttons', JSON.stringify({ asks, held }).slice(0, 400))
+          // Escape puts the wish back in the field and once more closes the card, opened afresh for the next line.
+          await closeCard()
+          const back = answer && await openCard() ? await line('be yourself again', `(l) => l === 'Back to my usual self.'`) : null
           check(is === 'Software concierge · she/her' && !!answer && !!back, 'desktop: Sloane\'s card says software concierge beside their name with the pronouns set, "who are you?" is answered as the tab said, and "be yourself again" puts the dials back',
             JSON.stringify({ is, answer, back, card: await p.eval(SLOANE_TALK) }).slice(0, 400))
-          for (let i = 0; i < 3 && await p.eval(`!!document.querySelector('aside[data-concierge]')`); i++) {
-            await p.tap('Escape', 'Escape', 27)
-            await p.waitFor(`!document.querySelector('aside[data-concierge]')`, 5_000).catch(() => {})
-          }
+          await closeCard()
         }
         // The console agrees, and the agent is forgotten again so the rest of the visit has an empty roster.
         const again = await p.openConsole()
@@ -3930,14 +3948,31 @@ const SCENARIOS = {
         const forgot = added && await tapOn('[data-action="agent-forget"]') && await p.waitFor(`!document.querySelector('[data-agent-tab="Mira"]')`, 10_000).then(() => true, () => false)
         const shut = await tapOn('[data-customizer] [data-action="done"]') && await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).then(() => true, () => false)
         check(forgot && shut, 'lite: Forget takes the agent off the card and Done puts the card away', JSON.stringify({ forgot, shut }))
-        // Sloane's own card at that width: the words that say they are software are whole (a card too narrow cuts the
-        // pronouns after them), and its link opens the wardrobe card on their tab.
+        // Sloane's own card at that width: the words that say they are software and the pronouns after them are whole, on
+        // the card, clear of Close and under nothing, at the usual text and at 200 %, and its link opens the wardrobe card
+        // on their tab.
         const list = shut && await tapOn('[data-concierge="chip-controls"]') && await there('[data-concierge-is]')
-        const says = list ? await p.eval(`(() => { const e = document.querySelector('[data-concierge-is]'), t = e.firstChild, r = document.createRange(), words = 'Software concierge'
-          r.setStart(t, 0); r.setEnd(t, words.length); return { words: r.toString(), whole: r.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1, seen: getComputedStyle(e).visibility === 'visible' } })()`) : null
+        const role = () => p.eval(`(() => { const e = document.querySelector('[data-concierge-is]'), aside = e.closest('aside'), card = aside.getBoundingClientRect(), shut = aside.querySelector('[aria-label="Close"]')?.getBoundingClientRect(), words = 'Software concierge'
+          const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, words.length)
+          const at = [...r.getClientRects(), ...e.querySelector('span').getClientRects()]
+          return { words: r.toString(), says: e.textContent, lines: new Set(at.map((b) => Math.round(b.top))).size,
+            whole: at.every((b) => b.width > 0 && b.left >= card.left && b.right <= card.right + 1 && b.top >= Math.max(0, card.top) && b.bottom <= Math.min(innerHeight, card.bottom) + 1),
+            clear: !shut || at.every((b) => b.right <= shut.left + 1 || b.left >= shut.right || b.top >= shut.bottom || b.bottom <= shut.top),
+            seen: at.every((b) => { const n = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!n && e.contains(n) }) } })()`)
+        const says = list ? await role() : null
+        let grown = null
+        if (list) {
+          const was = await p.eval(`(() => { const s = document.documentElement.style, w = s.getPropertyValue('--ui-zoom'); s.setProperty('--ui-zoom', '2'); return w })()`)
+          await p.frames(2)
+          grown = await role()
+          await p.shot('lite-sloane-card-200')
+          await p.eval(`document.documentElement.style.setProperty('--ui-zoom', ${JSON.stringify(was)})`)
+          await p.frames(2)
+        }
+        const plain = (v) => v?.words === 'Software concierge' && v.says === 'Software concierge · they/them' && v.whole && v.clear && v.seen
         const linked = list && await tapOn('aside[data-concierge] [data-action="self"]') && await there('[data-customizer-tab="sloane"] [data-sloane], [data-customizer] [data-sloane]')
         const away = linked && await tapOn('[data-customizer] [data-action="done"]') && await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).then(() => true, () => false)
-        check(written && says?.words === 'Software concierge' && says.whole && says.seen && linked && away, 'lite: on that phone Sloane\'s card says software concierge whole, and its link opens the wardrobe card on their tab, as the city wrote them again', JSON.stringify({ written, list, says, linked, away }))
+        check(written && plain(says) && plain(grown) && linked && away, 'lite: on that phone Sloane\'s card says software concierge and their pronouns whole, at the usual text and at 200 %, and its link opens the wardrobe card on their tab, as the city wrote them again', JSON.stringify({ written, list, says, grown, linked, away }))
         await screen(ANDROID.width, ANDROID.height)
       }
       // The model in this page on the lite profile: picked from the Menu (the tap opens the picker), kept, loaded only

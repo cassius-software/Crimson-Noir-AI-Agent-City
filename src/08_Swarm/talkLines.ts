@@ -601,9 +601,9 @@ const INTENT_READ = 400
 
 /**
  * What the player seems to want from `text` (Intent); `refused` when the 14A screen does not admit it, `other` when
- * nothing matches. That someone's life may be at stake comes before everything, the screen included, and so do how the
- * player is and what ails them before the screen (plainTalk.ts CARE_ASKS): the answer is fixed, and nobody in trouble
- * is told to mind their words. A goodbye is tried next ('thanks, bye' ends the conversation), then thanks unless the
+ * nothing matches. How the player is comes before everything (plainTalk.ts CARE_ASKS), the screen and a goodbye
+ * included: the answer is fixed, and nobody in trouble is told to mind their words, or that it was good to see them.
+ * A goodbye is tried next ('thanks, bye' ends the conversation), then thanks unless the
  * line also asks something, their nature and what is answered plainly included ('thanks, I love you' is thanks all the
  * same), then what is answered plainly in any of its clauses (plainAsk: 'are you real', before a mention of Sloane, so
  * 'is Sloane real' is answered), then a change to the city, then an ask about the person's nature in any of its clauses
@@ -615,8 +615,8 @@ export function intentOf(text: string): Intent {
   const t = ` ${normalise(head)} `
   const clauses = head.split(CLAUSE).map((part) => ` ${normalise(part)} `)
   const plain = plainAsk(t, ...clauses)
-  if (plain === 'urgent') return plain
-  if (!screen(raw).admissible) return isCareAsk(plain) ? plain : 'refused'
+  if (isCareAsk(plain)) return plain
+  if (!screen(raw).admissible) return 'refused'
   if (farewell(head, t)) return 'bye'
   const ask = natureAsk(t, ...clauses)
   if (!ask && (!plain || plain === 'dear') && !ASKS.test(t) && THANKS.test(t)) return 'thanks'
@@ -629,9 +629,9 @@ export function intentOf(text: string): Intent {
 
 /**
  * Whether the player's line, read as `intent`, may stand among the turns a model is shown later: never one the 14A
- * screen refuses, whether it was turned away or, about how they are, answered all the same.
+ * screen turned away, nor one about how the player is, whose answer is fixed: what someone in trouble says goes no further.
  */
-export const keepsTurn = (intent: Intent, text: string): boolean => intent !== 'refused' && (!isCareAsk(intent) || screen(text).admissible)
+export const keepsTurn = (intent: Intent): boolean => intent !== 'refused' && !isCareAsk(intent)
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** The small words people put before a name or after a greeting. */

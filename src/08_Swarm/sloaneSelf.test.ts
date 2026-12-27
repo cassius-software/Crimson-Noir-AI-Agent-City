@@ -15,8 +15,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { natureOf, PHASES, ANIMALS, SLOANE_NATURE, validateNature, type Nature } from './nature.ts'
 import {
-  describeSelf, DIAL_NAMES, dialNamed, DIALS_DEFAULT, dialWords, DIAL_WORDS, firstSentences, formal, inManners, isDial, isStop, natureAsked, natureOfSelf, plainDials, REPLY, REWORD_STYLE, rewordAsked, SELF_DEFAULT,
-  STOPS, stopNamed, stopWords, STYLE, styleAsked, styled, toneOf, type SloaneSelf,
+  describeSelf, DIAL_NAMES, dialNamed, DIALS_DEFAULT, dialWords, DIAL_WORDS, firstSentences, formal, inManners, isDial, isStop, natureAsked, natureOfSelf, plainDials, REPLY, replySentences, REWORD_STYLE, rewordAsked,
+  SELF_DEFAULT, settled, STOPS, stopNamed, stopWords, STYLE, styleAsked, styled, toneOf, type SloaneSelf,
 } from './sloaneSelf.ts'
 
 const as = (over: Partial<SloaneSelf>): SloaneSelf => ({ ...SELF_DEFAULT, ...over })
@@ -91,6 +91,16 @@ test('formal manners write every contraction out, leave what only looks like one
     ["If you don't, I can't.", 'If you do not, I cannot.'],
     ["I'd sooner hear it.", 'I would sooner hear it.'],
     ["It's five o'clock.", "It is five o'clock."],
+    // 'Has', however many small words stand before what says so; and 'is', before all else.
+    ["It's always been my favourite street. There's never been a queue.", 'It has always been my favourite street. There has never been a queue.'],
+    ["What's changed since yesterday? It's all changed. It's come a long way.", 'What has changed since yesterday? It has all changed. It has come a long way.'],
+    ["It's made of glass. What's left to see? It's taken care of.", 'It is made of glass. What is left to see? It is taken care of.'],
+    // Told, "don't you" is an order; asked, it is a question.
+    ["Now don't you worry. Don't you mind the rain?", 'Now do not worry. Do you not mind the rain?'],
+    ["Why don't you move over to the pier?", 'Why do you not move over to the pier?'],
+    ["I'm lucky, aren't I?", 'I am lucky, am I not?'],
+    ["What's it cost? What's it like? What's it mean?", 'What does it cost? What is it like? What does it mean?'],
+    ["What kinda place? It's kinda quiet.", 'What kind of place? It is rather quiet.'],
   ]
   for (const [said, want] of pairs) {
     assert.equal(formal(said), want)
@@ -101,11 +111,47 @@ test('formal manners write every contraction out, leave what only looks like one
   assert.equal(formal(undefined as unknown as string), '')
 })
 
+test('a line still being written shows only what formal manners will not put another way', () => {
+  const formally = as({ manners: 'formal' })
+  const line = "I'd suggest the pier. It's always been quiet there, and I'd been meaning to say so. Why don't you go? We've gotta run, and it's kinda late."
+  const whole = formal(line)
+  let shown = ''
+  for (let i = 1; i <= line.length; i++) {
+    if (i < line.length && !/\s/.test(line[i])) continue // whole words, as the conversation shows them
+    const now = formal(settled(line.slice(0, i), formally))
+    assert.ok(now.startsWith(shown.trimEnd()) && whole.startsWith(now.trimEnd()), `${JSON.stringify(now)} goes on from ${JSON.stringify(shown)}`)
+    shown = now
+  }
+  assert.ok(shown.length > whole.length - 30, 'and holds back no more than the last few words')
+  assert.equal(settled("It's", SELF_DEFAULT), "It's", 'everyday manners hold nothing back')
+})
+
 test('a short reply is two sentences, and the others are the conversation\'s own length', () => {
   assert.deepEqual(REPLY, { short: { sentences: 2, chars: 220 }, usual: null, full: null })
-  assert.equal(firstSentences('One. Two! Three?', 2), 'One. Two!')
+  assert.equal(firstSentences('The pier is quiet. The market is not! Which one?', 2), 'The pier is quiet. The market is not!')
   assert.equal(firstSentences('One.', 2), 'One.')
   assert.equal(firstSentences('', 2), '')
+})
+
+test('a reply\'s sentences are counted as a reader counts them: no short form, initial or list number ends one, and an opener is part of the first', () => {
+  for (const [text, first, second] of [
+    ['Ask for Mr. Bell at No. 5 on the pier. He knows the boats. He is there till ten.', 'Ask for Mr. Bell at No. 5 on the pier.', 'He knows the boats.'],
+    ['Turn left on St. Clair, then right. The pier is ahead. You cannot miss it.', 'Turn left on St. Clair, then right.', 'The pier is ahead.'],
+    ['It opens at 9 a.m. on weekdays. Bring a friend. Or two.', 'It opens at 9 a.m. on weekdays.', 'Bring a friend.'],
+    ['It opens at 9. Bring a coat. Then walk.', 'It opens at 9.', 'Bring a coat.'],
+    ['Ask J. Moss at the desk. Say I sent you. Then wait.', 'Ask J. Moss at the desk.', 'Say I sent you.'],
+    ['Hi there! Great question. The harbour is the best place at night. Bring a coat. It gets cold.', 'Hi there! Great question. The harbour is the best place at night.', 'Bring a coat.'],
+    ['Yes. It opens at nine. Bring a friend.', 'Yes. It opens at nine.', 'Bring a friend.'],
+    ['Here are some places to visit: 1. The harbour, for the boats. 2. The market, for the food. 3. The park.', 'Here are some places to visit: 1. The harbour, for the boats.', '2. The market, for the food.'],
+  ] as const) {
+    const said = replySentences(text)
+    assert.deepEqual(said.slice(0, 2), [first, second], text)
+    assert.equal(said.join(' '), text, 'nothing is lost or moved')
+    assert.equal(firstSentences(text, 2), `${first} ${second}`)
+  }
+  assert.deepEqual(replySentences('No.'), ['No.'])
+  assert.deepEqual(replySentences('Yes. No.'), ['Yes. No.'], 'openers with nothing to open are the reply')
+  assert.deepEqual(replySentences(''), [])
 })
 
 test('a model is asked for the city\'s own style, word for word, until a dial is turned; then for that, in few words', () => {

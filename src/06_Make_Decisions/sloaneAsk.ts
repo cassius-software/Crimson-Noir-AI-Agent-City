@@ -6,14 +6,16 @@
  * - a question with a fixed answer (08_Swarm/sloaneLines.ts): who they are, what they can do, who wrote them, their
  *   pronouns, how to change them, and what anyone in the city answers plainly or from their nature (plainTalk.ts,
  *   natureTalk.ts);
- * - a change asked for in words: "talk less", "be formal", "no jokes", "only speak when I ask", "be yourself again".
+ * - a change asked for in words: "talk less", "be formal", "no jokes", "only speak when I ask", "be yourself again",
+ *   and "undo that" straight after one (takesBack), which the conversation reads and nobody else.
  * The planner and the conversation both read them here, so they agree on what they are: the planner (intent.ts) calls
  * them talk, where "be brief" was a goal nothing in the city answers and sent two scouts out to look for it; the
  * conversation (07_Execute_Actions/onboarding/voice.ts) answers them itself and makes the change.
  * A change must be all its clause says, after a courtesy ("could you please", "from now on") and before another ("a bit",
  * "with me", "thanks"), and no other clause may hold anything but courtesies: "be brief and show me the harbour" is a
  * wish for the harbour. Words the city already has for its own things are left to it: "quiet", "louder", "speak up" and
- * "slower" are the sound's or the speed's, "tell me more" and "more detail" are about the last answer.
+ * "slower" are the sound's or the speed's, "tell me more" and "more detail" are about the last answer, and "less talking"
+ * is an answer while the city's own question ("fewer people about, or less sound?") is open.
  * Every pattern reads the padded normal form (02_Define_The_Rules/conduct.ts normalise), as plainTalk.ts's do. English
  * alone is read. Pure: no DOM, no engine, no clock, no randomness, and nothing here throws.
  * What breaks if it is removed? Sloane's dials turn on the wardrobe card and at the console alone, and "who are you"
@@ -32,19 +34,21 @@ const CHANGES_MAX = 3
 
 /** The longest line read as any of these: what the card's field takes (intent.ts GOAL_MAX), and a little for a spoken one. */
 const LONGEST = 240
+/** The longest read for how someone is, which people tell at more length, and at the console with no cap: a clause at a time. */
+const LONGEST_CARE = 2000
 const CLAUSE = /[.,;:!?…。！？，；：]+|\s[-–—]+\s|[–—]/
 
 const YOU = '(?:you|u|ya)'
 const YOUR = '(?:your|ur)'
 /** What may open a clause before it says anything: 'so, ...', 'ok Sloane, please ...'. */
-const LEAD = '(?:(?:so|then|and|but|well|hey|hi|hello|yo|ok|okay|oh|um|uh|wait|please|pls|plz|just|now|no|yes|yeah|right|sloane|thanks|thank you|sorry|actually|honestly) )*'
+const LEAD = '(?:(?:so|then|and|but|well|hey|hi|hello|yo|ok|okay|oh|um|uh|wait|please|pls|plz|just|now|no|yes|yeah|right|sloane?|thanks|thank you|sorry|actually|honestly) )*'
 /**
  * How a change may be asked for: 'could you', 'I want you to', 'from now on'. In this and TRAIL each phrase may be read
  * one way alone: a repeated group with two ways to read 'from now on' does twice the work at every repeat.
  */
 const WISH = `(?:(?:${LEAD}(?:(?:can|could|would|will|won t|can t) ${YOU}|i (?:want|need|d like|would like|d prefer|would prefer|d love|wish) ${YOU}(?: to| would| could)?|${YOU} (?:can|could|should|need to|have to|must)|try (?:to|and)|start|(?:for|from) now(?: on)?|do|maybe|perhaps) )*${LEAD})`
 /** What may follow either kind before its clause ends. */
-const TRAIL = '(?: (?:please|pls|plz|sloane|then|now|thanks|thank you|thx|ok|okay|exactly|really|actually|again|anyway|though|tho|here|for me|to me|with me|from now on|for now|today|if you can|if you could|if you like|if you don t mind|if possible|all the time|always|a bit|a little|more|will you|would you|can you|could you|when you (?:talk|speak|answer|reply|write)|in your (?:answers|replies)))*'
+const TRAIL = '(?: (?:please|pls|plz|sloane?|then|now|thanks|thank you|thx|ok|okay|exactly|really|actually|again|anyway|though|tho|here|for me|to me|with me|from now on|for now|today|if you can|if you could|if you like|if you don t mind|if possible|all the time|always|a bit|a little|more|will you|would you|can you|could you|when you (?:talk|speak|answer|reply|write)|in your (?:answers|replies)))*'
 const ABIT = '(?:(?:a bit|a little|a lot|a touch|a tad|much|way|even|more|very|really|so|slightly|somewhat|just|extra|super|kinda|kind of) )*'
 /** 'be', 'sound', 'talk to me': what takes a manner after it. */
 const BE = `(?:be|act|sound|talk|speak|answer|reply|respond|write)(?: (?:to|with) me)? ${ABIT}`
@@ -148,14 +152,15 @@ const CHANGES: readonly (readonly [dial: DialName, stop: Stop, forms: readonly s
   ['first', 'yes', [
     `(?:(?:you can|you may|feel free to|go ahead and|it s ok to|it s okay to|it s fine to) )?(?:speak|talk) (?:first|to me first|whenever (?:you like|you want|it helps))`,
     `(?:you can|you may|feel free to|go ahead and) (?:interrupt|give me tips|give me hints|tell me things|remind me)(?: me)?(?: again| now and then)?`,
-    `(?:give|send|show) me (?:(?:your|more|some|the) )*(?:tips|hints)(?: again| now and then)?`,
+    // "Give me some tips" wants one now, and is answered (OWN can): only a word about later makes it a setting.
+    `(?:(?:you can|you may|please) )?(?:give|send|show|giving|keep giving|start giving) me (?:(?:your|more|some|the) )*(?:tips|hints) (?:again|now and then|from now on|from time to time|once in a while|as (?:i|we) go(?: along)?|when(?:ever)? (?:you (?:have|ve got|like)|there (?:is|are|s)|it helps)(?: (?:one|some|any|them))?)`,
     `(?:tips|hints) are (?:fine|ok|okay|welcome)(?: again)?`,
   ]],
 ]
 
 /** Every dial back at once. */
 const ALL_BACK: readonly string[] = [
-  `(?:be|act like|just be|go back to being|be more like) (?:yourself|yourselves|(?:your|ur) (?:old|usual|normal|own|real|true|regular)? ?self|the (?:old|usual|real|normal) (?:you|sloane))(?: again)?`,
+  `(?:be|act like|just be|go back to being|be more like) (?:yourself|yourselves|(?:your|ur) (?:old|usual|normal|own|real|true|regular)? ?self|the (?:old|usual|real|normal) (?:you|sloane?))(?: again)?`,
   `(?:talk|speak|act|sound|be) (?:normal(?:ly)?|(?:like|as|how) ${YOU} (?:(?:did|were|used to(?: be| do| talk)?|normally do|usually do|always do)(?: before)?)|like before|the way ${YOU} (?:did|were|used to(?: be| talk)?)(?: before)?)(?: again)?`,
   `go back to (?:how ${YOU} (?:were|was|talked|used to (?:be|talk))|the way ${YOU} (?:were|was|talked|used to (?:be|talk))|${YOUR} (?:old|usual|normal|own|regular) (?:self|way|ways|tone|voice|manner|style))(?: before)?`,
   `(?:reset|restore|undo) (?:yourself|${YOUR} (?:self|settings|manner|manners|tone|style|personality|dials)|how ${YOU} talk|the way ${YOU} talk)`,
@@ -166,9 +171,16 @@ const CHANGE_RES: readonly (readonly [SelfChange, RegExp])[] = Object.freeze([
   [Object.freeze({ dial: 'all' as const }), whole(ALL_BACK)] as const,
   ...CHANGES.map(([dial, stop, forms]) => [Object.freeze({ dial, stop }), whole(forms)] as const),
 ])
+/** 'Less talking', said while the city asks whether 'quiet' means fewer people or less sound: about the city, not Sloane. */
+const OF_THE_CITY = new RegExp(`^ ${LEAD}(?:less|enough|no) (?:talk|talking|chatter|chatting|chat)${TRAIL} $`)
+/** What takes the last change back, once one has just been made: nothing else these words could mean is as near. */
+const TAKES_BACK = new RegExp(`^ ${LEAD}(?:(?:can|could|would|will) ${YOU} )?${LEAD}(?:undo(?: (?:that|it|this|the change))?|(?:change|put|take|turn|switch|set) (?:it|that|this) back|(?:go|change|switch|turn) back(?: to (?:before|how it was|what it was|the way it was))?|never ?mind(?: (?:that|it))?|(?:forget|scratch|cancel|reverse) (?:that|it)|(?:the way|like|as) (?:it was|${YOU} were)(?: before)?|(?:i (?:liked|preferred) (?:it|you|that) (?:better |more )?(?:before|the way it was|how it was)))${TRAIL} $`)
 /** A clause that says nothing but a courtesy or Sloane's name: it may stand beside a change. */
-const COURTESY = new RegExp(`^ (?:${LEAD.replace(/\)\*$/, ')+')})?(?:(?:please|pls|plz|sloane|thanks|thank you|thx|ok|okay|sorry|from now on|for now|if you (?:can|could|like|don t mind)|will you|would you|could you|can you) )*$`)
+const COURTESY = new RegExp(`^ (?:${LEAD.replace(/\)\*$/, ')+')})?(?:(?:please|pls|plz|sloane?|thanks|thank you|thx|ok|okay|sorry|from now on|for now|if you (?:can|could|like|don t mind)|will you|would you|could you|can you) )*$`)
 
+/** Of Sloane, said to them or of them by name. */
+const YOURS = `(?:${YOUR}|sloane? s)`
+const TALKING = `(?:how|the way) (?:${YOU} (?:talk|speak|sound|answer|reply|act|behave|are)|sloane? (?:talks|speaks|sounds|answers|replies|acts|behaves|is))`
 /** What only Sloane is asked. `line` forms are read at the end of the whole line alone, as plainTalk.ts reads its own. */
 const OWN: Readonly<Record<OwnAsk, readonly string[]>> = {
   who: [
@@ -177,8 +189,8 @@ const OWN: Readonly<Record<OwnAsk, readonly string[]>> = {
     `(?:do ${YOU} have|have ${YOU} got) a name`,
     `what (?:are ${YOU} called|do (?:they|people|i) call ${YOU}|should i call ${YOU}|can i call ${YOU})`,
     `(?:introduce yourself|tell me (?:something |a bit |a little |more )?about (?:yourself|you)|tell me who ${YOU} are|say who ${YOU} are)`,
-    `(?:who|what) (?:is|s) sloane`,
-    `(?:are ${YOU}|is this|is that|is it) (?:(?:the|really|still|you) )*(?:sloane|concierge)`,
+    `(?:who|what) (?:is|s) sloane?`,
+    `(?:are ${YOU}|is this|is that|is it) (?:(?:the|really|still|you) )*(?:sloane?|concierge)`,
     `who (?:am i|is this i m) (?:talking|speaking|chatting|typing) (?:to|with)`,
   ],
   can: [
@@ -190,17 +202,18 @@ const OWN: Readonly<Record<OwnAsk, readonly string[]>> = {
     `(?:can|could|would|will) ${YOU} (?:please )?help(?: (?:me|me out|out|us))?`,
     `(?:what s|whats|what is|what are|list|show me|tell me) (?:${YOUR}) (?:job|jobs|role|function|functions|features|abilities|skills|powers|capabilities|commands|duties|line of work|work)`,
     `(?:what|which) (?:things|stuff|changes) can ${YOU} (?:do|change|make)(?: here)?`,
+    `(?:(?:give|show|send|tell) me |(?:have |do )?${YOU} (?:got|have) |(?:have ${YOU} )?got |i (?:want|need|could use) )?(?:(?:any|some|a few|a couple of|a|your|more|the|good|quick) )*(?:tips?|hints?|pointers?)(?: for (?:me|a beginner|beginners|a new player|new players|newbies|newcomers|starters))?`,
   ],
   how: [
-    `(?:can|could|may|how (?:can|do|could|would)) i (?:(?:please|even|actually) )*(?:change|adjust|set|customi[sz]e|edit|tune|configure|personali[sz]e) (?:you|sloane|how ${YOU} (?:talk|speak|sound|answer|reply|act|behave|are)|the way ${YOU} (?:talk|speak|sound|answer|act)|${YOUR} (?:voice|tone|manner|manners|style|personality|settings|character|nature|pronouns|attitude|length))`,
-    `(?:can|could|would|will) ${YOU} (?:(?:please|also|ever) )*(?:change (?:${YOUR} (?:voice|tone|manner|style|personality)|how ${YOU} (?:talk|speak|sound)|the way ${YOU} (?:talk|speak|sound))|(?:talk|speak|sound|be) (?:(?:any|a bit|a little) )*(?:different(?:ly)?|like someone else))`,
-    `(?:change|use) (?:${YOUR}|a|an|another) (?:(?:different|new|other|deeper|lower|higher|lighter|better) )*(?:voice|tone|personality)`,
-    `i (?:don t|do not|dont) like (?:${YOUR} (?:voice|tone|manner|style|personality|attitude)|how ${YOU} (?:talk|speak|sound)|the way ${YOU} (?:talk|speak|sound))`,
-    `where (?:are|do i find|can i find|is) (?:${YOUR}) (?:settings|voice|dials|options)`,
+    `(?:can|could|may|how (?:can|do|could|would)) i (?:(?:please|even|actually) )*(?:change|adjust|set|customi[sz]e|edit|tune|configure|personali[sz]e) (?:you|sloane?|${TALKING}|${YOURS} (?:voice|tone|manner|manners|style|personality|settings|character|nature|pronouns|attitude|length))`,
+    `(?:can|could|would|will) ${YOU} (?:(?:please|also|ever) )*(?:change (?:${YOURS} (?:voice|tone|manner|style|personality)|${TALKING})|(?:talk|speak|sound|be) (?:(?:any|a bit|a little) )*(?:different(?:ly)?|like someone else))`,
+    `(?:change|use) (?:${YOURS}|a|an|another) (?:(?:different|new|other|deeper|lower|higher|lighter|better) )*(?:voice|tone|personality)`,
+    `i (?:don t|do not|dont) like (?:${YOURS} (?:voice|tone|manner|style|personality|attitude)|${TALKING})`,
+    `where (?:are|do i find|can i find|is) ${YOURS} (?:settings|voice|dials|options)`,
     `do ${YOU} have(?: (?:any|other|different|more))* (?:settings|voices|options|moods|modes|personalities)`,
   ],
   made: [
-    `who (?:(?:actually|really) )?(?:made|created|built|programmed|wrote|coded|designed|invented|developed) (?:you|u|ya|sloane)`,
+    `who (?:(?:actually|really) )?(?:made|created|built|programmed|wrote|coded|designed|invented|developed) (?:you|u|ya|sloane?)`,
     `who (?:is|s|are) (?:${YOUR}) (?:maker|makers|creator|creators|author|authors|developer|developers)`,
     `where (?:do|did) ${YOU} come from`,
     `how (?:were|are|r|was) ${YOU} (?:made|built|created|written|programmed)`,
@@ -209,7 +222,7 @@ const OWN: Readonly<Record<OwnAsk, readonly string[]>> = {
     `(?:what|which|what s|whats|what are) (?:are )?(?:${YOUR} )?(?:pronouns|gender|sex)(?: (?:are ${YOU}|do ${YOU} (?:use|have|go by)|should i use(?: for ${YOU})?))?`,
     `(?:are|r) ${YOU} (?:(?:a|an|really|actually|meant to be|supposed to be) )*(?:male|female|man|woman|boy|girl|guy|lady|he|she|non ?binary|gender ?(?:less|fluid|neutral)|him|her)(?: or (?:(?:a|an) )?(?:male|female|man|woman|boy|girl|guy|lady|he|she|not|what|neither|both|him|her))*`,
     `(?:do|should|can|may) i (?:call|say) (?:${YOU} )?(?:he|she|they|him|her|them|it)(?: or (?:he|she|they|him|her|them|it))*`,
-    `(?:is|s) sloane (?:(?:a|an) )?(?:male|female|man|woman|boy|girl|guy|lady|he|she|him|her)(?: or (?:(?:a|an) )?(?:male|female|man|woman|boy|girl|guy|lady|he|she|not|what|him|her))*`,
+    `(?:is|s) sloane? (?:(?:a|an) )?(?:male|female|man|woman|boy|girl|guy|lady|he|she|him|her)(?: or (?:(?:a|an) )?(?:male|female|man|woman|boy|girl|guy|lady|he|she|not|what|him|her))*`,
     `do ${YOU} have (?:a )?(?:gender|sex|pronouns)`,
   ],
 }
@@ -220,12 +233,17 @@ const OWN_RES: readonly (readonly [OwnAsk, RegExp])[] = Object.freeze(
 /**
  * What `text`, said to Sloane, says about Sloane, or null: how someone is before all else (plainTalk.ts CARE_ASKS), then
  * the changes, when the line holds them and courtesies and nothing more; then the questions, each in a clause of its own
- * or in the whole line: what only Sloane is asked, the rest of the plain ones, and the nature.
+ * or in the whole line: what only Sloane is asked, the rest of the plain ones, and the nature. A line past LONGEST is
+ * read for how someone is and for nothing else. `asked`: a question of the city's own is open, which OF_THE_CITY answers.
  */
-export function sloaneAsk(text: string): SloaneHeard | null {
-  if (typeof text !== 'string' || text.length > LONGEST) return null
+export function sloaneAsk(text: string, asked = false): SloaneHeard | null {
+  if (typeof text !== 'string') return null
+  if (text.length > LONGEST) {
+    const told = plainAsk('', ...clausesOf(text.slice(0, LONGEST_CARE)))
+    return isCareAsk(told) ? { kind: 'ask', ask: told } : null
+  }
   const line = ` ${normalise(text)} `
-  if (line === '  ') return null
+  if (line === '  ' || (asked && OF_THE_CITY.test(line))) return null
   const clauses = clausesOf(text)
   const plain = plainAsk(line, ...clauses)
   if (isCareAsk(plain)) return { kind: 'ask', ask: plain }
@@ -236,6 +254,9 @@ export function sloaneAsk(text: string): SloaneHeard | null {
   const other = plain ?? natureAsk(line, ...clauses)
   return other === null ? null : { kind: 'ask', ask: other }
 }
+
+/** Whether a line takes back the change made just before it ('undo that'): the conversation asks this only straight after one (voice.ts). */
+export const takesBack = (text: string): boolean => typeof text === 'string' && text.length <= LONGEST && TAKES_BACK.test(` ${normalise(text)} `)
 
 /** Whether a line is about someone in trouble, a doctor or a hard time: what the card answers at once, whatever is on its way. */
 export const asksCare = (text: string): boolean => {

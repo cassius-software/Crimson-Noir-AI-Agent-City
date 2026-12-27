@@ -5,10 +5,11 @@
  * Why does this file exist? It is Sloane's own tab on the wardrobe card (Customizer.tsx): how the concierge of the city
  * talks, sounds and leans, as the player sets it (08_Swarm/sloaneSelf.ts says what each dial does, sloaneStore.ts keeps
  * it on this device). At the top a question and what Sloane answers to it now, in the very words the conversation gives
- * (sloaneLines.ts), so every press shows what it changed; "Hear it" says that line aloud and "Ask something else" turns
- * to the next question. Under it the five dials, each with what the chosen stop does in a few words; the voice profile;
- * the pronouns their card shows; the nature (NatureEditor.tsx, as for one of the player's own agents); and one button
- * that puts everything back as the city wrote it. The last line says what no dial changes.
+ * (sloaneLines.ts), so a press shows at once what it changed there; "Hear it" says that line aloud and "Ask something
+ * else" turns to the next question, both told to a screen reader as they change. Under it the five dials, each with
+ * what the chosen stop does in a few words; the voice profile; the pronouns their card shows; the nature
+ * (NatureEditor.tsx, as for one of the player's own agents); and one button that puts everything back as the city wrote
+ * it. The last line says what no dial changes, and who is told of them.
  * Every control is a button in a labelled group, as on the rest of the card, and every press hands the store one field,
  * which keeps it and tells the voice, the conversation and the cards. Which question is shown is the one thing kept
  * here. Nothing on this tab is about the player. The rows measure the card, not the window, as NatureEditor.tsx's do.
@@ -54,8 +55,10 @@ export function SloaneEditor({ store, onHear, pill, muted, rule, label }: Sloane
   return (
     <div className="@container" data-sloane={asWritten(self) ? 'written' : 'set'}>
       <div className="mt-3 rounded-noir-control bg-noir-control px-3 py-2" data-sloane-sample={ask}>
-        <p className={`text-[12px] leading-snug ${muted}`}>“{asked}”</p>
-        <p className="mt-1 text-[14px] leading-snug" aria-live="polite" data-sloane-says>{typeset(line)}</p>
+        <div aria-live="polite">
+          <p className={`text-[12px] leading-snug ${muted}`}>“{asked}”</p>
+          <p className="mt-1 text-[14px] leading-snug" data-sloane-says>{typeset(line)}</p>
+        </div>
         <div className={`mt-2 ${row}`}>
           {onHear && <button type="button" onClick={() => onHear(line)} className={chip} data-action="sloane-hear" title="Hear this line as Sloane is set now (the city's sound must be on)">Hear it</button>}
           <button type="button" onClick={() => setTurn(turn + 1)} className={chip} data-action="sloane-ask">Ask something else</button>
@@ -108,7 +111,7 @@ export function SloaneEditor({ store, onHear, pill, muted, rule, label }: Sloane
       />
       <div className={`mt-3 border-t pt-3 ${rule}`}>
         <button type="button" onClick={() => store.reset()} aria-pressed={asWritten(self)} className={chip} data-action="sloane-reset">Everything as the city wrote it</button>
-        <p className={`mt-2 text-[11px] leading-snug ${muted}`}>Nothing here changes that {CONCIERGE_NAME} is software and says so, or what someone who needs help is told. Kept on this device only.</p>
+        <p className={`mt-2 text-[11px] leading-snug ${muted}`}>Nothing here changes that {CONCIERGE_NAME} is software and says so, or what someone who needs help is told. All of it is kept on this device; a language model you set up to write for {CONCIERGE_NAME} is told what you chose.</p>
       </div>
     </div>
   )

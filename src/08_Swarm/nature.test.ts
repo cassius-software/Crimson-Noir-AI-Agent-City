@@ -84,7 +84,7 @@ test('natureOf: a pedestrian row\'s own nature, the same on every visit, frozen 
   assert.deepEqual(describeNature(natureOf(4242)!), [
     'nature steady, a bit reserved, a bit warm, a bit careful, a bit curious',
     'mind   inward · intuition first, feeling second',
-    'drives 5 · 9 · 2: to understand, to keep the peace, to be needed',
+    'drives 5 · 9 · 2: to understand, to keep the peace, to be of help',
     'year   Fire Tiger (keeps the count keenly)',
   ])
   // Neighbours are not alike: of the first hundred rows, hardly two share all five leanings.
@@ -354,7 +354,7 @@ test('a nature as kept: five levels, three drives of three centres, a place in t
   assert.deepEqual(describeNature(SLOANE_NATURE), [
     'nature very careful, very steady, warm, curious, a bit outgoing',
     'mind   outward · feeling first, intuition second',
-    'drives 1 · 2 · 7: to set things right, to be needed, to try everything once',
+    'drives 1 · 2 · 7: to set things right, to be of help, to try everything once',
     'year   Fire Goat (keeps the count lightly)',
   ])
 })
@@ -445,7 +445,7 @@ test('parseNature: the words the console takes change what they name and nothing
   no('feeling second', /thinking is helped by a faculty of the other kind: sensation or intuition/)
   no('intuition first, sensation second', /intuition is helped by a faculty of the other kind: thinking or feeling/)
   // The drives' numbers are said with what each stands for, so nobody has to know them beforehand.
-  no('drives 1 8 9', /one from each centre, the first the strongest: gut 1 to set things right, 8 to hold one's own, 9 to keep the peace; heart 2 to be needed, .*; head 5 to understand, /)
+  no('drives 1 8 9', /one from each centre, the first the strongest: gut 1 to set things right, 8 to hold one's own, 9 to keep the peace; heart 2 to be of help, .*; head 5 to understand, /)
   for (const d of DRIVES) assert.ok(DRIVES_HELP.includes(`${d.n} ${d.aim}`), d.aim)
   no('drives 5 1', /one from each centre/)
   no('drives', /one from each centre/)

@@ -111,7 +111,9 @@ export function consoleBridge(brand: TerminalBridge['brand'], deps: ConsoleDeps)
       }
     }
     const began = now()
+    /** What the followers have been given, and what the reply reads so far: the same but where its words were put another way. */
     let shown = ''
+    let latest = ''
     const result = (async (): Promise<AskResult> => {
       const m = await load()
       // The Zeroth Law, as the city's tier asks it before every answer.
@@ -119,6 +121,7 @@ export function consoleBridge(brand: TerminalBridge['brand'], deps: ConsoleDeps)
       if (refusal !== null) return { state: 'Authorized', text: '', thinking: 0, error: refusal, ms: now() - began }
       const asked: ChatTurn[] = [...turns, { who: 'you', text: words }]
       const r = await sloaneChat(m, () => m.settings().provider !== 'scripted', 'console', { self: deps.self }).reply(asked, ctl.signal, (soFar) => {
+        latest = soFar
         // Whole words as they come: what is new since the last step (a reply cut shorter shows whole at the end).
         if (!soFar.startsWith(shown)) return
         const piece = soFar.slice(shown.length)
@@ -127,8 +130,8 @@ export function consoleBridge(brand: TerminalBridge['brand'], deps: ConsoleDeps)
       })
       // An answer that stands apart keeps neither turn: words nobody else should read never reach a model later.
       if (r.kind === 'said' && !r.apart) turns = [...asked, { who: 'sloane' as const, text: r.text }].slice(-TURNS_KEPT)
-      return chatAnswer(r, shown, now() - began)
-    })().catch((e: unknown): AskResult => ({ state: 'Authorized', text: shown, thinking: 0, error: message(e), ms: now() - began }))
+      return chatAnswer(r, latest, now() - began)
+    })().catch((e: unknown): AskResult => ({ state: 'Authorized', text: latest, thinking: 0, error: message(e), ms: now() - began }))
       .finally(() => { if (answering === ctl) answering = null })
     return Object.freeze({
       state: 'Authorized' as const,

@@ -18,9 +18,9 @@
  * turn, where anything that maps to the city is a goal again. Where no model answers, Sloane says so plainly and offers
  * the ways to get one (a model file kept in this page, a server on this computer); nothing is sent and nothing applied.
  * What is asked about Sloane themself, and a change to how they talk said in words ("be brief"), are answered with no
- * model at all, whatever the card was asking (06_Make_Decisions/sloaneAsk.ts); a line about someone in trouble waits
- * for nothing. The card says beside their name that Sloane is software, shows the pronouns the player set (`self`), and
- * says every line of theirs in the manners set.
+ * model at all (06_Make_Decisions/sloaneAsk.ts): over the card's own question, where one is open, which waits for its
+ * answer. A line about someone in trouble waits for nothing and has the card to itself. The card says beside their name
+ * that Sloane is software, shows the pronouns the player set (`self`), and says every line of theirs in the manners set.
  * The card then settles into a small chip that offers the goal dialogue and reopens the full control list.
  * The ORC Notice is the card's fine print (on a phone held in landscape, or a desktop window short at a large text
  * size, only in the full list).
@@ -38,7 +38,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { ORC_NOTICE } from '../02_Define_The_Rules/degrees.ts'
 import { NAME_MAX, saveProfile, sanitizeName, seedFromName, type Profile } from '../05_Observe_Environment/profile.ts'
 import { FiveWhys, GOAL_MAX, type Brief, type Control, type PlanStep, type WhyStep } from '../06_Make_Decisions/intent.ts'
-import { asksCare, sloaneAsk } from '../06_Make_Decisions/sloaneAsk.ts'
+import { asksCare, sloaneAsk, takesBack } from '../06_Make_Decisions/sloaneAsk.ts'
 import { controlHints, isPadFamily, type GlyphFamily } from './glyphs.ts'
 import { pageHand } from './padNav.ts'
 import { GlyphKey } from './Hud.tsx'
@@ -47,7 +47,7 @@ import type { SiteJobState } from '../09_Cognition/siteJob.ts'
 import type { Nudge } from '../09_Cognition/tutorial.ts'
 import { inManners, SELF_DEFAULT, type SloaneSelf } from '../08_Swarm/sloaneSelf.ts'
 import type { LaneLine } from '../08_Swarm/team.ts'
-import { phaseLine, type Chat, type ChatTurn, type Voice } from './onboarding/voice.ts'
+import { justChanged, phaseLine, type Chat, type ChatTurn, type Voice } from './onboarding/voice.ts'
 import { CONCIERGE_NAME } from './onboarding/script.ts'
 import { heardGoal } from './onboarding/heard.ts'
 import { CITY_WORDS, cityFigures, cityShow, type CityShow, type CitySource } from './onboarding/cityNow.ts'
@@ -82,8 +82,9 @@ const MOVE_KEYS: ReadonlySet<string> = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 
 const STARTERS = ['Make it night', 'Golden hour', 'Smoother', 'Fewer people', 'Show me around'] as const
 
 /** The goal dialogue: no goal yet, a question on screen, or (questions over) the brief. `applied` are
- *  the immediate steps the host carried out, ticked in the card and the copyable brief. */
-interface Dialogue { whys: FiveWhys | null; step: WhyStep | null; brief: Brief | null; applied: readonly Control[] }
+ *  the immediate steps the host carried out, ticked in the card and the copyable brief. `aside` is what Sloane said
+ *  to a line about Sloane while the question was open: it stands over the question until the dialogue moves on. */
+interface Dialogue { whys: FiveWhys | null; step: WhyStep | null; brief: Brief | null; applied: readonly Control[]; aside?: string }
 /** Lanes shown under a brief before "and N more". */
 const TEAM_ROWS = 6
 
@@ -101,6 +102,8 @@ const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’
 const SMALL_MODEL_HINT = 'A small model file runs right in this page: a .gguf such as Qwen2.5 0.5B Instruct at Q4_K_M, about 0.4 GB.'
 /** A page Ollama answers by default (localhost, 127.0.0.1 and 0.0.0.0 on any port; not [::1]). */
 const LOOPBACK_PAGE = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?$/
+/** What Sloane says over an open question to a line about them in words the screen refuses: the question says the rest. */
+const REFUSED_ASIDE = 'Let’s keep it to the city.'
 /** The card's line for a reply. */
 function talkLine(t: Talk | null): string {
   switch (t?.state) {
@@ -425,6 +428,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const [talk, setTalk] = useState<Talk | null>(null)
   const [asking, setAsking] = useState<{ id: number; turns: readonly ChatTurn[] } | null>(null)
   const turnsRef = useRef<readonly ChatTurn[]>([])
+  /** Whether the last thing the visitor said here changed how Sloane talks: what "undo that" takes back. */
+  const changedLast = useRef(false)
   const talkId = useRef(0)
   // One ask a turn: the words stream onto the card as they come; a newer turn ends it. A card that settles into the
   // chip lets the reply finish (it is kept for the next turn); nothing here ever times it out (voice.ts sloaneChat).
@@ -456,6 +461,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   }
   const talkOn = (text: string) => {
     turnsRef.current = [...turnsRef.current, { who: 'you' as const, text }].slice(-TALK_KEPT)
+    changedLast.current = justChanged(turnsRef.current)
     askTurns(turnsRef.current)
   }
   /** A reply still on its way: the next turn waits for it or for Stop, so a second message never cuts short a model
@@ -669,14 +675,18 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     if (brief?.chat) {
       talkOn(brief.goal)
       focusNext.current = true
-    } else if (family === 'touch') inputRef.current?.blur() // on touch the chips are the way to answer: let the on-screen keyboard drop between questions
+    } else {
+      changedLast.current = false
+      if (family === 'touch') inputRef.current?.blur() // on touch the chips are the way to answer: let the on-screen keyboard drop between questions
+    }
     setEpoch((n) => n + 1)
   }
-  /** `chatting`: a conversation is on the card, so words that map to nothing are its next turn (intent.ts FiveWhys). */
+  /** `chatting`: a conversation is on the card, so words that map to nothing are its next turn (intent.ts FiveWhys).
+   *  "Undo that" as the next thing said after a change to how Sloane talks is talk too, whatever the card shows. */
   const startGoal = (text: string, chatting = false) => {
     const goalText = text.trim()
     if (!goalText) return
-    advance(new FiveWhys(goalText, { chatting }), [])
+    advance(new FiveWhys(goalText, { chatting: chatting || (changedLast.current && takesBack(goalText)) }), [])
     onGoalSent?.(goalText)
   }
   const reply = (text: string) => {
@@ -685,11 +695,32 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       setDraft((d) => (d.trim() ? d : text))
       return
     }
-    // A question is open, and a line about Sloane ("who are you", "be brief") is no answer to it: it is talk.
-    if (dialogue.whys && dialogue.step && sloaneAsk(text) === null) {
-      dialogue.whys.answer(text)
-      advance(dialogue.whys, dialogue.applied)
-    } else startGoal(text, dialogue.brief?.chat === true)
+    const { whys, step } = dialogue
+    // No question is open, or someone is in trouble and has the card to themselves: the line is a goal, or talk.
+    if (!whys || !step || asksCare(text)) {
+      startGoal(text, dialogue.brief?.chat === true)
+      return
+    }
+    // A line about Sloane ("who are you", "be brief") is no answer to the question on the card: it is answered over
+    // the question, which waits. Where the page has no answer of its own to it, it is talk.
+    if (sloaneAsk(text, true) !== null || (changedLast.current && takesBack(text))) {
+      const turns = [...turnsRef.current, { who: 'you' as const, text: text.trim() }]
+      const own = chat?.own?.(turns) ?? null
+      if (own === null) {
+        startGoal(text)
+        return
+      }
+      if (own.kind === 'said') {
+        changedLast.current = justChanged(turns)
+        turnsRef.current = [...turns, { who: 'sloane' as const, text: own.text }].slice(-TALK_KEPT)
+      }
+      setDialogue({ ...dialogue, aside: own.kind === 'said' ? own.text : REFUSED_ASIDE })
+      setDraft('')
+      setEpoch((n) => n + 1)
+      return
+    }
+    whys.answer(text)
+    advance(whys, dialogue.applied)
   }
   const submitGoal = (e: FormEvent) => {
     e.preventDefault()
@@ -999,6 +1030,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const phase = view !== 'goal' ? null : brief ? (brief.chat ? 'chat' : 'brief') : step ? 'why' : 'goal'
   const line: ReactNode =
     view === 'ask' ? say(`Hi, I’m ${SLOANE.name}, your concierge. I’ll get you set up — what should I call you?`)
+    : view === 'goal' && step && dialogue.aside ? <>{say(dialogue.aside)} <span className="mt-1.5 block" data-waiting-question>{say(step.question)}</span></>
     : view === 'goal' ? say(
       step ? step.question
       : brief ? (brief.chat ? talkLine(talk) : worded?.brief === brief ? worded.text : brief.root)
@@ -1056,16 +1088,19 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       <div className={wide ? 'flex min-h-0 gap-3' : 'flex gap-3'}>
         <SloaneMark size={tight ? 28 : 32} speaking />
         <div className={wide ? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'}>
-          <div className="flex shrink-0 items-center gap-2 leading-tight">
-            {/* That Sloane is software is said beside their name, first, so a narrow card cuts the pronouns before it. */}
-            <span className="text-[14px] font-semibold tracking-tight">{SLOANE.name}</span>{' '}
-            <span className={`truncate text-[11px] ${muted}`} data-concierge-is>Software concierge · {self.pronouns === 'any' ? 'any pronouns' : self.pronouns}</span>
+          <div className="flex shrink-0 items-start gap-2 leading-tight">
+            {/* That Sloane is software is said beside their name and never cut short: where a narrow card at a large text
+                size has no room for it there, it takes the lines under the name. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 pt-px">
+              <span className="text-[14px] font-semibold tracking-tight">{SLOANE.name}</span>{' '}
+              <span className={`text-[11px] ${muted}`} data-concierge-is>Software concierge · <span className="whitespace-nowrap">{self.pronouns === 'any' ? 'any pronouns' : self.pronouns}</span></span>
+            </div>
             {view !== 'ask' && (
               <button
                 type="button"
                 onClick={settle}
                 aria-label="Close"
-                className="noir-control relative -my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
+                className="noir-control relative -my-1 -mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
               >
                 ×
               </button>
@@ -1457,10 +1492,10 @@ function serverNote(origin: string): string {
 }
 
 /** The card's line in plain words (the JSX above, without its markup), or '' for a view with nothing to say aloud. */
-function spokenLine(view: View, mood: Mood, name: string, nudge: Nudge | null, dialogue: Pick<Dialogue, 'step' | 'brief'>): string {
+function spokenLine(view: View, mood: Mood, name: string, nudge: Nudge | null, dialogue: Pick<Dialogue, 'step' | 'brief' | 'aside'>): string {
   switch (view) {
     case 'ask': return `Hi, I’m ${SLOANE.name}, your concierge. I’ll get you set up. What should I call you?`
-    case 'goal': return dialogue.step ? dialogue.step.question : dialogue.brief ? dialogue.brief.root : 'What would you like the city to do? Say it plainly.'
+    case 'goal': return dialogue.step ? (dialogue.aside ? `${dialogue.aside} ${dialogue.step.question}` : dialogue.step.question) : dialogue.brief ? dialogue.brief.root : 'What would you like the city to do? Say it plainly.'
     case 'nudge': return nudge?.text ?? ''
     case 'greet':
       return mood === 'new' ? `Great to meet you, ${name}. Your avatar is ready. Let’s get you moving.`

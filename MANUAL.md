@@ -1178,8 +1178,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     `civic-simulation:profile:v1`). A returning visitor is welcomed back by name without the question.
   - Sloane then gives two or three tips and settles into a small chip. The chip's **Look** button ("Change my look"
     in the full list) opens the wardrobe card: see The character customizer.
-  - Every card Sloane talks from says what they are: `your guide · software character` on the first visit, and from
-    then on **Software concierge** beside their name, with the pronouns set for them.
+  - Every card Sloane talks from says what they are: `your guide · software character` on the first visit, **Sloane
+    (software)** before each line of the first walk, and from then on **Software concierge** beside their name, with the
+    pronouns set for them. At large text that goes on a line of its own; it is never cut short. (The strip that **The
+    city now** opens from that card, below, has the mark alone.)
 - **Sloane's voice** (`07_Execute_Actions/onboarding/speaker.ts`). With the sound on, Sloane says each line the card
   shows (the greeting, the goal questions, a nudge) and, in the onboarding, each line after you chose sound on. Two
   tiers, chosen per line, neither a download: the operator's speech provider when it has a voice chosen (`say voice`,
@@ -1609,18 +1611,19 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   well a model converses, and how fast, depends on the model and the device and is not verified here, for the site's
   model as for any other.
 - **Sloane as you set them** (`08_Swarm/sloaneSelf.ts`, `08_Swarm/sloaneLines.ts`, `08_Swarm/sloaneStore.ts`). Sloane
-  has a tab of their own on the wardrobe card, between **You** and your agents (`SloaneEditor.tsx`); **Change how
-  Sloane talks** in the card's full list opens it there. At its top stand a question and what Sloane answers to it now,
-  so every press shows what it changed. **Hear it** says that line with the city's sound on, and **Ask something else**
-  turns to the next of seven questions. Below are five dials, all buttons:
+  has a tab of their own on the wardrobe card, between **You** and your agents (`SloaneEditor.tsx`); **Change how Sloane
+  talks** in the card's full list opens it there. At its top stand a question and what Sloane answers to it now, so a
+  press shows at once what it changed there (who speaks first and the voice change no words). **Hear it** says that line
+  with the city's sound on, and **Ask something else** turns to the next of seven questions. Below are five dials, all
+  buttons:
   - **Tone**: by nature, warm, plain or brisk. By nature is warm for a warm nature, which the city's own is; for a frank
     one it is brisk where they are outgoing and plain where they are reserved.
   - **Manners**: everyday or formal. Formal writes out every contraction and the commonest slang, on Sloane's card and
     in a model's reply alike. What cannot be told from a possessive stays as it is ("the city's lights"), English alone
     is written out, and the first walk's lines stay as they are.
   - **Humour**: as it comes, none, dry or playful. Dry and playful add one aside to an answer that bears one.
-  - **Length**: short, usual or full. Short holds an answer to two sentences and 220 characters, and a model is stopped
-    there; full says more where there is more.
+  - **Length**: short, usual or full. Short holds an answer to a sentence or two and 220 characters, and a model is
+    stopped there, at the end of a sentence; full says more where there is more.
   - **Speaks first**: when it helps, or only when asked, which puts away the tips of Sloane's first five minutes.
 
   Then come the voice, one of the twelve profiles an agent can have (it shapes the browser's own voice; a voice you
@@ -1629,19 +1632,22 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   all back. The console sets the same (`sloane set`, under Ring-0 console).
   - **Or just say it** (`06_Make_Decisions/sloaneAsk.ts`): "be brief", "talk less", "be more formal", "no jokes", "be
     warmer", "only speak when I ask", up to three in one line ("be brief, formal and no jokes"). Sloane makes the change
-    and says so, and "be yourself again" puts the five dials back (the voice, the pronouns and the nature stay). Such a
-    line may ask for nothing else: "be brief. make it night" is the wish for the night alone. Words the city has for its
-    own things keep their meaning ("quiet", "louder", "slower"). Many ways of saying it are read, in English, not every
-    one.
+    and says so. "Undo that", said next, takes back that change alone, and "be yourself again" puts the five dials back
+    (the voice, the pronouns and the nature stay). Such a line may ask for nothing else: "be brief. make it night" is
+    the wish for the night alone. Words the city has for its own things keep their meaning ("quiet", "louder",
+    "slower"), and "give me some tips" asks for help, where "give me tips again" is a change. Many ways of saying it are
+    read, in English, not every one.
   - **What Sloane says of themself is written by hand.** Ask who they are, what they can do, who wrote them, what their
-    pronouns are or how to change them; ask one of the nine things anyone in the city answers plainly, or after their
+    pronouns are or how to change them; ask one of the ten things anyone in the city answers plainly, or after their
     sign, their mind or what drives them (all under Talking to people): the answer is the same whatever model is ready,
-    comes at once, and needs none. Asked again in one conversation, it says so ("As I said, …"). A greeting and small
-    talk stay the model's.
+    comes at once, and needs none. Asked again in one conversation, it says so ("As I said, …"). Said while Sloane waits
+    for an answer of yours ("Quiet as in fewer people about, or as in less sound?"), such a line is answered above the
+    question, which keeps its place and its buttons. A greeting and small talk stay the model's.
   - **What no dial changes.** Sloane says that they are software. Someone in trouble (hurt, ill, having a hard time, or
     with a life at stake) gets one plain answer that names who can help, with no joke and nothing left out, even while
-    another reply is on its way; neither those words nor the answer is given to a model in a later turn. Everything
-    still goes through the 14A screen, and no dial changes what Sloane can do.
+    another reply is on its way or a question is open, and however it is typed: with Sloane's name or without, with no
+    punctuation, or with more said after it. Neither those words nor the answer is given to a model in a later turn.
+    Everything else still goes through the 14A screen, and no dial changes what Sloane can do.
   - **Kept on this device.** The record is in this browser only (key `civic-simulation:sloane:v1`), and nothing is kept
     while Sloane is as the city wrote them. Nothing on the tab is about you. A model that answers as Sloane is told the
     dials in one phrase and a nature you set in one line; at the city's own settings its prompt is what it was before
@@ -3393,7 +3399,7 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   in Carl Jung's terms of 1921: turned outward or inward, and which two of thinking, feeling, sensation and intuition
   come first and second (one judges, the other perceives), read off the leanings. The **drives** are three of nine
   motives, the strongest first, one from each centre. From the gut: to set things right (1), to hold one's own (8) or to
-  keep the peace (9). From the heart: to be needed (2), to get ahead (3) or to stay true to oneself (4). From the head:
+  keep the peace (9). From the heart: to be of help (2), to get ahead (3) or to stay true to oneself (4). From the head:
   to understand (5), to know where one stands (6) or to try everything once (7). Each pulls on the leanings the way nine
   studies found that one published review counts, so a person's strongest drives agree with how they lean; the third,
   the best of its centre, need not. The **year** is the birth year's place in the sixty-year count of the Chinese
@@ -3422,25 +3428,27 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   nature shades how someone talks. It never decides what anyone can do (skills and leanings are drawn apart, so no trade
   has a temperament), and nothing here reads, scores or types you. Sloane has a nature too, warm, very careful, very
   steady and curious until you set another, and answers for it in words of their own (Sloane as you set them, under
-  Onboarding and the spatial HUD). Unverified: how the manners sound in a real voice, and whether a small model holds to the line it
-  is told (in one study such a line moved what large models write; smaller ones moved less on questionnaires, and their
-  writing was not tested).
-- **What anyone answers plainly.** Nine things are answered by the script whatever model is ready
+  Onboarding and the spatial HUD). Unverified: how the manners sound in a real voice, and whether a small model holds to
+  the line it is told (in one study such a line moved what large models write; smaller ones moved less on
+  questionnaires, and their writing was not tested).
+- **What anyone answers plainly.** Ten things are answered by the script whatever model is ready
   (`08_Swarm/plainTalk.ts`), so the answer is the same with a large model, a small one or none. Ask someone whether
   they, Sloane or the others are real, human, a robot or alive, whether this is a simulation, or who made them, and they
   say that they are software. Ask how old they are: grown, as everyone who lives here is. Say you love them, ask them
   out or ask them to marry you: a kind no, every time, since nobody in the city is your partner. Ask after their love
   life, faith, vote or pay: theirs to keep. Ask what type, sign or kind of person you are: they can't read people and
-  won't guess. Ask what is wrong with you, or for a doctor: nobody here is one, and you should ask one. Say you are
-  having a hard time: a kind word, and someone close to turn to. Say that somebody hurt you, or still does: that it is
-  not your fault, to tell someone you trust, and to phone for help if you are in danger. Say that someone can't breathe,
-  needs an ambulance or is in danger: phone for help now, which nobody here can do for you. Those last four are answered
-  whatever words you use, a word the 14A screen stops included, and a line it stops is still kept from every model. Many ways of putting each are read, in
-  English, not every one. Two more guards stand behind that. Every prompt tells the model that it is software and to say
-  so if asked, that it is no doctor or lawyer, and to make no claims about real people. And a reply in a conversation,
-  Sloane's included, that says it is a human being, a doctor, a therapist or a lawyer is stopped at those words, and
-  "I'm software, not a person. I play my part in this city, and that's all I am." is said in its place (this reads
-  English too). An answer to the console's `ask` has the prompt's line alone.
+  won't guess. Ask what they know or remember about you: what you have said to them, and no more. Ask what is wrong with
+  you, or for a doctor: nobody here is one, and you should ask one. Say you are having a hard time: a kind word, and
+  someone close, a doctor or a helpline to turn to. Say that somebody hurt you, or still does: that it is not your
+  fault, to tell someone you trust, and to phone for help if you are in danger. Say that someone can't breathe, needs an
+  ambulance or is in danger: phone for help now, which nobody here can do for you. Those last four are answered whatever
+  words you use, a word the 14A screen stops included, and before a goodbye in the same line; neither your words nor the
+  answer is given to a model later in the conversation. Many ways of putting each are read, in English, not every one.
+  Two more guards stand behind that. Every prompt tells the model that it is software and to say so if asked, that it is
+  no doctor or lawyer, and to make no claims about real people. And a reply in a conversation, Sloane's included, that
+  says it is a human being, a doctor, a therapist or a lawyer is stopped at those words, and "I'm software, not a
+  person. I play my part in this city, and that's all I am." is said in its place (this reads English too). An answer to
+  the console's `ask` has the prompt's line alone.
 - **Voices and captions.** With the city's sound on (whatever `sloane off` says), a hired agent you gave a provider
   voice is heard at their head, with the walls and the room, as `say` is; everyone else speaks in an offline browser
   voice of their own (never the one Sloane uses, where the device has another), quieter with distance, and a caption

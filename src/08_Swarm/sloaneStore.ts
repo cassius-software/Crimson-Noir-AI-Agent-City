@@ -78,6 +78,8 @@ export function saveSelf(self: SloaneSelf, store: KeyStore | null = browserStore
 /** Sloane as the page uses them: read as they stand, changed a field at a time or in the words of a line, put back whole. */
 export class SloaneStore {
   #self: SloaneSelf
+  /** The five dials as they stood before the last change made in words, while nothing else has been set since. */
+  #before: Pick<SloaneSelf, DialName> | null = null
   readonly #store: KeyStore | null
   readonly #listeners = new Set<() => void>()
 
@@ -120,7 +122,15 @@ export class SloaneStore {
 
   /** Makes the changes a line asked for (06_Make_Decisions/sloaneAsk.ts). */
   change(changes: readonly SelfChange[]): SloaneSelf {
-    return this.#take(changed(this.#self, changes))
+    const { tone, manners, humour, length, first } = this.#self
+    const now = this.#take(changed(this.#self, changes))
+    this.#before = Object.freeze({ tone, manners, humour, length, first })
+    return now
+  }
+
+  /** The dials as they stood before the last change made in words, or null when something else was set after it. */
+  undo(): SloaneSelf | null {
+    return this.#before === null ? null : this.#take({ ...this.#self, ...this.#before })
   }
 
   /** Everything as the city wrote it: the dials, the voice, the pronouns and the nature. */
@@ -130,6 +140,7 @@ export class SloaneStore {
 
   /** Keeps `next` and tells everyone, unless nothing in it is new. */
   #take(next: SloaneSelf): SloaneSelf {
+    this.#before = null
     if (FIELDS.every((f) => next[f] === this.#self[f])) return this.#self
     this.#self = Object.freeze({ ...next })
     saveSelf(this.#self, this.#store)

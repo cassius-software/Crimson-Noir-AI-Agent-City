@@ -686,7 +686,7 @@ export class TalkController {
     conv.beat = BEAT_MIN_MS + (mix((conv.row * 31 + conv.n) | 0) % BEAT_SPAN_MS)
     this.#push(conv, Object.freeze({ id: ++this.#lineId, who: 'you', text, live: false }))
     const intent = intentOf(text)
-    const keep = keepsTurn(intent, text)
+    const keep = keepsTurn(intent)
     if (keep) this.#keep(conv, 'you', text)
     // An ask about their nature is the script's too: a person's sign, mind and drives are facts, and a model may misstate
     // them. So is what is answered plainly: a model may say it is a human being, a child or a doctor.

@@ -87,8 +87,8 @@ const words = <K extends DialName>(dial: K, label: string, stops: Readonly<Recor
 export const DIAL_WORDS: readonly DialWords[] = Object.freeze([
   words('tone', 'Tone', { own: ['By nature', 'as the nature below leans'], warm: ['Warm', 'kind and easy'], plain: ['Plain', 'level, only what is so'], brisk: ['Brisk', 'quick, to the point'] }),
   words('manners', 'Manners', { everyday: ['Everyday', 'as people talk'], formal: ['Formal', 'every word written out, no slang'] }),
-  words('humour', 'Humour', { own: ['As it comes', 'a joke where one turns up'], none: ['None', 'no jokes'], dry: ['Dry', 'a straight face and a small aside'], playful: ['Playful', 'a light word on the end'] }),
-  words('length', 'Length', { short: ['Short', 'two sentences at most'], usual: ['Usual', 'one to three sentences'], full: ['Full', 'the longer answer where there is one'] }),
+  words('humour', 'Humour', { own: ['As it comes', 'a joke where one turns up'], none: ['None', 'no jokes'], dry: ['Dry', 'a straight face and a small aside'], playful: ['Playful', 'a light word here and there'] }),
+  words('length', 'Length', { short: ['Short', 'a sentence or two'], usual: ['Usual', 'one to three sentences'], full: ['Full', 'the longer answer where there is one'] }),
   words('first', 'Speaks first', { yes: ['When it helps', 'a tip on a first visit'], no: ['Only when asked', 'nothing nobody asked for'] }),
 ])
 export const dialWords = (dial: DialName): DialWords => DIAL_WORDS[DIAL_NAMES.indexOf(dial)]
@@ -122,7 +122,7 @@ export const plainDials = (self: SloaneSelf): boolean => DIAL_NAMES.every((d) =>
 // ---------------------------------------------------------------------------------------------------
 // What the dials do to words
 
-/** The most sentences and characters of a reply, by length; null leaves the conversation's own cap alone (onboarding/voice.ts CHAT_MAX). */
+/** The most sentences (replySentences) and characters of a model's reply, by length; null leaves the conversation's own cap alone (onboarding/voice.ts CHAT_MAX). */
 export const REPLY: Readonly<Record<Stop<'length'>, { readonly sentences: number; readonly chars: number } | null>> = Object.freeze({
   short: Object.freeze({ sentences: 2, chars: 220 }),
   usual: null,
@@ -135,6 +135,10 @@ const ASKED = 'I|you|he|she|it|we|they'
 /** Where a clause begins, with a small word that may open it ('why', 'so'): "Why don't you ...", "Sure, can't we ...". */
 const OPENS = '(^|[.!?,;:]\\s+|\\s[-–—]\\s*)((?:(?:so|and|but|or|then|well|why|how|what|where|when|who)\\s+)*)'
 const NOT = "(do|does|did|is|are|was|were|has|have|had|would|could|should|must|might|need|ca|wo|sha)n['’]t"
+/** Small words that may stand between "it's" and what says whether it was 'is' or 'has': "it's always been". */
+const THEN = '(?:(?:always|never|just|already|only|also|really|still|recently|finally|since|ever|not|all|probably|certainly|definitely) )*'
+/** What follows 'has': 'gone', 'made', 'left' and 'taken' follow 'is' as well, and are not told apart here. */
+const HAD = '(?:been|got|had|become|happened|come|grown|rained|snowed|changed)'
 const WHOLE: Readonly<Record<string, string>> = Object.freeze({ ca: 'can', wo: 'will', sha: 'shall' })
 const whole = (stem: string): string => (Object.hasOwn(WHOLE, stem.toLowerCase()) ? capped(stem, WHOLE[stem.toLowerCase()]) : stem)
 /** Words of the street, and what stands for each in a formal line. */
@@ -151,8 +155,11 @@ export function formal(text: string): string {
   return String(text ?? '')
     .replace(/['’](ve|s)\s+gotta\b/gi, (_, had: string) => (had.toLowerCase() === 's' ? ' has to' : ' have to'))
     .replace(/\b(have|has)\s+gotta\b/gi, '$1 to')
+    .replace(/\b(what|which|some|any|this|that|these|those|the|a|same)\s+(kind|sort)a\b/gi, '$1 $2 of')
     .replace(/\b(gonna|wanna|gotta|gimme|lemme|dunno|kinda|sorta|yeah|yep|yup|nope|hey|hiya|y['’]all)\b/gi, (w: string) => capped(w, SLANG[w.toLowerCase()] ?? w))
-    .replace(/\bdon['’]t\s+you(?=\s+(?:worry|dare|fret|mind|forget|move)\b)/gi, (w: string) => capped(w, 'do not'))
+    // "Don't you worry about that." tells someone; "Don't you mind the rain?" and "Why don't you move over?" ask, and are the next rule's.
+    .replace(/(\b(?:why|how|where|when|who|what)\s+)?\bdon['’]t\s+you(?=\s+(?:worry|dare|fret|mind|forget|move)\b[^.!?]*(?:[.!]|$))/gi, (w: string, asks: string | undefined) => (asks ? w : capped(w, 'do not')))
+    .replace(/\baren['’]t\s+i\b/gi, (w: string) => capped(w, 'am I not'))
     .replace(new RegExp(`${OPENS}${NOT}\\s+(${ASKED})\\b`, 'gi'), (_, at: string, open: string, stem: string, who: string) => `${at}${open}${whole(stem)} ${who} not`)
     .replace(/\bcan['’]t\b/gi, (w: string) => capped(w, 'cannot'))
     .replace(new RegExp(`\\b${NOT}\\b`, 'gi'), (_, stem: string) => `${whole(stem)} not`)
@@ -163,15 +170,47 @@ export function formal(text: string): string {
     .replace(/\b(\w+)['’]ll\b/g, '$1 will')
     .replace(/\b(I|you|he|she|it|we|they|who|there)['’]d(?=\s+(?:better|been|had)\b)/gi, '$1 had')
     .replace(/\b(I|you|he|she|it|we|they|who|that|there)['’]d(?=\s+(?:(?:also|really|probably|still|just|never|always|only|sooner|rather)\s+)*(?:like|love|prefer|say|suggest|recommend|be|have|go|try|start|need|want|ask|take|call|keep|bet|guess|hear|see|do|make|give|get|pick|choose|help|look|know|think|find|tell|send|put|set|stay|leave|use|work)\b)/gi, '$1 would')
-    .replace(/\b(it|that|what|who|there|here|where|how|when|why|he|she)['’]s(?=\s+(?:been|got|had|become|happened)\b)/gi, '$1 has')
+    .replace(new RegExp(`\\b(it|that|what|who|there|here|where|how|when|why|he|she)['’]s(?=\\s+${THEN}${HAD}\\b)`, 'gi'), '$1 has')
+    .replace(/\bwhat['’]s\s+(it|he|she)(?=\s+(?:cost|take|mean|say|do|look|feel|sound|matter|need|want|know|think)\b)/gi, (w: string, who: string) => `${capped(w, 'what does')} ${who}`)
     .replace(/\b(it|that|what|who|there|here|where|how|when|why|he|she)['’]s\b/gi, '$1 is')
 }
 
 /** `line` as Sloane's manners put it. */
 export const inManners = (line: string, self: Pick<SloaneSelf, 'manners'>): string => (self.manners === 'formal' ? formal(line) : line)
 
-/** The first `n` sentences of a line. */
-export const firstSentences = (line: string, n: number): string => sentences(line).slice(0, n).join(' ')
+/**
+ * A contraction, with the few words after it, that the next word may still settle otherwise: "I'd" is 'I had' before
+ * 'been' and 'I would' before 'like', "it's always" waits for 'been', "why don't" for 'you'.
+ */
+const UNSETTLED = /(?:^|\s)\S*\w['’](?:d|s|t|ve)\b\S*(?:\s+\S+){0,3}\s*$/i
+/** The part of a line still being written that `inManners` will not put another way once more of it has come. */
+export const settled = (line: string, self: Pick<SloaneSelf, 'manners'>): string => (self.manners === 'formal' ? line.replace(UNSETTLED, '') : line)
+
+/** A full stop that ends no sentence: after a title or another short form, an initial, or the number of a line in a list. */
+const NO_END = /(?:(?:^|[\s("“'‘])(?:mr|mrs|ms|mx|dr|prof|st|mt|no|nos|vs|approx|dept|ave|blvd|rd|jr|sr|e\.g|i\.e|a\.m|p\.m|[a-z])|(?:^|[:;,–—-]\s)\(?\d{1,3})\.$/i
+/** The most words, and the most sentences, a reply may open with that say nothing yet: 'Hi there! Great question.' */
+const OPENER = { words: 2, sentences: 2 } as const
+/**
+ * A model's reply in sentences as a reader counts them: 'Ask for Mr. Bell' and '1. The harbour' stay whole, and an
+ * opener that says nothing yet goes with the sentence it opens, so the first two always hold an answer.
+ */
+export function replySentences(text: string): string[] {
+  const out: string[] = []
+  let held = ''
+  for (const piece of sentences(text)) {
+    held = held ? `${held} ${piece}` : piece
+    if (NO_END.test(held)) continue
+    out.push(held)
+    held = ''
+  }
+  if (held) out.push(held)
+  let open = 0
+  while (open < OPENER.sentences && open < out.length - 1 && out[open].split(' ').length <= OPENER.words) open++
+  return open ? [out.slice(0, open + 1).join(' '), ...out.slice(open + 1)] : out
+}
+
+/** The first `n` sentences of a reply (replySentences). */
+export const firstSentences = (line: string, n: number): string => replySentences(line).slice(0, n).join(' ')
 
 // ---------------------------------------------------------------------------------------------------
 // What a model is told

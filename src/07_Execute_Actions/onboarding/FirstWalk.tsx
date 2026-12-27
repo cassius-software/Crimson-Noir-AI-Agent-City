@@ -46,6 +46,8 @@ import { familyOf } from './useMentor.ts'
 import { FOLD_METRES, UNMEASURED, fitLines } from './walkFold.ts'
 import { insideKeys } from '../../04_Connect_Hardware/keyboardSense.ts'
 
+/** Whose line the card carries, named and said to be software, as on every card Sloane talks from. */
+const SPEAKER = `${CONCIERGE_NAME} (software)`
 /** What each key the card shows while it lends a hand does, in a word or two. */
 const CONTROL_WORD: Record<AssistControl, string> = { look: 'Look', move: 'Walk', interact: 'Get in', console: 'Console' }
 
@@ -288,7 +290,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
         <path d="M2.5 4.5 6 8l3.5-3.5" />
       </svg>
     </button>
-    <span className="sr-only" role="status" aria-live="polite" data-walk-told>{CONCIERGE_NAME}: {line}</span>
+    <span className="sr-only" role="status" aria-live="polite" data-walk-told>{SPEAKER}: {line}</span>
     </>,
     slot,
   )
@@ -371,7 +373,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             </>
           )}
           <p ref={lineRef} className={`shrink-0 text-[15px] leading-5 text-noir-titanium-100 ${brief ? 'line-clamp-3' : ''}`} style={brief ? { WebkitLineClamp: fit.lines } : undefined} aria-live={foldable ? undefined : 'polite'} data-walk-line>
-            <span className="text-noir-titanium-300">{CONCIERGE_NAME}: </span>{line}
+            <span className="text-noir-titanium-300" data-walk-speaker>{SPEAKER}: </span>{line}
           </p>
           {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-200">{card.eli5}</p>}
 

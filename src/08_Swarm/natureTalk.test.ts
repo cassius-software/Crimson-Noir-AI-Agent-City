@@ -259,7 +259,7 @@ test('mannered: as written when the manner does not show, in the manner when it 
 
 test('what a model is told: three leanings in plain words, then the year, how they keep it and that it explains nothing, the mind and what moves them, in one line of at most 280 characters', () => {
   assert.equal(natureFrame(SLOANE_NATURE), 'By nature you are very careful, very steady and warm.')
-  assert.equal(natureFact(SLOANE_NATURE), 'Born in a Fire Goat year, a custom you keep lightly; it explains nothing about you. Your mind turns outward, feeling first. What moves you: to set things right, then to be needed.')
+  assert.equal(natureFact(SLOANE_NATURE), 'Born in a Fire Goat year, a custom you keep lightly; it explains nothing about you. Your mind turns outward, feeling first. What moves you: to set things right, then to be of help.')
   assert.equal(natureTold(SLOANE_NATURE), `${natureFrame(SLOANE_NATURE)} ${natureFact(SLOANE_NATURE)}`)
   assert.equal(natureFact({ levels: [-2, -1, 3, 1, 2], drives: [5, 1, 4], year: 5, keeps: 2 }), 'Born in an Earth Snake year, a custom you hold dear; it explains nothing about you. Your mind turns inward, intuition first. What moves you: to understand, then to set things right.')
   assert.equal(NATURE_TOLD_MAX, 280)

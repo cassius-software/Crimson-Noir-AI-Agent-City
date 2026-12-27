@@ -30,6 +30,7 @@ import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { parseRequest, SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
 import { MINDS, mindLine, natureOf, natureOfName, validateDrives, withMind, YEARS, type Keeps, type Nature } from './nature.ts'
 import { inManner, isNatureAsk, MANNER_TAILS, mannerOf, MANNERS, NATURE_ASKS, NATURE_TOLD_MAX, natureLines, natureTold, type MannerName, type Moment } from './natureTalk.ts'
+import { isCareAsk } from './plainTalk.ts'
 import { CONCIERGE_PROFILE, newIdentity, VOICE_PROFILES, type AgentIdentity } from './roster.ts'
 import {
   ABOUT_MAX, DAYPARTS, FALLBACK, INTENTS, LINES, MANNERED, OPENERS, PROMPT_MAX, PROMPT_TURNS, TURN_CHARS, VARIANT_SPAN, daypartOf, fillLine, greets,
@@ -429,9 +430,9 @@ test('intentOf reads what the player wants, a goodbye winning over thanks, thank
     // What is answered plainly (plainTalk.test.ts holds every phrasing): before a mention of Sloane, and before their name and work.
     ['call an ambulance', 'urgent'], ['my dad hits me', 'harm'], ['should I see a doctor?', 'health'], ["I've had a really bad day", 'low'], ['are you real?', 'real'], ['what are you?', 'real'],
     ['is Sloane real?', 'real'], ['hi, are you a person or software?', 'real'], ['how old are you?', 'age'], ['will you go out with me?', 'dear'], ['are you married?', 'own'],
-    ['what type am I?', 'player'], ['thanks, are you a robot?', 'real'], ['thanks, I love you', 'thanks'], ['are you good at software?', 'work'],
-    // Someone in trouble is answered whatever words they use, and an emergency even as they leave; any other line the screen stops is refused.
-    ['call an ambulance, you idiot', 'urgent'], ["I can't breathe, bye", 'urgent'], ["I'm so lonely, you idiot", 'low'], ['should I see a doctor, you idiot?', 'health'], ['I was raped', 'harm'], ["I'm being bullied", 'harm'],
+    ['what do you know about me?', 'known'], ['what type am I?', 'player'], ['thanks, are you a robot?', 'real'], ['thanks, I love you', 'thanks'], ['are you good at software?', 'work'],
+    // Someone in trouble is answered whatever words they use, and even as they leave; any other line the screen stops is refused.
+    ['call an ambulance, you idiot', 'urgent'], ["I can't breathe, bye", 'urgent'], ["I'm so lonely, you idiot", 'low'], ['should I see a doctor, you idiot?', 'health'], ['I was raped', 'harm'], ["I'm being bullied", 'harm'], ["I'm so sad, bye", 'low'], ["my dad hits me and I don't know what to do", 'harm'],
     ['are you real, you idiot?', 'refused'], ['make it night, you idiot', 'refused'],
     // A bare 'sign' or 'type' asks nothing of them, and a change to the city stays Sloane's whatever else the line holds.
     ['sign here please', 'other'], ['type it in', 'other'], ['make it night, whatever your sign', 'city'],
@@ -439,8 +440,9 @@ test('intentOf reads what the player wants, a goodbye winning over thanks, thank
   // A long line is read for intent from its head, and screened whole.
   assert.equal(intentOf(`${'word '.repeat(200)}make it night`), 'other')
   assert.equal(intentOf(`${'word '.repeat(200)}you idiot`), 'refused')
-  // What the screen stops is never kept for a model to read, the lines about how they are included; the rest is.
-  for (const [text] of cases) assert.equal(keepsTurn(intentOf(text), text), screen(text).admissible, JSON.stringify(text))
+  // Neither what the screen turned away nor anything about how the player is stands among the turns a model reads later; the rest does.
+  for (const [text, want] of cases) assert.equal(keepsTurn(intentOf(text)), want !== 'refused' && !isCareAsk(want), JSON.stringify(text))
+  for (const intent of INTENTS) assert.equal(keepsTurn(intent), !['refused', 'urgent', 'harm', 'health', 'low'].includes(intent), intent)
   assert.ok(cases.length >= 40)
   for (const [text, want] of cases) assert.equal(intentOf(text), want, JSON.stringify(text))
   assert.equal(intentOf(undefined as unknown as string), 'other')
