@@ -106,7 +106,7 @@ test('the picture agrees: a row that is not on the card, or says it is covered, 
     assert.equal(rowShown(look, 'frames'), rings.has(SLOT.FRAME), describeFace(look))
     if (look.headwear !== HEADWEAR.kippah) assert.equal(rowShown(look, 'headwearColour'), rings.has(SLOT.HEADWEAR), describeFace(look))
     for (const slot of drawn) {
-      const changes = lookOptions(look.body as LookBody, slot, look.layer).some((_, v) => v !== look[slot] && picture({ ...look, [slot]: v }) !== now)
+      const changes = lookOptions(look.body as LookBody, slot, look.layer).some((_, v) => v !== look[slot] && picture(withLookSlot(look, slot, v)!) !== now)
       // A cover that belongs to the option worn (dipped ends on a crop, a highlight in the hair's own colour) is off with another option.
       const inert = !rowShown(look, slot) || (coverWords(look, slot) !== null && slot !== 'highlight' && slot !== 'highlightColour')
       assert.equal(changes, !inert, `${slot}: ${rowShown(look, slot) ? coverWords(look, slot) ?? 'on the card' : 'not on the card'}, but the picture ${changes ? 'changes' : 'does not'} (${describeFace(look)})`)

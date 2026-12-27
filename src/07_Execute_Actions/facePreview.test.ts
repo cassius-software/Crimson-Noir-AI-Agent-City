@@ -20,7 +20,7 @@ import {
 } from '../03_Spawn_Agents/faceMarks.ts'
 import { BONE, FACE, FACE_NEUTRAL, PIECE, SHAPE_NEUTRAL, SLOT, bodyTubes, faceRings } from '../03_Spawn_Agents/humanoid.ts'
 import {
-  DYED_BROW, EAR_STUDS, HAIR, HAIR_PIECES, HAIR_STYLES, HEADPHONES, HEADWEAR, HEARING, HIGHLIGHT, LIP_FINISH_COVER, LOOK_PALETTE, LOOK_PIECE_BIT, NOSE_STUD, WARDROBE, bodyShapeOf,
+  DYED_BROW, DYE_FROM, EAR_STUDS, GREY_HAIR, HAIR, HAIR_PIECES, HAIR_STYLES, HEADPHONES, HEADWEAR, HEARING, HIGHLIGHT, LIP_FINISH_COVER, LOOK_PALETTE, LOOK_PIECE_BIT, NOSE_STUD, WARDROBE, bodyShapeOf,
   faceShapeOf, highlightSeen, lookFromSeed, lookOptions, lookSwatch, lookWears, packGenome, validateLook, type Look, type LookBody, type LookSlot,
 } from '../03_Spawn_Agents/look.ts'
 import { compileWgsl } from '../03_Spawn_Agents/wgslHost.ts'
@@ -465,6 +465,21 @@ test('the hair\'s gradients sit where HIGHLIGHT_PAINT says: the split at the mid
     }
   }
   assert.ok(compared > 2500, `${compared} places`)
+  // At the hairline a lock ends where the hair does: the few tenths of a millimetre each shade reaches past the one it lies
+  // on hide nothing of the forehead, and a scar there is as clear as under plain hair, on every style.
+  HAIR_STYLES.forEach(({ name, pieces }, hairStyle) => {
+    if (pieces.length === 0) return
+    for (const body of [0, 3]) {
+      const [plain, locks] = [HIGHLIGHT.none, HIGHLIGHT.frontPieces].map((highlight) => frontOf(look({ ...dye, body, hairStyle, scar: 3, highlight })))
+      const bands = (v: FaceView) => v.rings.flatMap((b, i) => (b.slot === SLOT.HAIR && i > 0 && v.rings[i - 1].tube === b.tube && b.depth > v.marks[0].order ? [[v.rings[i - 1], b]] : []))
+      const low = (v: FaceView) => Math.min(...bands(v).filter(([, b]) => b.piece === PIECE.HAIR_CAP || b.piece === PIECE.VOLUME).map(([a, b]) => Math.min(a.y, b.y)))
+      assert.ok(locks.rings.length > plain.rings.length)
+      assert.ok(low(plain) - low(locks) < 0.0016, `${name}: the lock hangs ${(1000 * (low(plain) - low(locks))).toFixed(1)} mm over the forehead`)
+      const clear = (v: FaceView) => outline(v.marks[0]).filter((p) => !inside(bands(v), p)).length
+      assert.equal(clear(locks), clear(plain), `${name}: the scar`)
+      if (!pieces.includes('volume')) assert.equal(clear(plain), outline(plain.marks[0]).length, `${name}: all of it`)
+    }
+  })
   // From the parting, past the temple to the jaw: in profile the lock comes out at a point and is on the bob's front edge
   // from there down to its hem.
   const bobbed = profileOf(look({ ...dye, hairStyle: HAIR.bob, highlight: HIGHLIGHT.frontPieces })).rings.filter((r) => r.piece === PIECE.BOB)
@@ -589,6 +604,49 @@ test('the body\'s picture wears the same hair: the second colour where the head\
   }
   assert.ok(endsBelowHead(dip) && endsBelowHead(look({ ...dip, hairStyle: style('layered') })))
   for (const over of [{ hairStyle: HAIR.bob }, { hairStyle: HAIR.short }, { headwear: HEADWEAR.hijab }, { highlight: HIGHLIGHT.streaks }, { highlightColour: 13 }]) assert.ok(!endsBelowHead(look({ ...dip, ...over })), JSON.stringify(over))
+  // Whatever the style and whatever is over it, the card's line is there just where the profile shows none of the colour.
+  HAIR_STYLES.forEach(({ name }, hairStyle) => {
+    for (const headwear of Object.values(HEADWEAR)) {
+      const l = look({ ...dip, hairStyle, headwear }), v = profileOf(l), chin = Math.min(...v.rings.filter((r) => r.tube === 0).map((r) => r.y))
+      const above = v.rings.some((r) => r.fill === hex6(second) && r.gradient === null && r.y > chin) || v.gradients.some((g) => -Math.min(g.y1, g.y2) > chin)
+      assert.equal(endsBelowHead(l), highlightSeen(l) && !above, `${name} under ${WARDROBE.headwear[headwear]}`)
+    }
+  })
+})
+
+test('the age greys the picture\'s hair as it does the city\'s: the head\'s, the brows\' and a natural second colour, never a dye, and the words with it', () => {
+  const smooth = (x: number) => { const t = Math.min(1, Math.max(0, (x - 0.5) / 0.5)); return t * t * (3 - 2 * t) }
+  const last = WARDROBE.ageSteps - 1, grey = [0.6, 0.6, 0.58]
+  /** A swatch as the shader greys it, and a step of rounding either way. */
+  const same = (seen: string, hex: number, age: number, what: string) => {
+    const want = swatchOf(mixOf(linearOf(hex), grey, smooth(age / last)))
+    for (const shift of [16, 8, 0]) near((parseInt(seen.slice(1), 16) >> shift) & 255, (want >> shift) & 255, 1, `${what} at age ${age}: ${seen} for ${hex6(want)}`)
+  }
+  const natural = [...LOOK_PALETTE.hair, GREY_HAIR]
+  for (let age = 0; age <= last; age++) for (let i = 0; i < DYE_FROM; i++) {
+    const other = (i + 3) % DYE_FROM, dye = DYE_FROM + (i % LOOK_PALETTE.dyes.length)
+    const l = look({ age, hairStyle: HAIR.long, hairColour: i, highlight: HIGHLIGHT.split, highlightColour: other }), c = faceColours(l)
+    same(c.hair, natural[i], age, 'the hair')
+    same(c.brows, natural[i], age, 'the brows')
+    if (age === last) assert.equal(c.highlight, null, 'every natural colour is one grey, so there is none to see')
+    else same(c.highlight!, natural[other], age, 'the second colour')
+    const dyed = faceColours(look({ age, hairStyle: HAIR.long, hairColour: dye, highlight: HIGHLIGHT.split, highlightColour: i }))
+    assert.equal(dyed.hair, hex6(LOOK_PALETTE.dyes[dye - DYE_FROM]), 'a dye does not grey')
+    same(dyed.brows, LOOK_PALETTE.hair[DYED_BROW], age, 'the brows under a dye')
+    same(dyed.highlight!, natural[i], age, 'a natural second colour in it')
+    assert.equal(faceColours(look({ age, hairColour: i, highlight: HIGHLIGHT.streaks, highlightColour: dye })).highlight, hex6(LOOK_PALETTE.dyes[dye - DYE_FROM]))
+    // Both pictures are painted in these, the body's beard too.
+    for (const v of [frontOf(l), profileOf(l), bodyOf(l, 'front')]) assert.ok(v.rings.some((r) => r.slot === SLOT.HAIR && r.fill === c.hair))
+    assert.equal(bodyOf(look({ age, hairColour: i, facialHair: 6 }), 'front').rings.find((r) => r.piece === PIECE.BEARD)!.fill, c.brows)
+  }
+  const says = (over: Partial<Look>, words: string) => assert.equal(describeFace(look({ hairStyle: HAIR.long, hairColour: 0, highlight: HIGHLIGHT.frontPieces, highlightColour: 5, ...over })), words)
+  says({ age: 4 }, 'Long black hair with blonde front pieces.')
+  for (const age of [5, 6]) says({ age }, 'Long greying black hair with greying blonde front pieces.')
+  says({ age: 6, hairStyle: HAIR.bob, hairColour: 7, highlightColour: 12 }, 'An ash grey bob with rose front pieces.')
+  says({ age: last }, 'Long grey hair.')
+  says({ age: last, highlightColour: 12 }, 'Long grey hair with rose front pieces.')
+  says({ age: last, hairColour: 12, highlightColour: 0 }, 'Long rose hair with grey front pieces.')
+  says({ age: last, hairStyle: HAIR.bob }, 'A grey bob.')
 })
 
 const BANNED = /\b(matrix|target|ragdoll|flaw\w*|blemish\w*|imperfect\w*|defect\w*|damage\w*|disfigur\w*|deform\w*|abnormal\w*|odd|mismatched|exotic|battle|menacing|mysterious|gypsy|tribal|ethnic)\b|\u2014|#|undefined|null/i

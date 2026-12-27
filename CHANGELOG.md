@@ -94,6 +94,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `look.ts` `foldSeed` mixes a large seed into the range the hash keeps apart. A visitor who never changed their look
   wears a new, more varied one from now on, and so does an agent of theirs given none; a look that was kept, and every
   pedestrian's, stays as it was.
+- **Grey hair on the card is the grey the city paints.** The ninth hair colour's swatch was darker than the hair it put
+  on the street: the shader's number is linear light, and the card read it as a screen's. The card's picture greys
+  natural hair with the age now, as the street does, and at the age's last step, where every natural colour is one grey,
+  the colour rows say that only a dye shows.
 - **The wardrobe names a street suit's shirt as the street shows it.** `lookFromSeed` read the shirt from the hash link
   the suit's tie is on, so `look show <agent>` named one shirt and the street showed another. It reads the street's own
   link now, and every pedestrian is drawn as before.

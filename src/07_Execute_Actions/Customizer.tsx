@@ -435,7 +435,7 @@ function Options({ label, className, children }: { label: string; className: str
 }
 
 /** What the head's picture shows, and what shows only on the street. */
-const HEAD_CAPTION = 'The head\'s own rings, up close: the hair and its second colour, the eyes, the makeup, the marks and the studs are as the city paints them. The profile is their left, with the studs on that side; the makeup and the marks are on the face alone. Hair below the chin shows on the body. Eyes left as hashed keep the street\'s own colour. The age, the undertone, vitiligo, freckles, the hair\'s texture, a kippah, the lips\' sheen, facial hair short of a long beard and tattoos show on the street alone.'
+const HEAD_CAPTION = 'The head\'s own rings, up close: the hair and its second colour, the eyes, the makeup, the marks and the studs are as the city paints them. The profile is their left, with the studs on that side; the makeup and the marks are on the face alone. Hair below the chin shows on the body. Eyes left as hashed keep the street\'s own colour. What the age and the undertone do to the skin, vitiligo, freckles, the hair\'s texture, a kippah, the lips\' sheen, facial hair short of a long beard and tattoos show on the street alone.'
 
 /** The least room, in the card's own px, the rows' scroller needs before the preview stays in view over them: a window about 640 px tall. */
 const STUCK_ROOM = 340

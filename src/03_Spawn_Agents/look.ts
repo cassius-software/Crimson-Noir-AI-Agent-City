@@ -102,8 +102,8 @@ export const LOOK_COLOUR_NAMES = Object.freeze({
 }) satisfies Partial<Record<PaletteName, readonly string[]>>
 export type NamedPalette = keyof typeof LOOK_COLOUR_NAMES
 
-/** The grey the shader mixes hair to for one person in ten and with age (crowd.ts `vec3(0.6, 0.6, 0.58)`), the ninth hair colour. */
-export const GREY_HAIR = 0x999994
+/** The grey the shader mixes hair to for one person in ten and with age, the ninth hair colour: crowd.ts's `vec3(0.6, 0.6, 0.58)`, which is linear light, as the swatch it comes out as. */
+export const GREY_HAIR = 0xcbcbc8
 
 /** The figure's slots: the body sliders, in the order the card shows them (humanoid.ts BodyShape's fields). */
 export const LOOK_BODY_SLIDERS = ['height', 'mass', 'muscle', 'shoulders', 'hips', 'legs', 'posture', 'head'] as const
@@ -1204,10 +1204,14 @@ export function validateLook(raw: unknown): Look | null {
   return Object.freeze(out) as Look
 }
 
+/** What a highlight is put on in where its own colour would be lost in the hair's: blonde, or on hair that hides that (blonde, or all of it grey with age) copper. */
+const FIRST_HIGHLIGHT: readonly number[] = Object.freeze([5, DYE_FROM + 1])
 /**
  * A look with one slot changed, or null if the slot or the value is not in the catalogue. Changing the body keeps
  * every other slot where it still exists for the new body and moves the rest to that slot's last option; between
- * the skirt suit and a trouser body the lower cut goes back to straight (its options are the other garment's).
+ * the skirt suit and a trouser body the lower cut goes back to straight (its options are the other garment's). A
+ * highlight put on hair that had none shows at once: a second colour nobody would see (the hair's own, as it is until
+ * one is chosen on black hair) goes to the first that does.
  */
 export function withLookSlot(look: Look, slot: LookSlot, value: number): Look | null {
   if (!Number.isInteger(value) || value < 0) return null
@@ -1219,7 +1223,10 @@ export function withLookSlot(look: Look, slot: LookSlot, value: number): Look | 
     if ((look.body === 3) !== (value === 3)) out.bottomCut = 0
     return validateLook(out)
   }
-  return validateLook({ ...look, [slot]: value })
+  const out = validateLook({ ...look, [slot]: value })
+  if (out === null || slot !== 'highlight' || value === HIGHLIGHT.none || look.highlight !== HIGHLIGHT.none) return out
+  const shows = [out.highlightColour, ...FIRST_HIGHLIGHT].find((colour) => lookCover({ ...out, highlightColour: colour }, 'highlightColour') === null)
+  return validateLook({ ...out, highlightColour: shows ?? out.highlightColour })
 }
 
 /** A valid look's words, all of them, in one pass over its slots. */
@@ -2248,6 +2255,14 @@ export function lookSlotActive(look: Look, slot: LookSlot): boolean {
   const parents = LOOK_SLOT_PARENTS[slot]
   return parents === undefined || parents.some((p) => look[p] !== 0)
 }
+/** How far an age has greyed natural hair, 0 to 1 (crowd.ts: from the slider's middle, wholly at its last step). A dye stays as it is. */
+export const greyedBy = (age: number): number => {
+  const t = Math.min(1, Math.max(0, (age / (WARDROBE.ageSteps - 1) - 0.5) / 0.5))
+  return t * t * (3 - 2 * t)
+}
+/** Whether a hair colour is lost to the age: every natural one is the same grey by then. */
+const lostToAge = (look: Look, slot: 'hairColour' | 'highlightColour'): boolean => greyedBy(look.age) === 1 && look[slot] < DYE_FROM
+const ALL_GREY = 'at this age natural hair is grey, and only a dye shows'
 /**
  * What keeps a row's choice from being seen on `look`, in the card's words, or null: the row stays, because hair under a
  * hijab and studs behind a pair of headphones are still the person's to choose, and says why nothing shows. A tattoo
@@ -2262,7 +2277,15 @@ export function lookCover(look: Look, slot: LookSlot): string | null {
       // Hair always has a front and a crown: only something over them hides those.
       return look.highlight === HIGHLIGHT.ends ? 'dipped ends show on longer hair' : `the ${WARDROBE.headwear[look.headwear]} covers the ${look.highlight === HIGHLIGHT.crown ? 'crown' : 'front pieces'}`
     }
-    case 'highlightColour': return look.highlight !== HIGHLIGHT.none && look.highlightColour === look.hairColour ? 'the hair is this colour already' : null
+    // The brows and a beard keep the hair's natural colour, so a dye is on the head's hair alone (crowd.ts).
+    case 'hairColour':
+      if (look.hairColour < DYE_FROM) return lostToAge(look, 'hairColour') ? ALL_GREY : null
+      if (hairPiecesSeen(look).length > 0) return null
+      return HAIR_STYLES[look.hairStyle].pieces.length === 0 ? 'a dye shows on the head\'s hair alone' : `the ${WARDROBE.headwear[look.headwear]} covers it`
+    case 'highlightColour':
+      if (look.highlight === HIGHLIGHT.none) return null
+      if (look.highlightColour === look.hairColour) return 'the hair is this colour already'
+      return lostToAge(look, 'hairColour') && lostToAge(look, 'highlightColour') ? ALL_GREY : null
     case 'earStuds': case 'hearing':
       if (!earsSeen(look)) return look.headwear === HEADWEAR.hijab ? 'the hijab covers the ears' : 'this hair covers the ears'
       return slot === 'earStuds' && !studsSeen(look) ? 'the headphones cover the ears' : null
@@ -2270,14 +2293,25 @@ export function lookCover(look: Look, slot: LookSlot): string | null {
     default: return isTattooZone(slot) ? tattooCover(look, slot) : null
   }
 }
-/** Whether a row's choice is seen on `look`: it has something to act on and nothing covers it; an ink, where a design of it is; a second colour, where its highlight is. */
-const lookSlotSeen = (look: Look, slot: LookSlot): boolean => slot === 'tattooInk'
-  ? LOOK_SLOT_PARENTS.tattooInk!.some((zone) => look[zone] !== 0 && tattooCover(look, zone) === null)
-  : lookSlotActive(look, slot) && lookCover(look, slot) === null && (slot !== 'highlightColour' || lookCover(look, 'highlight') === null)
-/** Whether the hair's second colour can be seen on `look`. */
-export const highlightSeen = (look: Look): boolean => lookSlotSeen(look, 'highlightColour')
-/** Whether a person could see the difference between two looks: a row that differs is seen on one of them (lookSlotSeen). */
-export const looksDiffer = (a: Look, b: Look): boolean => LOOK_SLOTS.some((slot) => a[slot] !== b[slot] && (lookSlotSeen(a, slot) || lookSlotSeen(b, slot)))
+/** Whether the hair's second colour can be seen on `look`: there is hair for it, its places are out, and it is a colour of its own. */
+export const highlightSeen = (look: Look): boolean =>
+  lookSlotActive(look, 'highlightColour') && lookCover(look, 'highlight') === null && lookCover(look, 'highlightColour') === null
+/** What shows of a row's choice on `look`, as a number to tell two looks apart by, or null where none of it does: it has nothing to act on, or something covers it. */
+function lookSlotShows(look: Look, slot: LookSlot): number | null {
+  switch (slot) {
+    // An ink, where a design of it is.
+    case 'tattooInk': return LOOK_SLOT_PARENTS.tattooInk!.some((zone) => look[zone] !== 0 && tattooCover(look, zone) === null) ? look[slot] : null
+    case 'highlight': case 'highlightColour': return highlightSeen(look) ? look[slot] : null
+    // The brows' colour, and the head's where any of its hair is out.
+    case 'hairColour': {
+      const aged = (i: number): number => (i < DYE_FROM && greyedBy(look.age) === 1 ? DYE_FROM - 1 : i)
+      return aged(look.hairColour < DYE_FROM ? look.hairColour : DYED_BROW) + 64 * (hairPiecesSeen(look).length > 0 ? 1 + aged(look.hairColour) : 0)
+    }
+    default: return lookSlotActive(look, slot) && lookCover(look, slot) === null ? look[slot] : null
+  }
+}
+/** Whether a person could see the difference between two looks: a row differs, and so does what shows of it. */
+export const looksDiffer = (a: Look, b: Look): boolean => LOOK_SLOTS.some((slot) => a[slot] !== b[slot] && lookSlotShows(a, slot) !== lookSlotShows(b, slot))
 
 /** How often a shuffle leaves an optional row empty: half the time, a tattoo zone three times in four (eight zones). */
 const SHUFFLE_NONE = Object.freeze({ row: 0.5, tattoo: 0.75 })
@@ -2305,14 +2339,17 @@ const draws = (seed: number): (() => number) => {
  * or null for a section that is not shuffled or a look outside the wardrobe. Every other section stays as it is, and
  * so do the kept rows (LOOK_SHUFFLE_KEEPS). An optional row is left empty half the time; the eye colour is always one
  * of the twelve and the left eye matches it but one time in fifty. Highlights are drawn so that they show: never in the
- * hair's own colour, nor as dipped ends on hair with no length to dip, nor at a crown that is under a hat. The result always differs from `look` in
- * something a person could see (looksDiffer; the draw is repeated from the next seed until it does): a shade drawn for
- * no eye makeup is no change, so pressing the button is never a press that did nothing.
+ * hair's own colour, nor in another the age has greyed with it, nor as dipped ends on hair with no length to dip, nor at a
+ * crown that is under a hat. The result differs from `look` in something a person could see (looksDiffer; the draw is
+ * repeated from the next seed until it does): a shade drawn for no eye makeup is no change, so pressing the button is
+ * never a press that did nothing. Only where nothing of the section can show at all (hair under a head scarf, at the age
+ * that has greyed the brows too) does the last draw stand as it is.
  */
 export function shuffleSection(look: Look, section: string, seed: number): Look | null {
   const sec = lookSection(section)
   if (sec === null || !sec.shuffle || validateLook(look) === null || !Number.isFinite(seed)) return null
   const body = look.body as LookBody
+  let last: Look | null = null
   for (let attempt = 0; attempt < 16; attempt++) {
     const next = draws((Math.trunc(seed) + attempt) >>> 0)
     const out: Record<LookSlot, number> = { ...look }
@@ -2333,12 +2370,15 @@ export function shuffleSection(look: Look, section: string, seed: number): Look 
       // under a hat whole is drawn as it is without one.
       const seen = hairPiecesSeen(out).length > 0 ? out : { ...out, headwear: HEADWEAR.none }
       if (lookCover(seen, 'highlight') !== null) out.highlight = out.highlight === HIGHLIGHT.ends ? HIGHLIGHT.crown : HIGHLIGHT.ends
-      if (out.highlightColour === out.hairColour) out.highlightColour = (out.highlightColour + 1) % lookOptions(body, 'highlightColour', out.layer).length
+      const colours = lookOptions(body, 'highlightColour', out.layer).length
+      if (out.highlightColour === out.hairColour) out.highlightColour = (out.highlightColour + 1) % colours
+      if (lostToAge(out, 'hairColour') && lostToAge(out, 'highlightColour')) out.highlightColour = DYE_FROM + out.highlightColour % (colours - DYE_FROM)
     }
     const valid = validateLook(out)
     if (valid !== null && looksDiffer(valid, look)) return valid
+    last = valid
   }
-  return null
+  return last
 }
 
 // --- The console's changes --------------------------------------------------------------------------------------

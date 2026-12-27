@@ -1956,13 +1956,16 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   street's hash gives; a **Left eye** row gives the left eye (the person's own left) a colour of its own. The **Hair
   colour** row holds the eight natural colours, grey, and seven dyes: platinum, copper, burgundy, rose, violet, blue
   and teal. A dye is on the head's hair alone and does not grey with the age; the brows and the beard under one are a
-  very dark brown, which does, as natural hair would.
+  very dark brown, which does, as natural hair would. At the age's last step every natural colour is one grey, and the
+  two colour rows say that only a dye shows.
   A **Highlights** row lays a second colour, any of the sixteen from the **Highlight colour** row, over any style:
   streaks (twenty-two round the head), wide streaks (ten), front pieces (the two locks beside the face), split (the
-  left half), crown (the top, fading at the temples) and dipped ends (the lower part of a longer style, fading in). The
-  streaks are of uneven widths, blend to their own average as the person walks away, and meet at the crown without
-  shimmer. Both crowds draw the dyes and the highlights; the eyes are the near body's. At the console: `look iris
-  hazel`, `look irisLeft light blue`, `look hairColour teal`, `look highlight dipped ends`, `look highlightColour rose`.
+  left half), crown (the top, fading at the temples) and dipped ends (the lower part of a longer style, fading in). Put
+  on hair that had none, a highlight takes a colour that shows until you choose one: blonde, or copper on blonde hair
+  and on hair the age has greyed. The streaks are of uneven widths, blend to their own average as the person walks
+  away, and meet at the crown without shimmer. Both crowds draw the dyes and the highlights; the eyes are the near
+  body's. At the console: `look iris hazel`, `look irisLeft light blue`, `look hairColour teal`,
+  `look highlight dipped ends`, `look highlightColour rose`.
 - **Makeup.** A **Lip colour** row (none, soft pink, peach, coral, mauve, bright pink, true red, rose, terracotta,
   chestnut, berry, wine, plum) with a **Lip finish** (satin, matte, gloss, each with its own sheen and cover); an **Eye
   makeup** row (none, soft wash, upper line, winged line, smoky) with an **Eye shade** (black, dark brown, copper, plum,
@@ -2184,7 +2187,7 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   A row with nothing to act on is not there: the jacket's and the trim's under shirt sleeves, a tie's on a body that
   wears none, a scar's tone without a scar, an eye shade without eye makeup. One whose choice is only covered stays, and
   says why it is not seen: the hair under a hijab, a stud behind headphones, a crown's colour under a beanie, dipped
-  ends on a short cut.
+  ends on a short cut, a natural hair colour at the age that has greyed it.
   A picture of the look stands over the rows, of the head or of the body, whichever the open section is seen on, with
   two buttons to see the other. The body is a silhouette from the front and from the left (the body's own rings after
   the sliders, in the look's colours, the coat, the scarf and the hair's second colour among them; the tie, the bag and
@@ -2192,7 +2195,8 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   nine times as large from the front and eight in profile from the left, with the hair style, the features and the
   glasses drawn as the street draws them: under the hairline the hair sits behind the face from the front and covers the side of the
   head back from the temple in profile. On it are the eyes' colours, the makeup, the marks, the studs and the hair's
-  second colour, from the numbers the street is painted with (`07_Execute_Actions/facePreview.ts`). Each of the two has
+  second colour, from the numbers the street is painted with (`07_Execute_Actions/facePreview.ts`), and the hair greys
+  with the age in both pictures as it does there. Each of the two has
   a sentence of its own that says to a screen reader what is drawn in it, and the front one adds what only the street
   paints (a kippah, a beard short of a long one). On a tall enough card the picture stays in view while the rows scroll, and a control
   reached by the keyboard is never brought up under it. Every change is worn at once, and the picture moves before the

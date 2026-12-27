@@ -26,8 +26,8 @@ import {
 } from '../03_Spawn_Agents/faceMarks.ts'
 import { FACE, FACE_NEUTRAL, HAIRLINE, PIECE, SHAPE_NEUTRAL, SLOT, bodyTubes, faceRings, silhouetteRings, skullFront, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
 import {
-  BLUSH_PLACE, DYED_BROW, DYE_FROM, EAR_STUDS, EYE_MAKEUP, FACIAL_HAIR, HAIR_STYLES, HEADPHONES, HEADWEAR, HEARING, HIGHLIGHT, LAYER, LIP_FINISH,
-  LIP_FINISH_COVER, LOOK_PALETTE, NOSE_STUD, WARDROBE, bodyShapeOf, earsSeen, faceShapeOf, headwearCovers, highlightSeen, lookOptions, lookSwatch, lookWears, shaderHash, studsSeen,
+  BLUSH_PLACE, DYED_BROW, DYE_FROM, EAR_STUDS, EYE_MAKEUP, FACIAL_HAIR, GREY_HAIR, HAIR_STYLES, HEADPHONES, HEADWEAR, HEARING, HIGHLIGHT, LAYER, LIP_FINISH,
+  LIP_FINISH_COVER, LOOK_PALETTE, NOSE_STUD, WARDROBE, bodyShapeOf, earsSeen, faceShapeOf, greyedBy, headwearCovers, highlightSeen, lookOptions, lookSwatch, lookWears, shaderHash, studsSeen,
   type Look, type LookBody, type LookSlot,
 } from '../03_Spawn_Agents/look.ts'
 
@@ -98,7 +98,7 @@ export const STREET_IRIS = '#4a3a2a'
 
 const skinOf = (look: Look): number => lookSwatch(look, 'skin') ?? PLAIN_SKIN
 
-/** The look's own colours on the head, apart from the skin's: each iris, the lips, the brows and beard, the head's hair and its second colour (null with none). */
+/** The look's own colours on the head, apart from the skin's: each iris, the lips, the brows and beard, the head's hair and its second colour (null with none to see). */
 export interface FaceColours {
   readonly irisLeft: string
   readonly irisRight: string
@@ -109,17 +109,19 @@ export interface FaceColours {
 }
 export function faceColours(look: Look): FaceColours {
   const iris = lookSwatch(look, 'iris'), left = lookSwatch(look, 'irisLeft') ?? iris
+  /** A hair colour as the age leaves it: a natural one greys, a dye does not (crowd.ts). */
+  const aged = (at: number, swatch: number): string => hex6(at >= DYE_FROM ? swatch : blend(swatch, GREY_HAIR, greyedBy(look.age)))
   const hair = lookSwatch(look, 'hairColour') ?? LOOK_PALETTE.hair[DYED_BROW]
-  const second = look.highlight === HIGHLIGHT.none ? null : lookSwatch(look, 'highlightColour')
+  const second = highlightSeen(look) ? lookSwatch(look, 'highlightColour') : null
   const lip = lookSwatch(look, 'lipColour')
   return {
     irisLeft: left === null ? STREET_IRIS : hex6(left),
     irisRight: iris === null ? STREET_IRIS : hex6(iris),
     // A bare lip is the lip's own tone: the skin by LIP_BARE, a colour that covers nothing.
     lips: hex6(lipSwatch(skinOf(look), lip ?? 0, lip === null ? 0 : LIP_FINISH_COVER[look.lipFinish] ?? LIP_FINISH_COVER[LIP_FINISH.satin])),
-    brows: hex6(look.hairColour >= DYE_FROM ? LOOK_PALETTE.hair[DYED_BROW] : hair),
-    hair: hex6(hair),
-    highlight: second === null ? null : hex6(second),
+    brows: look.hairColour >= DYE_FROM ? aged(DYED_BROW, LOOK_PALETTE.hair[DYED_BROW]) : aged(look.hairColour, hair),
+    hair: aged(look.hairColour, hair),
+    highlight: second === null ? null : aged(look.highlightColour, second),
   }
 }
 
@@ -542,9 +544,10 @@ function hairPaint(kind: number, piece: number, span: Span, tone: (share: number
 
 /**
  * How far apart (m, along the piece's edge) the heights a lock is measured at, how many places round it, the least width
- * drawn, and how far a band that stands in front of the one under it reaches down over it (or the piece shows between).
+ * drawn, and how far a band that stands in front of the one under it reaches down over it (or the piece shows between):
+ * no more than closes the line, since at the hairline what it reaches over is the forehead, and a scar there.
  */
-const LOCK_STEP = 0.012, LOCK_PLACES = 24, LOCK_LEAST = 1e-4, LOCK_TUCK = 0.002
+const LOCK_STEP = 0.012, LOCK_PLACES = 24, LOCK_LEAST = 1e-4, LOCK_TUCK = 0.0005
 /**
  * The front pieces on one hair piece (the rings of `span`): the lock either side of the face as rings of its own, to go
  * over the piece's, at the piece's own depths. Its edges are where the pattern is half way between two shades, found on
@@ -756,14 +759,17 @@ export function bodyOf(look: Look, view: 'front' | 'left'): FaceView {
   return { rings, gradients: hair.gradients, marks: [], mirrored: side }
 }
 
-/** Whether the second colour is only on ends that hang below the head's picture: long hair's, dipped. */
-export const endsBelowHead = (look: Look): boolean => look.highlight === HIGHLIGHT.ends && look.highlightColour !== look.hairColour && lookWears(look, PIECE.LONG_HAIR)
+/** Whether the second colour is only on ends that hang below the head's picture: long hair's, dipped, with no bun above it that is dipped too. */
+export const endsBelowHead = (look: Look): boolean =>
+  look.highlight === HIGHLIGHT.ends && highlightSeen(look) && lookWears(look, PIECE.LONG_HAIR) && !lookWears(look, PIECE.BUN)
 
 // --- The picture in words -------------------------------------------------------------------------------------------
 
 /** The eight natural hair colours and grey, in the palette's order (LOOK_PALETTE.hair, whose options carry only their swatch): a colour word and a shade. */
 export const NATURAL_HAIR_NAMES: readonly string[] = Object.freeze(['black', 'very dark brown', 'dark brown', 'brown', 'auburn', 'blonde', 'light brown', 'ash grey', 'grey'])
 
+/** The share of grey from which hair is said to be greying: the slider's step past the middle has a twentieth of it, the next one two fifths. */
+const GREYING = 0.25
 /** Styles whose name is the hair's length, and styles whose name is many (no article). The rest are one thing: a bob, a braided bun. */
 const LENGTHS: ReadonlySet<string> = new Set(['short', 'long', 'layered'])
 /** How each highlight is said, by its number (look.ts HIGHLIGHT), in its colour's name. */
@@ -802,7 +808,11 @@ function hairWords(look: Look): string {
   if (over !== null && headwearCovers(look.headwear) === 'all') return style.pieces.length === 0 ? over : `${over} over the hair`
   const under = over === null ? '' : ` under ${over}`
   if (style.pieces.length === 0) return `a bald head${under}`
-  const tone = (i: number): string => NATURAL_HAIR_NAMES[i] ?? lookOptions(look.body as LookBody, 'hairColour')[i].name
+  /** A hair colour's name, as the age leaves it: natural hair greys, and is grey at the last. */
+  const tone = (i: number): string => {
+    const name = NATURAL_HAIR_NAMES[i] ?? lookOptions(look.body as LookBody, 'hairColour')[i].name, greyed = i < DYE_FROM ? greyedBy(look.age) : 0
+    return greyed === 1 ? 'grey' : greyed > GREYING && !name.endsWith('grey') ? `greying ${name}` : name
+  }
   const colour = tone(look.hairColour)
   let words = style.name === 'half up' ? `half up ${colour} hair` : LENGTHS.has(style.name) ? `${style.name} ${colour} hair`
     : style.name === 'bun with fade' ? a(`${colour} bun with a fade`) : MANY.test(style.name) ? style.name.replace(/^(short |long )?/, `$1${colour} `) : a(`${colour} ${style.name}`)

@@ -34,7 +34,7 @@ import {
   HEADPHONES, HEARING, LOOK_CODED_PIECE, LOOK_HASHED_HEADPHONES, LOOK_HASHED_UMBRELLA, UMBRELLA,
   HEEL, LOOK_HASHED_HEEL, STREET_HEEL_BODIES, heelRiseOf,
   BIRTHMARK_TONE, BLUSH_PLACE, DYE_FROM, DYED_BROW, EAR_STUDS, EYE_MAKEUP, foldSeed, HAIR_LENGTH_PIECES, HIGHLIGHT, LIP_FINISH, LIP_FINISH_COVER, LIP_FINISH_ROUGHNESS,
-  earsSeen, FACIAL_HAIR, HAIR_TEXTURE, headwearCovers, LOOK_COLOUR_NAMES, LOOK_SECTIONS, LOOK_SEED_EXACT, LOOK_SHUFFLE_KEEPS, LOOK_SLOT_PARENTS, lookCover, looksDiffer, lookSection, lookSlotActive, NOSE_STUD, SCAR_TONE, shuffleSection, STUD_ROUGHNESS,
+  earsSeen, FACIAL_HAIR, greyedBy, HAIR_TEXTURE, headwearCovers, highlightSeen, LOOK_COLOUR_NAMES, LOOK_SECTIONS, LOOK_SEED_EXACT, LOOK_SHUFFLE_KEEPS, LOOK_SLOT_PARENTS, lookCover, looksDiffer, lookSection, lookSlotActive, NOSE_STUD, SCAR_TONE, shuffleSection, STUD_ROUGHNESS,
   type Look, type LookBody, type LookSlot,
 } from './look.ts'
 import {
@@ -43,6 +43,7 @@ import {
   TATTOO_STUDIO_LINES, TATTOO_TILE, TATTOO_ZONES, tattooContrast, tattooLuminance, type TattooRgb,
 } from './tattoo.ts'
 import { BONE } from './humanoid.ts'
+import { swatchOf } from './faceMarks.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CROWD = readFileSync(join(HERE, 'crowd.ts'), 'utf8')
@@ -122,7 +123,8 @@ test('the bodies, the piece bits, the grey, the hash chains, the odds, the hashe
   assert.deepEqual(LOOK_PIECE_BIT, { tie: PIECE.TIE, bag: PIECE.BAG, cup: PIECE.CUP, longHair: PIECE.LONG_HAIR, glasses: PIECE.GLASSES, hairCap: PIECE.HAIR_CAP, bob: PIECE.BOB, bun: PIECE.BUN, face: PIECE.FACE, coat: PIECE.COAT, scarf: PIECE.SCARF, volume: PIECE.VOLUME, topBun: PIECE.TOP_BUN, ponytail: PIECE.PONYTAIL, wrap: PIECE.WRAP, turban: PIECE.TURBAN, hat: PIECE.HAT, brim: PIECE.BRIM, beard: PIECE.BEARD, aidL: PIECE.AID_L, aidR: PIECE.AID_R, coilL: PIECE.COIL_L, coilR: PIECE.COIL_R })
   assert.equal(PIECE.NONE, 0)
   assert.ok(CROWD.includes('vec3(0.6, 0.6, 0.58), step(0.9, h(9))'), 'grey hair mix')
-  assert.equal(GREY_HAIR, (Math.round(0.6 * 255) << 16) | (Math.round(0.6 * 255) << 8) | Math.round(0.58 * 255))
+  assert.ok(CROWD.includes('const grey = vec3(0.6, 0.6, 0.58)'))
+  assert.equal(GREY_HAIR, swatchOf([0.6, 0.6, 0.58]), 'the shader\'s grey is linear light: the swatch is what it comes out as')
   assert.ok(CROWD.includes(`hash(seed.add(k * ${LOOK_HASH.pieces}))`), 'vertex chain')
   assert.ok(CROWD.includes(`hash(vSeed.add(k * ${LOOK_HASH.colours}))`), 'fragment chain')
   assert.ok(CROWD.includes(`step(${LOOK_ODDS.tie}, h(1)).mul(2)`))
@@ -2380,6 +2382,67 @@ test('a row has something to act on where the piece it sets is there, and says w
   assert.equal(looksDiffer(base, { ...base, tattooHand: 14 }), true, 'on a hand')
   assert.equal(looksDiffer({ ...base, sleeves: 0, tattooForearm: 14 }, { ...base, sleeves: 0, tattooForearm: 14, tattooInk: 2 }), false, 'the ink of a design under a sleeve')
   assert.equal(looksDiffer(base, base), false)
+})
+
+test('the age greys natural hair as the shader does, and at its last step every natural colour is one grey: the rows say so, two of them are no difference, and a shuffle draws a dye', () => {
+  const ramp = 'smoothstep(0.5, 1, age)'
+  assert.ok(CROWD.includes(`mix(pickedHair, grey, ${ramp})`) && CROWD.includes(`mix(natural(i), grey, ${ramp})`))
+  const last = WARDROBE.ageSteps - 1, grey = DYE_FROM - 1
+  for (let age = 0; age <= last; age++) {
+    const t = Math.min(1, Math.max(0, (age / last - 0.5) / 0.5))
+    assert.ok(Math.abs(greyedBy(age) - t * t * (3 - 2 * t)) < 1e-12, `age ${age}`)
+  }
+  assert.deepEqual([greyedBy(3), greyedBy(last)], [0, 1])
+  assert.ok(greyedBy(last - 1) < 0.85, 'a step before, the colours still differ')
+  const bald = HAIR_STYLES.findIndex((x) => x.name === 'bald')
+  const old: Look = { ...LOOK_PRESETS[0].look, age: last, hairStyle: HAIR.long, headwear: 0, facialHair: 0, highlight: HIGHLIGHT.streaks }
+  const says = 'at this age natural hair is grey, and only a dye shows'
+  for (let hairColour = 0; hairColour < lookSize(0, 'hairColour'); hairColour++) for (let highlightColour = 0; highlightColour < lookSize(0, 'highlightColour'); highlightColour++) {
+    const look: Look = { ...old, hairColour, highlightColour }, natural = hairColour < DYE_FROM, both = natural && highlightColour < DYE_FROM
+    assert.equal(lookCover(look, 'hairColour'), natural ? says : null)
+    assert.equal(lookCover(look, 'highlightColour'), hairColour === highlightColour ? 'the hair is this colour already' : both ? says : null)
+    assert.equal(highlightSeen(look), hairColour !== highlightColour && !both)
+    for (const age of [0, last - 1]) assert.deepEqual([lookCover({ ...look, age }, 'hairColour'), highlightSeen({ ...look, age })], [null, hairColour !== highlightColour], `age ${age}`)
+    // The head's hair, its brows and its streaks are one grey, whichever natural colours were chosen; a dye is not.
+    assert.equal(looksDiffer(look, { ...look, hairColour: grey, highlightColour: grey }), !both, `${hairColour} and ${highlightColour}`)
+    assert.equal(looksDiffer(look, { ...look, highlight: 0 }), highlightSeen(look), 'streaks nobody can see are none')
+  }
+  // The brows are a dyed head's natural brown, so under a hijab a dye is that brown and no more, and a bald head has nothing to dye.
+  for (const [over, why] of [[{ headwear: HEADWEAR.hijab }, 'the hijab covers it'], [{ hairStyle: bald }, 'a dye shows on the head\'s hair alone']] as const) {
+    const look: Look = { ...old, age: 2, ...over }
+    for (const dye of [DYE_FROM, lookSize(0, 'hairColour') - 1]) {
+      assert.equal(lookCover({ ...look, hairColour: dye }, 'hairColour'), why)
+      assert.equal(looksDiffer({ ...look, hairColour: dye }, { ...look, hairColour: DYED_BROW }), false)
+      assert.equal(looksDiffer({ ...look, hairColour: dye }, { ...look, hairColour: 5 }), true, 'the brows')
+    }
+    assert.equal(lookCover({ ...look, hairColour: 5 }, 'hairColour'), null, 'a natural colour is the brows\' too')
+  }
+  let dyed = 0
+  for (let seed = 0; seed < 300; seed++) {
+    const next = shuffleSection({ ...old, hairColour: seed % DYE_FROM }, 'hair', seed)!
+    if (next.highlight !== 0 && lookSlotActive(next, 'highlight')) { dyed++; assert.ok(highlightSeen(next), `seed ${seed}`) }
+    // Under a hijab at that age no hair colour shows at all: the press still draws the hair beneath it.
+    const beneath = shuffleSection({ ...old, headwear: HEADWEAR.hijab }, 'hair', seed)
+    assert.ok(beneath !== null && LOOK_SLOTS.some((slot) => beneath[slot] !== old[slot] && slot !== 'headwear'))
+  }
+  assert.ok(dyed > 100, `${dyed} highlights drawn at the last age`)
+})
+
+test('a highlight put on hair that had none shows at once, in the colour it has where that can be seen; nothing else a press does moves a second row', () => {
+  const plain: Look = { ...LOOK_PRESETS[0].look, hairStyle: HAIR.long, headwear: 0, highlight: 0 }
+  for (let age = 0; age < WARDROBE.ageSteps; age++) for (let hairColour = 0; hairColour < lookSize(0, 'hairColour'); hairColour++) for (const highlightColour of [0, 5, 8, 10, 15]) {
+    const look: Look = { ...plain, age, hairColour, highlightColour }
+    for (let highlight = 1; highlight < lookSize(0, 'highlight'); highlight++) {
+      const on = withLookSlot(look, 'highlight', highlight)!
+      assert.ok(highlightSeen(on), `${highlight} on ${hairColour} at age ${age}`)
+      assert.deepEqual({ ...on, highlight: 0, highlightColour }, look, 'and no other row')
+      if (lookCover({ ...look, highlight }, 'highlightColour') === null) assert.equal(on.highlightColour, highlightColour, 'a colour that shows is kept')
+      // From one pattern to another, and off again, the colour stays what the person has.
+      assert.equal(withLookSlot({ ...look, highlight }, 'highlight', highlight === 1 ? 2 : 1)!.highlightColour, highlightColour)
+      assert.equal(withLookSlot(on, 'highlight', 0)!.highlightColour, on.highlightColour)
+    }
+  }
+  assert.equal(lookOptions(0, 'highlightColour')[withLookSlot({ ...plain, hairColour: 0, highlightColour: 0 }, 'highlight', 1)!.highlightColour].hex, LOOK_PALETTE.hair[5], 'blonde on black')
 })
 
 test('shuffleSection: one section drawn again, the same from the same seed, always a change, never a kept row or another section; optional rows are empty about half the time', () => {
