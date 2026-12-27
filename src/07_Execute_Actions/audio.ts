@@ -531,20 +531,21 @@ export const AIR = {
 
 /**
  * How loud the city is, between the bus and the volume. A street is tens of decibels quieter than a cabin with its
- * engine running, and a loudspeaker has no such range to give. So the street is brought up to `street` on foot and is
- * left at `cabin` in a car, over `settle` s, as an ear settles into a quiet place; what is left of the range goes
- * through a leveller, a compressor with a low threshold and a ratio so gentle that a walk signal does not push the
- * whole street down with every chirp (the node adds its own make-up gain). A small speaker (a phone's or a tablet's,
+ * engine running, and a loudspeaker has no such range to give, so a leveller closes most of the gap, as an ear settles
+ * into a quiet place: a compressor whose threshold lies under everything there is to hear, so it always works, with a
+ * ratio gentle enough and ears slow enough that a walk signal does not push the whole street down at every chirp (the
+ * node adds a make-up gain of its own, which `lift` sets right). A small speaker (a phone's or a tablet's,
  * SoundscapeOptions.small) plays next to nothing under a few hundred hertz, so there the lows are taken off before the
  * leveller, which would otherwise hold everything down for a rumble nobody hears, and the result is lifted, voices
- * with it (`near`): a phone is held at arm's length in a room with a noise of its own. Six speakers have no leveller
- * (the node takes two channels): their city is brought up by `six` instead.
+ * with it (`near`): a phone is held at arm's length in a room with a noise of its own. Six speakers share one leveller
+ * (levelledSix) behind a gain of their own (`six`).
  *
- * What it comes to at the volume the city starts with, as loudness is measured for broadcast (ITU-R BS.1770, in LUFS;
- * EBU R 128 sets a programme at -23, and the makers of consoles ask games for about -23 at home and -18 on something
- * held in the hand): a quiet street about -29, an engine idling at the wheel about -25 and pulling flat out about -18,
- * and four or five more on a small speaker. The volume and the limiter come after all of it, so half the volume is a
- * quarter of the level for a loud passage as for a quiet one.
+ * What it comes to at the volume the city starts with, rendered offline and measured as broadcasters measure loudness
+ * (ITU-R BS.1770, momentary, LUFS): a quiet street -31, a car idling at the wheel -28, pulling away -21, flat out -19;
+ * on a small speaker -28, -25, -18 and -15. For scale: a broadcast programme sits at -23 (EBU R 128), and the game
+ * industry's own recommendation is -23 for a console at home and -18 for something held in the hand. The volume and
+ * the limiter come after all of it, so half the volume is a quarter of the level (12 dB) for a loud passage as for a
+ * quiet one.
  */
 export const LEVEL = {
   threshold: -60,
@@ -2846,14 +2847,15 @@ export class Soundscape {
       voices: st.voices,
       failure: this.failure,
       level: this.level(),
+      grade: this.graded,
       gaps: gapsOf(ctx),
     }
   }
 
   /**
-   * The sound check's beep (soundCheck.ts beepSamples) through the city's own mixer: it joins the master as the chime
-   * does, so the switch, the volume, the leveller and the limiter apply, and it leaves by the output everything else
-   * leaves by. False where nothing can sound (no gesture yet, switched off, the output asleep).
+   * The sound check's beep (soundCheck.ts beepSamples) through the city's own mixer: it joins what is said to the
+   * operator as the chime does, so the switch, the volume and the limiter apply, and it leaves by the output everything
+   * else leaves by. False where nothing can sound (no gesture yet, switched off, the output asleep).
    */
   beep(): boolean {
     const ctx = this.ctx, g = this.graph

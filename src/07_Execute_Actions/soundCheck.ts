@@ -27,8 +27,8 @@ export const BEEP = Object.freeze({
   level: 0.4,
   /** Seconds of fade at each end of a note: no click. */
   fade: 0.03,
-  /** The beep's gain into the city's master: its volume, leveller and limiter then bring it near the others. */
-  city: 0.6,
+  /** The beep's gain into the city's mixer: at the volume the city starts with it comes out within 2 dB of the others. */
+  city: 0.4,
 })
 
 /** The beep's samples at `rate`: mono, -BEEP.level..BEEP.level. A rate that is no rate gives 48 kHz. */
@@ -304,6 +304,8 @@ export interface CityFacts {
   voices: number
   failure: string
   level: { rms: number; peak: number } | null
+  /** How much of itself the city sounds with (audio.ts GRADES): what the device was given, or lighter since. */
+  grade?: string
   /** The gaps the output has had since the first press (gapsOf); null where the browser does not count them. */
   gaps?: Gaps | null
 }
@@ -382,7 +384,7 @@ export function reportOf(facts: SoundFacts, answers: Answers, played: Partial<Re
   else {
     lines.push(`city sound: ${c.state}${c.context && c.context !== c.state ? ` (output ${c.context})` : ''} · on ${yes(c.enabled)} · volume ${Math.round(c.volume * 100)}`)
     lines.push(`city output: ${c.kind} · ${c.rate} Hz · ${c.channels} of ${c.mostChannels} channels · ${c.speakers} speakers · ${c.small ? 'small-speaker voicing' : 'full voicing'} · delay ${ms(c.baseLatency)} + ${ms(c.outputLatency)} · clock ${c.time.toFixed(1)} s`)
-    lines.push(`city level: ${c.level ? `${dB(c.level.rms)} (peak ${dB(c.level.peak)})` : 'no reading'} · ${c.voices} voices · head placing ${yes(c.hrtf)}`)
+    lines.push(`city level: ${c.level ? `${dB(c.level.rms)} (peak ${dB(c.level.peak)})` : 'no reading'} · ${c.voices} voices · head placing ${yes(c.hrtf)}${c.grade ? ` · grade ${c.grade}` : ''}`)
     lines.push(`city gaps: ${gapsLine(c.gaps)}`)
     if (facts.since) lines.push(`city gaps since the card was closed: ${gapsLine(facts.since)}`)
     if (c.failure) lines.push(`city sound stopped: ${c.failure}`)

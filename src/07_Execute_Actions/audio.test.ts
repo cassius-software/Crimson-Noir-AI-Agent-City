@@ -24,7 +24,7 @@ import {
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
   BEHIND, ECHO, behindCutoff, behindLevel, echoDelay, shadeOf,
-  AIR, ASIDE, LEVEL, METER, airLength, airLevel, levelOf, renderAir,
+  AIR, ASIDE, GRADES, LEVEL, METER, SoundClock, WATCH, throughGlass, airLength, airLevel, levelOf, renderAir,
   BAND_LOW, bandLevelOf,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
@@ -1111,10 +1111,11 @@ test('automation that needs no sample accuracy runs at k-rate; gains stay a-rate
   const s = new Soundscape()
   s.unlock()
   const ctx = ctxOf()
-  for (const p of ctx.of(FakePanner)) for (const q of [p.positionX, p.positionY, p.positionZ]) assert.equal(q.automationRate, 'k-rate')
+  // All six of a panner's: one left as it comes has Chromium work the panner out for every sample while anything moves.
+  for (const p of ctx.of(FakePanner)) for (const q of [p.positionX, p.positionY, p.positionZ, p.orientationX, p.orientationY, p.orientationZ]) assert.equal(q.automationRate, 'k-rate')
   const l = ctx.listener as ParamListener
   for (const q of [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ]) assert.equal(q.automationRate, 'k-rate')
-  for (const f of ctx.of(FakeBiquad)) assert.equal(f.frequency.automationRate, 'k-rate')
+  for (const f of ctx.of(FakeBiquad)) for (const q of [f.frequency, f.detune, f.Q, f.gain]) assert.equal(q.automationRate, 'k-rate')
   for (const o of ctx.of(FakeOsc)) assert.equal(o.frequency.automationRate, 'k-rate')
   for (const gn of ctx.of(FakeGain)) assert.equal(gn.gain.automationRate, 'a-rate')
   s.dispose()
@@ -1701,6 +1702,311 @@ test('speech: refused when it cannot sound or has nowhere to sound from; disposi
   assert.ok(ended, 'the context closed: the utterance ended with it')
   assert.ok(src.stopped >= 0)
   assert.throws(() => s.speak(buffer, 1, 1), /the city's sound is off/)
+}))
+
+// ------------------------------------------------------------- a slow page, a slow device, and voices in the street
+
+/** Runs `fn` with the wall's clock in its hands: `pass(s)` moves it on by `s` seconds. */
+function onWall(fn: (pass: (seconds: number) => void) => void): void {
+  const real = performance.now
+  let wall = 1000
+  performance.now = () => wall * 1000
+  try { fn((seconds) => { wall += seconds }) } finally { performance.now = real }
+}
+
+test('however seldom the page draws, places are on their way from one pass to the next, and the listener with them: no rush, no wait, no step', withFakes(() => {
+  const paces: Record<string, readonly number[]> = { quick: [1 / 60], slow: [0.2], uneven: [0.1, 0.3, 0.15, 0.25, 0.1, 0.12] }
+  for (const [name, waits] of Object.entries(paces)) {
+    const s = new Soundscape()
+    s.unlock()
+    const ctx = ctxOf(), l = ctx.listener as ParamListener
+    const speed = (t: number) => 8 + 2 * t
+    let z = 205
+    for (let i = 0; ctx.currentTime < 8; i++) {
+      const wait = waits[i % waits.length]
+      z += speed(ctx.currentTime) * wait
+      tick(s, frame({ dt: Math.min(wait, 0.05), cars: [car(200, z, speed(ctx.currentTime), 0, true)], listener: { x: 200, y: 3, z: z - 6, yaw: Math.PI, pitch: 0 } }), wait)
+    }
+    const v = voiceOf(s, 0) as unknown as VoiceView
+    const place = v.pan.node.positionZ, ear = l.positionZ
+    const apart = place.at(4) - ear.at(4)
+    for (let t = 4; t < 7.9; t += 0.01) {
+      const rate = (place.at(t + 0.01) - place.at(t)) / 0.01, wanted = speed(t)
+      assert.ok(rate > wanted * 0.3 && rate < wanted * 2.2, `${name}: ${rate.toFixed(1)} m/s at ${t.toFixed(2)} s, driving at ${wanted.toFixed(1)}`)
+      near(place.at(t) - ear.at(t), apart, 0.02, 'the car stays where it is from the driver')
+    }
+    // Revs and levels go the same way where passes are slow, and close in as they always did where they are not.
+    unbroken(v.freq.param, 4, 7.9, v.freq.param.at(4) * 0.01, `${name}: the revs`)
+    unbroken(v.engineGain.param, 4, 7.9, 0.002, `${name}: the level`)
+    assert.ok(v.freq.param.events.filter((e) => e.t > 4 && e.kind === (name === 'quick' ? 'line' : 'target')).length === 0, name)
+    s.dispose()
+  }
+}))
+
+test('the sound\'s clock: between two bites of a steady output it runs on with the wall\'s, never past the bite and never back', () => {
+  const bite = 0.043
+  const clock = new SoundClock()
+  let last = -1, still = 0
+  for (let i = 1; i < 400; i++) {
+    const wall = 50 + i / 60, sound = Math.floor((i / 60) / bite) * bite
+    const at = clock.read(sound, wall, bite)
+    assert.ok(at >= last, 'never back')
+    assert.ok(at >= sound && at <= sound + bite + 1e-9, 'never past what is already asked for')
+    if (i > 60) { assert.ok(Math.abs(at - i / 60) < bite + 1e-9); if (at - last < 1e-6) still++ }
+    last = at
+  }
+  assert.ok(still < 20, `it stood still ${still} times of 340: without the wall's clock it would two passes of three`)
+  // A quick output's clock is close enough as it is.
+  const quick = new SoundClock()
+  for (let i = 1; i < 100; i++) assert.equal(quick.read(Math.floor(i * 6.25) / 375, 9 + i / 60, 0.0027), Math.floor(i * 6.25) / 375)
+})
+
+test('the sound\'s clock: what a device lost is read once a window, by the browser\'s own count where there is one; sleep is not loss', () => {
+  /** Runs a clock over `seconds`, `share` of each lost; gives what each window said. */
+  const run = (clock: SoundClock, from: { wall: number; sound: number; missed: number }, seconds: number, share: number, counted: boolean, bite = 0): number[] => {
+    const said: number[] = []
+    for (let i = 0; i < Math.round(seconds * 50); i++) {
+      from.wall += 0.02; from.sound += 0.02 * (1 - share); from.missed += 0.02 * share
+      clock.read(from.sound, from.wall, bite, counted ? from.missed : undefined)
+      if (clock.lost >= 0) said.push(clock.lost)
+    }
+    return said
+  }
+  const start = () => ({ wall: 10, sound: 0, missed: 0 })
+  for (const counted of [true, false]) {
+    const clock = new SoundClock(), at = start()
+    const calm = run(clock, at, 5, 0, counted)
+    assert.ok(calm.length >= 4 && calm.every((x) => x < 1e-9), `${calm.length} windows, nothing lost`)
+    const rough = run(clock, at, 5, 0.2, counted)
+    // (Read against the window before, so what is lost in one is told at the end of the next.)
+    for (const x of rough.slice(2)) near(x, 0.2 * WATCH.window, 0.02)
+    assert.ok(run(clock, at, 5, 0, counted).slice(2).every((x) => x < 1e-9), 'and nothing again')
+  }
+  // Where the browser counts, two clocks that drift say nothing: a page that draws seldom reads the sound's in bites.
+  const believed = new SoundClock(), at = start()
+  for (let i = 0; i < 300; i++) {
+    at.wall += 0.02; at.sound += 0.015
+    believed.read(at.sound, at.wall, 0, 0)
+    assert.ok(believed.lost <= 0)
+  }
+  // Without a count, less than a bite is no loss.
+  const coarse = new SoundClock()
+  assert.ok(run(coarse, start(), 5, 0.04, false, 0.05).every((x) => x < 1e-9))
+  // A minute asleep, and a rest that was said: neither closes a window with something lost.
+  const sleeper = new SoundClock(), night = start()
+  run(sleeper, night, 3, 0, false)
+  night.wall += 60
+  assert.ok(run(sleeper, night, 3, 0, false).every((x) => x < 1e-9))
+  sleeper.rest()
+  night.wall += 1
+  sleeper.read(night.sound, night.wall)
+  assert.ok(sleeper.woke && sleeper.lost === -1)
+})
+
+interface GradedView { voices: (VoiceView & { out: FakeGain; joins: FakeNode[]; echoes: unknown; tail: { node: FakePanner }; engineGain: { param: FakeParam } })[]; beds: { gain: { param: FakeParam }; source: FakeBufferSource | null; pan: { node: FakePanner } }[]; reverb: ReverbView | null }
+const gradedOf = (s: Soundscape) => (s as unknown as { graph: GradedView }).graph
+/** A street with more cars about than any grade gives a voice to. */
+const busy = Array.from({ length: 12 }, (_, i) => car(196 + (i % 3) * 3, 211 + i * 2, 8))
+
+test('a device that keeps losing sound is given less of it, a step at a time, and is left with a street; one that stumbles or sleeps is not', withFakes(() => onWall((pass) => {
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf(), counted = { underrunEvents: 0, underrunDuration: 0, totalDuration: 0 }
+  Object.assign(ctx, { playbackStats: counted })
+  const run = (seconds: number, lost = 0) => {
+    for (let i = 0; i < Math.round(seconds * 20); i++) {
+      pass(0.05)
+      counted.underrunDuration += 0.05 * lost
+      ctx.currentTime += 0.05 * (1 - lost)
+      s.update(frame({ dt: 0.05, cars: busy, room: CANYON }))
+    }
+  }
+  const sounding = () => gradedOf(s).voices.filter((v) => v.car >= 0).length
+  run(3, 0.2)
+  assert.equal(s.graded, 'full', 'the start does not count: everything is built and begun at once then')
+  run(4)
+  assert.equal(sounding(), VOICE.count)
+  run(0.05, 1)
+  run(5)
+  s.setEnabled(false)
+  pass(60)
+  ctx.state = 'suspended'
+  s.update(frame({ dt: 0.05, cars: busy }))
+  s.setEnabled(true)
+  run(8)
+  assert.equal(s.graded, 'full', 'one stumble, and a minute switched off')
+  // It loses a twentieth of its sound from here on.
+  const beds = gradedOf(s).beds.slice(), tail = () => gradedOf(s).reverb!.convolver.buffer!.length
+  assert.equal(tail(), impulseLength(sabineRt60(CANYON), ctx.sampleRate))
+  assert.ok(gradedOf(s).voices.every((v) => v.echoes !== null) && beds.length === MURMUR.sources)
+  let from = ctx.currentTime
+  run(3.5, 0.05)
+  assert.equal(s.graded, 'light')
+  run(2)
+  assert.equal(s.graded, 'light', 'which was enough')
+  const g = gradedOf(s)
+  assert.ok(sounding() <= GRADES[1].voices && sounding() > 0, `${sounding()} cars with a voice`)
+  assert.ok(g.voices.every((v) => v.echoes === null))
+  assert.equal(g.beds.length, GRADES[1].beds)
+  for (const b of beds.slice(GRADES[1].beds)) {
+    near(b.gain.param.at(ctx.currentTime), 0, 1e-3)
+    assert.ok(b.source!.stopped > from, 'faded out, then stopped')
+  }
+  assert.equal(tail(), impulseLength(GRADES[1].tail, ctx.sampleRate), 'the room\'s tail is a short one')
+  assert.ok(GRADES[1].tail < sabineRt60(CANYON))
+  assert.ok(ctx.of(FakePanner).some((p) => p.panningModel === 'HRTF'), 'the cars there are, are still heard as a head hears')
+  // Everything that left, left quietly.
+  for (const v of g.voices) unbroken(v.engineGain.param, from, ctx.currentTime, 0.004, 'a car\'s level')
+  for (const b of beds) unbroken(b.gain.param, from, ctx.currentTime, 0.004, 'a bed\'s level')
+  // Still too much.
+  from = ctx.currentTime
+  run(4, 0.05)
+  assert.equal(s.graded, 'least')
+  run(2)
+  assert.ok(sounding() <= 2 && sounding() > 0)
+  assert.equal(gradedOf(s).beds.length, 1)
+  assert.ok([...gradedOf(s).voices.flatMap((v) => [v.pan.node, v.tail.node])].every((p) => p.panningModel === 'equalpower'), 'weighed left against right')
+  assert.equal(s.status().hrtf, false)
+  near(sendOf(gradedOf(s).voices.find((v) => v.car >= 0)!)!.param.at(ctx.currentTime), 0, 1e-3, 'and no room at all')
+  // There is nothing lighter; it plays on.
+  run(10, 0.2)
+  assert.deepEqual([s.graded, s.status().state], ['least', 'running'])
+  s.dispose()
+})))
+
+test('a grade said before the start builds a graph of that size; after it, it changes nothing', withFakes(() => {
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const built = (grade: 'full' | 'light' | 'least', small = false) => {
+    const s = new Soundscape({ small })
+    s.setGrade(grade)
+    assert.equal(s.graded, grade, 'said before the first gesture too')
+    s.unlock()
+    const ctx = ctxOf()
+    s.setGrade(grade === 'full' ? 'least' : 'full')
+    assert.equal(s.graded, grade)
+    for (let i = 0; i < 30; i++) tick(s, frame({ cars: busy, room: CANYON }))
+    const g = gradedOf(s), convolver = ctx.of(FakeConvolver)[0]
+    const out = {
+      voices: g.voices.length, beds: g.beds.length, echoes: ctx.of(FakeDelay).length > 0, panners: ctx.of(FakePanner).length,
+      head: ctx.of(FakePanner).some((p) => p.panningModel === 'HRTF'), tail: convolver?.buffer ? convolver.buffer.length / ctx.sampleRate : 0,
+      channels: convolver ? channelsOf(convolver)[0] : 0,
+    }
+    s.dispose()
+    return out
+  }
+  const full = built('full'), light = built('light'), least = built('least'), phone = built('light', true)
+  assert.deepEqual([full.voices, full.beds, full.echoes, full.head], [VOICE.count, MURMUR.sources, true, true])
+  assert.deepEqual([light.voices, light.beds, light.echoes, light.head, light.channels], [3, 2, false, true, 1])
+  assert.deepEqual([least.voices, least.beds, least.echoes, least.head, least.tail, least.channels], [2, 1, false, false, 0, 0], 'no convolver at all')
+  assert.deepEqual([phone.voices, phone.head], [3, false], 'a small speaker plays no head\'s filtering, so a phone that must go light does without')
+  assert.ok(light.tail > 0.1 && light.tail < 1 && full.tail > light.tail)
+  assert.ok(full.panners > 2 * light.panners && light.panners > least.panners)
+}))
+
+test('a voice with no car is out of the graph, not only silent; it is let go of when it has faded, and joined while it is silent', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const voices = gradedOf(s).voices
+  for (let i = 0; i < 3; i++) tick(s, frame())
+  for (const v of voices) joins(v.out, [], 'nobody drives by')
+  const cars = [car(203, 212, 8)]
+  tick(s, frame({ cars }))
+  const v = voices.find((x) => x.car === 0)!
+  joins(v.out, v.joins)
+  assert.ok(v.joins.length > 0 && reachesDestination(ctx, v.out))
+  assert.equal(voices.filter((x) => x.out.outputs.length > 0).length, 1)
+  assert.ok(v.engineGain.param.at(ctx.currentTime) < 1e-6, 'it joins in silence')
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  assert.ok(v.engineGain.param.at(ctx.currentTime) > 0.01)
+  // The car drives out of earshot: the voice fades with it, and only then leaves.
+  cars[0] = car(203, 212 + VOICE.maxDistance * 2, 8)
+  tick(s, frame({ cars }))
+  joins(v.out, v.joins, 'still fading')
+  const levels = [v.engineGain.param, v.tyreGain.param]
+  for (let i = 0; i < 90 && v.out.outputs.length > 0; i++) tick(s, frame({ cars }))
+  joins(v.out, [])
+  for (const p of levels) assert.ok(p.at(ctx.currentTime) < 2e-3, `it left at ${p.at(ctx.currentTime)}`)
+  s.dispose()
+}))
+
+test('the city steps aside while somebody speaks, further in a car, and comes back when they have been quiet for a moment', withFakes(async () => {
+  const s = new Soundscape()
+  s.unlock()
+  const aside = (graphOf(s) as unknown as { aside: { param: FakeParam } }).aside.param
+  const run = (seconds: number, over: Partial<AudioFrame> = {}) => { for (let i = 0; i < Math.round(seconds * 60); i++) tick(s, frame(over)) }
+  const now = () => aside.at(ctxOf().currentTime)
+  run(3)
+  near(now(), 1, 1e-3)
+  // A person in the street says something: the city is down before their first word is out.
+  const buffer = await s.decodeSpeech(clipBytes(2))
+  const u = s.speak(buffer, 203, 208)
+  run(0.25)
+  near(now(), ASIDE.street, 0.03)
+  assert.ok(20 * Math.log10(ASIDE.street) < -8 && 20 * Math.log10(ASIDE.street) > -12, 'some nine decibels')
+  run(1)
+  near(now(), ASIDE.street, 1e-3)
+  // They stop: it waits for the next sentence, then comes back, and nothing in it ever steps.
+  u.stop()
+  run(ASIDE.hold * 0.9)
+  near(now(), ASIDE.street, 1e-3)
+  run(ASIDE.hold * 0.2 + ASIDE.back * 5)
+  near(now(), 1, 0.02)
+  // In a car the engine is the louder of the two, and the city goes further back.
+  const drive = { cars: [car(200, 205, 12, 0, true)], interior: true }
+  s.makeRoom('the browser\'s voice', true)
+  run(1, drive)
+  near(now(), ASIDE.cabin, 1e-3)
+  assert.ok(ASIDE.cabin < ASIDE.street)
+  // Two at once: the last of them brings it back. A name said twice counts once, and one that never spoke is nothing.
+  s.makeRoom('the operator', true)
+  s.makeRoom('the operator', true)
+  s.makeRoom('the browser\'s voice', false)
+  s.makeRoom('nobody', false)
+  run(1, drive)
+  near(now(), ASIDE.cabin, 1e-3)
+  s.makeRoom('the operator', false)
+  run(ASIDE.hold + ASIDE.back * 6, drive)
+  near(now(), 1, 0.02)
+  unbroken(aside, 3, ctxOf().currentTime, 0.02, 'the city\'s level')
+  // What is said to the operator is not turned down with it: it joins after the step aside.
+  const speech = speechOf(s)
+  assert.ok(reachesDestination(ctxOf(), speech.pan.node))
+  assert.ok(speech.pan.node.outputs.includes(nearOf(s)))
+  assert.ok(!nearOf(s).outputs.some((n) => n instanceof FakeGain && n.gain === aside))
+  s.dispose()
+}))
+
+test('from inside a car a voice in the street is behind the glass; one in the car, or in the operator\'s ear, is not', withFakes(async () => {
+  const open = { cutoff: 9000, gain: 0.8, reverbSend: 0.2 }
+  assert.deepEqual(throughGlass(open, true, CABIN.seat + 1), { cutoff: CABIN.cutoff, gain: 0.8 * CABIN.outside, reverbSend: 0.2 })
+  assert.equal(throughGlass(open, false, 30), open, 'on foot there is no glass')
+  assert.equal(throughGlass(open, true, 0), open)
+  assert.equal(throughGlass(open, true, CABIN.seat), open)
+  const dull = { cutoff: 300, gain: 0.3 }
+  assert.equal(throughGlass(dull, true, 30).cutoff, 300, 'a wall duller than the glass stays so')
+  const s = new Soundscape()
+  s.unlock()
+  const sp = speechOf(s)
+  const buffer = await s.decodeSpeech(clipBytes(2))
+  const inside = { cars: [car(200, 205, 0, 0, true)], interior: true }
+  for (let i = 0; i < 5; i++) tick(s, frame(inside))
+  // Said where the listener's head is: as clear as on foot, from the first word.
+  s.speak(buffer, 200, 205)
+  assert.deepEqual([sp.wall.frequency.target, sp.gain.gain.target], [OCCLUSION.open, SPEECH.level])
+  tick(s, frame({ ...inside, speaker: { x: 200.2, z: 205.3 } }))
+  assert.equal(sp.wall.frequency.target, OCCLUSION.open)
+  // Said on the sidewalk.
+  s.speak(buffer, 206, 205)
+  assert.equal(sp.wall.frequency.target, CABIN.cutoff)
+  near(sp.gain.gain.target, SPEECH.level * CABIN.outside, 1e-9)
+  // The door opens: the same voice, in the open.
+  tick(s, frame({ speaker: { x: 206, z: 205 } }))
+  assert.equal(sp.wall.frequency.target, OCCLUSION.open)
+  s.dispose()
 }))
 
 // ------------------------------------------------------------------------------------ rooms, peers, captions

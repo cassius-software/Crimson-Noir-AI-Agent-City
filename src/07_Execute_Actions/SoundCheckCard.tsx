@@ -57,7 +57,7 @@ const SAFE_PADDING = {
 } as const
 /** How long a released microphone is given before the next beep: the device closes, and a phone leaves call mode. */
 const RELEASE_MS = 900
-/** When, into the city's beep, its level is read (the first note is sounding and the leveller has settled). */
+/** When, into the city's beep, its level is read (the first note is sounding and the limiter has settled). */
 const READ_MS = 350
 /** How often an output of the city's that is waking is asked whether it runs yet. */
 const WAKE_MS = 100

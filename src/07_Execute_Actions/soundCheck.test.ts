@@ -206,6 +206,8 @@ test('the report says the build, each answer, the output, the level and the micr
   assert.match(text, /city sound: running · on yes · volume 80/)
   assert.match(text, /city output: steady · 48000 Hz · 2 of 2 channels · 2 speakers · small-speaker voicing · delay 10 ms \+ 40 ms · clock 12\.3 s/)
   assert.match(text, /city level: -25 dB \(peak -11 dB\) · 5 voices/)
+  const light = reportOf({ ...FACTS, city: { ...FACTS.city!, grade: 'light' } }, answers, {}).join('\n')
+  assert.match(light, /^city level: .* · head placing yes · grade light$/m, 'how much of itself the city plays')
   assert.match(text, /microphone: listening .* asked for the echo canceller no/)
   assert.match(text, /microphone track: live · echo canceller off · noise on · gain on/)
   assert.match(text, /speech: the page's own recogniser ready/)
