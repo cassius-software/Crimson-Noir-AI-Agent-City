@@ -24,7 +24,7 @@ export const menu = {
   solidGlass: ['Verre opaque', '17bov68'],
   textSize: ['Taille du texte {size, number, integer}\u00a0%', '1izel88'],
   autoFade: ['Fondu automatique', '01gcfs7'],
-  hud: ['{shown, select, yes {Masquer l’ATH} other {Afficher l’ATH}}', '1pxsxds'],
+  hud: ['{shown, select, yes {Masquer le HUD} other {Afficher le HUD}}', '1pxsxds'],
   state: ['{item} · {on, select, yes {Activé} other {Désactivé}}', '0reihjf'],
   language: ['Langue · {name}', '0b7jjx7'],
   keyboard: ['Clavier', '0b1qnmc'],

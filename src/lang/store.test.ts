@@ -87,7 +87,7 @@ test('a translation where it is current, formatted in the device\'s region of th
   assert.equal(activeLang().intl, 'fr-CA')
   assert.equal(tr('menu.ghost'), 'Vue fantôme')
   assert.equal(tr('menu.textSize', { size: 125 }), `Taille du texte 125${NBSP}%`)
-  assert.equal(tr('menu.hud', { shown: 'yes' }), 'Masquer l’ATH')
+  assert.equal(tr('menu.hud', { shown: 'yes' }), 'Masquer le HUD')
   assert.equal(tr('menu.state', { item: 'Vue fantôme', on: 'yes' }), 'Vue fantôme · Activé')
   setLang(stateFor('de', 'kept'))
   assert.equal(tr('menu.console'), 'Konsole')
