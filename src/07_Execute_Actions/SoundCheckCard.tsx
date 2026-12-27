@@ -179,6 +179,24 @@ export function SoundCheckCard({ host, onClose }: { host: SoundCheckHost; onClos
     if (document.pointerLockElement) document.exitPointerLock()
     ;(first.current ?? root.current?.querySelector('button'))?.focus()
   }, [])
+  // The card lies over everything, so it keeps the keyboard. The city comes up behind it, and what opens there takes
+  // focus as it would on any visit (Sloane's name field, the recovery card's Restart): the next Enter would have
+  // answered a question nobody could see. What asked for focus meanwhile has it once this card goes.
+  useEffect(() => {
+    const card = root.current
+    let waits: HTMLElement | null = null
+    const keep = (e: FocusEvent): void => {
+      const to = e.target, from = e.relatedTarget
+      if (!card || !(to instanceof HTMLElement) || card.contains(to)) return
+      if (to.matches('input, textarea') || to.closest('[role="dialog"], [role="alertdialog"]')) waits = to
+      ;(from instanceof HTMLElement && card.contains(from) ? from : first.current ?? card.querySelector('button'))?.focus()
+    }
+    document.addEventListener('focusin', keep)
+    return () => {
+      document.removeEventListener('focusin', keep)
+      if (waits?.isConnected) waits.focus({ preventScroll: true })
+    }
+  }, [])
   // The city may still be starting under the card: its step waits for it.
   useEffect(() => {
     if (cityUp) return

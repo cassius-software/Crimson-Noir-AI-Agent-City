@@ -433,6 +433,17 @@ test('the card is wired to ?soundcheck, and the manual says so', () => {
   assert.match(card, /\}, \[host, micOpen, at, phase, cityUp, was\]\)/)
 })
 
+test('while the card is open Sloane is not heard over its beeps, and the keyboard stays with the card', () => {
+  const app = read('../App.tsx'), card = read('./SoundCheckCard.tsx')
+  // Her lines all go through onSay (talkLayerWiring.test.ts pins it): shown, never spoken; one under way is cut.
+  assert.match(app, /if \(!talkingRef\.current && !checkingRef\.current\) void speaker\.speak\(text\)/)
+  assert.match(app, /useEffect\(\(\) => \{\n\s*checkingRef\.current = soundCheck\n\s*if \(soundCheck\) speaker\.stop\(\)\n\s*\}, \[soundCheck, speaker\]\)/)
+  // What opens behind the card and asks for focus is given it when the card goes, not before.
+  assert.match(card, /if \(!card \|\| !\(to instanceof HTMLElement\) \|\| card\.contains\(to\)\) return\n/)
+  assert.match(card, /document\.addEventListener\('focusin', keep\)/)
+  assert.match(card, /document\.removeEventListener\('focusin', keep\)\n\s*if \(waits\?\.isConnected\) waits\.focus\(\{ preventScroll: true \}\)/)
+})
+
 test('on a visit that asked for the check a chip of the HUD brings the card back as it was, with the gaps in words', () => {
   const app = read('../App.tsx'), hud = read('./Hud.tsx'), card = read('./SoundCheckCard.tsx')
   assert.match(app, /const \[soundCheck, setSoundCheck\] = useState\(soundAsked\)/)
