@@ -234,6 +234,13 @@ test('ungrounded: the clock\'s time passes in any honest form, and any other tim
   assert.equal(ungrounded('It is 5:30 tonight.', dawn), 'the time 5:30pm')
   assert.equal(ungrounded('It is 21:40 PM.', NIGHT), null, 'the 24-hour clock with its half said twice is still the time')
   assert.equal(ungrounded('The city clock strikes twelve, and the lights come on.', { ...NIGHT, clock: '12:20' }), null)
+  // A time said to be near may be a few minutes off, over the hour and over midnight too.
+  const dusk: ScreenNow = { ...NIGHT, clock: '17:55' }
+  for (const ok of ['It is late afternoon, with 18:00 approaching.', 'It is almost 18:00.', 'It is about 5:50 pm.', 'It is just before 6:00.', 'It is nearly six.']) assert.equal(ungrounded(ok, dusk), null, ok)
+  assert.equal(ungrounded('It is nearly 00:00.', { ...NIGHT, clock: '23:52' }), null)
+  assert.equal(ungrounded('It is almost 19:00.', dusk), 'the time 19:00')
+  assert.equal(ungrounded('It is almost 6:00 am.', dusk), 'the time 6:00am')
+  assert.equal(ungrounded('It is 18:00.', dusk), 'the time 18:00', 'said outright it must be the minute')
   assert.equal(ungrounded('The clock reads 7.', NIGHT), 'the time 7', 'an hour is an hour however small')
   // Asked the time, a number that counts something is that, and no hour.
   assert.equal(ungrounded('It is 21:40, and I can send sub-agents to the sixteen workplaces.', NIGHT, '', 'what time is it?'), null)
@@ -358,6 +365,7 @@ test('ungrounded: a count of the whole city said of one place, or of nothing, is
     assert.equal(ungrounded('There are 27 people standing at traffic lights.', NIGHT, '', asked), 'the number 27', asked)
     assert.equal(ungrounded('I know the whole city and no part of it. There are 1,204 people in all, 27 of them waiting in the city.', NIGHT, '', asked), null, asked)
   }
+  assert.equal(ungrounded("I can tell you there are currently 1,204 people in the city, but I don't know the count for Harbour.", NIGHT, '', 'How many people live in this district?'), null, 'what a good answer sounds like')
   assert.equal(ungrounded('There are 96 cars on the street.', NIGHT, '', 'how many cars are on this street?'), 'the number 96')
   assert.equal(ungrounded('There are 96 cars on the streets of the city.', NIGHT, '', 'how many cars are on this street?'), null)
   // Asked how many people the person passed, the whole city's count is still hers to say as that.
@@ -378,7 +386,7 @@ test('ungrounded: the city\'s people are its agents, and sixteen is the workplac
 test('ungrounded: what something could be changed to is an offer, and what she says is changed is a claim', () => {
   for (const ok of [
     'You can set the clock to 20:00.', 'Shall I turn it to 8:00 or 12:00?', 'Set the time to 20:00, if you like.', "I'd change the time to 20:00, if that suits you.", 'If you wish to change the time to 20:30, say so.',
-    'You could bring the crowd down to 200 people.', 'Ask me to change the time from 21:40 to about 20:00.', 'You might ask for the picture to be upgraded: set it to 60 frames.', 'You could skip to 6:00.',
+    'You could bring the crowd down to 200 people.', 'Ask me to change the time from 21:40 to about 20:00.', 'You might ask for the picture to be upgraded: set it to 60 frames.', 'You could skip to 6:00.', 'I can update the city clock to show 12:25 right now.',
   ]) assert.equal(ungrounded(ok, NIGHT, '', 'thanks!'), null, ok)
   assert.equal(ungrounded('As I adjust the city clock to 22:15, the streets grow quiet.', NIGHT), 'the time 22:15')
   assert.equal(ungrounded("I've set the clock to 22:00, if you like.", NIGHT), 'the time 22:00')

@@ -565,7 +565,8 @@ function countedBy(r: Reading, k: number, sought: readonly Counted[] | null, nam
   if (/^kilomet(?:er|re)s? (?:per|an) hour/.test(after.join(' ')) || (after[0] !== undefined && nounOf(after[0]) === 'speed')) return speed()
   if (/^times (?:per|a|every) second/.test(after.join(' '))) return ['frames']
   const noun = nounNear(after)
-  const unlisted = sought?.[0] === 'other' && before.some((w) => /^(?:you|i|we)$/.test(w))
+  // "You passed 96 cars": what someone did. "I can tell you there are 96 cars" is no such thing.
+  const unlisted = sought?.[0] === 'other' && before.slice(before.lastIndexOf('there') + 1).some((w) => /^(?:you|i|we)$/.test(w))
   const narrower = unlisted || ![...after, ...before].some((w) => WHOLE.test(w)) ? sought : null
   const placed = (what: readonly Counted[]): readonly Counted[] =>
     inOnePlace(after, before, openedAt(r), names) || RATE.test(after.join(' ')) || (here && ![...after, ...before].some((w) => EVERYWHERE.test(w))) ? ['other'] : what
@@ -622,7 +623,7 @@ export const WORKPLACES = 16
 const OFFERS = /\b(?:can|could|may|might|shall|should|would|if|want|wish|like|ask|say|try|perhaps|maybe)\b|['’]d\b/i
 const DONE = /\b(?:i|we|you|they)(?:\s+have|['’]ve)\b|\b(?:has|have)\s+been\b|\balready\b/i
 /** What the city can be asked to do with its clock, its crowd, its traffic and its picture. */
-const CHANGES = /^(?:change|adjust|set|turn|switch|move|shift|bring|raise|lower|increase|decrease|reduce|cut|drop|limit|upgrade|push|make|go|skip|jump|reset|advance)$/
+const CHANGES = /^(?:change|adjust|set|turn|switch|move|shift|bring|raise|lower|increase|decrease|reduce|cut|drop|limit|upgrade|update|push|make|go|skip|jump|reset|advance)$/
 /**
  * Whether a figure is what something could be changed to ("you can set the clock to 20:00", "shall I turn it to 8:00 or
  * 12:00?"): an offer, and no claim about the city. "Up to 5,000" is one, of how far it goes.
@@ -633,7 +634,7 @@ function offered(r: Reading, k: number, sentence: string): boolean {
   if (k > 0 && r.words.slice(r.figures[k - 1].to + 1, f.from).join(' ') === 'or') return offered(r, k - 1, sentence)
   const before = r.words.slice(0, f.from)
   const verbs = before.some((w) => CHANGES.test(w)) && (OFFERS.test(sentence) || CHANGES.test(r.words.find((w) => w !== '') ?? ''))
-  return verbs && /(?<!\bup) to(?: (?:about|around|exactly|roughly))?$/.test(before.join(' '))
+  return verbs && /(?<!\bup) to(?: (?:show|read|say|be))?(?: (?:about|around|exactly|roughly))?$/.test(before.join(' '))
 }
 
 /** A count as it may be said: itself, or rounded to two figures or to one ("about 1,200", "over a thousand"). */
@@ -643,14 +644,27 @@ function rounded(n: number): number[] {
   return [n, to(2), to(1)]
 }
 
-/** Whether a stated time is the clock's: the same minute where one is said, the hour (or, past the half, the next) where it is not, and the right half of the day where one is said. */
-function onTheClock(t: Time, hour: number, minute: number): boolean {
+/** Words that say a time is near and not yet, or no longer, there ("almost 18:00", "18:00 approaching"). */
+const NEARLY = /(?:^|\s)(?:about|around|almost|nearly|approaching|nearing|roughly|close to|just (?:before|after|past)|coming up (?:to|on))$/
+const APPROACHING = /^(?:is )?(?:almost here|approaching|nearing|coming up|or so)\b/
+/** The most minutes between the clock and a time said that way. */
+const NEAR_MINUTES = 10
+
+/**
+ * Whether a stated time is the clock's: the same minute where one is said (within a few of it where the words make it a
+ * `near` one), the hour (or, past the half, the next) where it is not, and the right half of the day where one is said.
+ */
+function onTheClock(t: Time, hour: number, minute: number, near = false): boolean {
   const fits = (h: number): boolean => {
     const twelve = h % 12 === 0 ? 12 : h % 12
     return (t.hour === h || t.hour === twelve) && (t.half === null || (t.half === 'pm') === (h >= 12))
   }
-  if (t.minute !== null) return t.minute === minute && fits(hour)
-  return fits(hour) || (minute >= 30 && fits((hour + 1) % 24))
+  if (t.minute === null) return fits(hour) || (minute >= 30 && fits((hour + 1) % 24))
+  for (let off = near ? -NEAR_MINUTES : 0; off <= (near ? NEAR_MINUTES : 0); off++) {
+    const at = (hour * 60 + minute + off + 1440) % 1440
+    if (at % 60 === t.minute && fits(Math.floor(at / 60))) return true
+  }
+  return false
 }
 
 /** The sentences of a text: each ends at its mark or its line. */
@@ -705,7 +719,8 @@ export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''):
       const v = f.value
       if (f.time !== null) {
         const t = f.time
-        if (clocked && onTheClock(t, hour, minute)) continue
+        const near = NEARLY.test(r.words.slice(Math.max(0, f.from - 3), f.from).join(' ')) || APPROACHING.test(r.words.slice(f.to + 1, f.to + 4).join(' '))
+        if (clocked && onTheClock(t, hour, minute, near)) continue
         if (given.some((g) => g.f.time !== null && g.f.time.hour === t.hour && (t.minute === null || g.f.time.minute === t.minute))) continue
         return `the time ${t.hour}${t.minute === null ? '' : `:${String(t.minute).padStart(2, '0')}`}${t.half ?? ''}`
       }
