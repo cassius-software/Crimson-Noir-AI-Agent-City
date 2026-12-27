@@ -542,10 +542,10 @@ export const AIR = {
  *
  * What it comes to at the volume the city starts with, rendered offline and measured as broadcasters measure loudness
  * (ITU-R BS.1770, momentary, LUFS): a quiet street -31, a car idling at the wheel -28, pulling away -21, flat out -19;
- * on a small speaker -28, -25, -18 and -15. For scale: a broadcast programme sits at -23 (EBU R 128), and the game
- * industry's own recommendation is -23 for a console at home and -18 for something held in the hand. The volume and
- * the limiter come after all of it, so half the volume is a quarter of the level (12 dB) for a loud passage as for a
- * quiet one.
+ * on a small speaker -28, -25, -18 and -15. For scale: a broadcast programme sits at -23 (EBU R 128), and
+ * recommendations from within the game industry run from -24 to -23 for a console at home and from -18 to -16 for
+ * something held in the hand. The volume and the limiter come after all of it, so half the volume is a quarter of the
+ * level (12 dB) for a loud passage as for a quiet one.
  */
 export const LEVEL = {
   threshold: -60,

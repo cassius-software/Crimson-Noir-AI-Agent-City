@@ -5268,13 +5268,13 @@ HRTF-panned sources:
   | A phone's own speaker | −28 (−17) | −22, −13 (−13, −9) | −25 (−12) | −15 (−8) |
   | Six speakers | −31 (−27) | −27, −21 (to −8) | −29 (−18) | −18 (−3) |
 
-  For scale: a broadcast programme sits at −23 (EBU R 128), and the game industry's own recommendation is −23 for a
-  console at home and −18 for something held in the hand. `audio` in the console prints the page's own meter, which
-  reads what leaves the limiter (`output -36 dB (peak -24)` in a quiet street), whenever the sound runs, and on every change the browser
-  job turns the sound on in its `desktop` and `lite` scenarios and fails unless the mean of twelve readings is 42 dB
-  under full level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is not taken for sound. What it
-  is not: heard by a person from here. The numbers are a headless browser's; how it sounds on a given speaker is that
-  speaker's owner's to say.
+  For scale: a broadcast programme sits at −23 (EBU R 128), and recommendations from within the game industry run from
+  −24 to −23 for a console at home and from −18 to −16 for something held in the hand. `audio` in the console prints
+  the page's own meter, which reads what leaves the limiter (`output -36 dB (peak -24)` in a quiet street), whenever
+  the sound runs, and on every change the browser job turns the sound on in its `desktop` and `lite` scenarios and
+  fails unless the mean of twelve readings is 42 dB under full level or more (`tools/browser/smoke.mjs` `soundHeard`):
+  the state alone is not taken for sound. What it is not: heard by a person from here. The numbers are a headless
+  browser's; how it sounds on a given speaker is that speaker's owner's to say.
 - **Smooth on a slow page** (`audio.ts` `Knob`, `PACE`, `SoundClock`). Every level, place and rev is set by the loop
   that draws the picture, so a page that draws five frames a second sets them five times a second. A value that closes
   in on the next one is there in a tenth of a second and then waits: a stair in every sound at once, and a city that
