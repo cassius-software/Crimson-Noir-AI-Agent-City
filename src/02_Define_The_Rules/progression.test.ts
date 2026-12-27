@@ -8,8 +8,10 @@
  * at level 20, skill increases and their level gates, attribute boosts (partial at +4), hero point rerolls, the breadth
  * bonus and its cycle, the bad-luck guard, the purchase gate's every outcome, a rest at home (its bonus from the deed's
  * level and the home's comfort, its hero point and round, its 30 checks and when another may be taken), and the seal
- * and validation that keep a damaged record out. A property suite plays thousands of seeded checks and holds every
- * field in range.
+ * and validation that keep a damaged record out; and a paying check's surprises: the bonus and the windfall at their
+ * printed odds and on the credits alone, the bonus made certain after eleven paying checks without one, a find that
+ * sets the bit of a line within reach or pays a purse, none of it moving a die. A property suite plays thousands of
+ * seeded checks and holds every field in range.
  * What breaks if it is removed? A drifting table, a level past 20, credits below zero or a purchase that took the
  * credits without the item would ship unnoticed.
  */
@@ -18,12 +20,13 @@ import { test } from 'node:test'
 import { CRIT_FAILURE, CRIT_SUCCESS, FAILURE, SUCCESS, degreeOf, outcomeDistribution, proficiencyBonus } from './degrees.ts'
 import { forAll } from './property.ts'
 import {
-  ACTIONS_PER_ROUND, AT, ATTRIBUTES, BREADTH_Q8, COMFORT_STEPS, CREDITS_MAX, CYCLE_CHECKS, DC_BY_LEVEL, EASY, GUARD_AFTER, HERO_MAX,
-  ITEM_BONUS_LEVELS, ITEM_BONUS_MAX, LEVEL_TREASURE, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, RECORD_LAYOUT, RECORD_WORDS, REST_CHECKS, REWARD,
-  SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_TITLE, STARTING_CREDITS, TASK_PAYOUT, UNLOCK_BITS, UNLOCK_SPACE, XP_PER_LEVEL, actionsLeft, attempt, buy,
-  canBuy, dcOf, gainXp, homeRest, itemBonusOf, modifierOf, newRecord, newRound, owns, payOf, popcount, preparedLeft, reactionLeft, reroll,
-  resolveCap, restBonus, seal, sealOf, skillIndex, spend, spendAction, spendResolve, startSession, train, whyInvalid, whyNoIncrease, whyNoReroll,
-  whyNoRest, wordsOf, type Check, type UnlockSpace,
+  ACTIONS_PER_ROUND, AT, ATTRIBUTES, BONUS, BONUS_CHANCE, BONUS_SURE_AFTER, BONUS_TIMES, BONUS_WORD, BREADTH_Q8, COMFORT_STEPS, CREDITS_MAX,
+  CYCLE_CHECKS, DC_BY_LEVEL, EASY, FIND_CHANCE, FIND_REACH, GUARD_AFTER, HERO_MAX, ITEM_BONUS_LEVELS, ITEM_BONUS_MAX, LEVEL_TREASURE, LUCK_IN,
+  MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, RECORD_LAYOUT, RECORD_WORDS, REST_CHECKS, REWARD, SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_TITLE,
+  STARTING_CREDITS, TASK_PAYOUT, UNLOCK_BITS, UNLOCK_SPACE, WINDFALL_CHANCE, XP_PER_LEVEL, actionsLeft, attempt, bonusOf, buy, canBuy, dcOf,
+  findable, gainXp, homeRest, itemBonusOf, modifierOf, newRecord, newRound, owns, payOf, popcount, preparedLeft, reactionLeft, reroll,
+  resolveCap, restBonus, seal, sealOf, skillIndex, spend, spendAction, spendResolve, startSession, sureBonusIn, train, whyInvalid,
+  whyNoIncrease, whyNoReroll, whyNoRest, wordsOf, type Check, type FindLine, type UnlockSpace,
 } from './progression.ts'
 
 const fresh = (seed = 7) => newRecord(seed)
@@ -559,6 +562,242 @@ test('the seal finds one flipped bit anywhere; validation refuses a record out o
   assert.equal(whyInvalid([] as unknown as Int32Array), 'not a record')
 })
 
+// ---------------------------------------------------------------------------------------------------
+// Surprises: the bonus, the windfall and the find
+
+/** A few lines a find can turn up, at the levels the tests need. */
+const LINES: readonly FindLine[] = Object.freeze([
+  { space: 'look', index: 512, level: 1, worth: 400, name: 'Overcoat in charcoal', from: 'the tailor' },
+  { space: 'look', index: 513, level: 3, worth: 650, name: 'Overcoat in camel', from: 'the tailor' },
+  { space: 'furniture', index: 0, level: 2, worth: 300, name: 'Reading lamp', from: 'the design house' },
+  { space: 'furniture', index: 1, level: 4, worth: 900, name: 'Long sofa', from: 'the design house' },
+  { space: 'look', index: 600, level: 9, worth: 9000, name: 'Dress watch', from: 'the watchmaker' },
+] as const)
+
+/** The first seed from `from` whose new operator's first check (in skill 0, with `lines`) satisfies `want`. */
+function seedWhere(want: (c: Check) => boolean, lines: readonly FindLine[] = [], from = 0): number {
+  for (let seed = from; seed < from + 200_000; seed++) if (want(attempt(fresh(seed), 0, lines))) return seed
+  throw new Error('no seed found')
+}
+
+test('surprises: the odds as printed (a windfall 1 in 64, a bonus 1 in 8, a find 1 in 16), x2 and x5, by name', () => {
+  assert.equal(LUCK_IN, 256)
+  assert.equal(LUCK_IN / WINDFALL_CHANCE, 64)
+  assert.equal(LUCK_IN / BONUS_CHANCE, 8)
+  assert.equal(LUCK_IN / FIND_CHANCE, 16)
+  assert.deepEqual([...BONUS_TIMES], [1, 2, 5])
+  assert.deepEqual([...BONUS_WORD], ['', 'Bonus', 'Windfall'])
+  assert.deepEqual(BONUS, { none: 0, bonus: 1, windfall: 2 })
+  assert.equal(BONUS_SURE_AFTER, 11)
+  assert.equal(FIND_REACH, 2)
+  assert.equal(AT.dry, 22)
+  assert.equal(AT.bonuses, 41)
+  assert.equal(AT.finds, 42)
+})
+
+test('bonusOf: every draw of the 256 lands where the odds say, and after eleven dry checks the bonus is certain', () => {
+  const tally = [0, 0, 0]
+  for (let draw = 0; draw < LUCK_IN; draw++) {
+    const { bonus, sure } = bonusOf(draw, 0)
+    tally[bonus]++
+    assert.equal(sure, false)
+    assert.equal(bonusOf(draw, BONUS_SURE_AFTER - 1).bonus, bonus, 'ten dry checks change nothing')
+    const late = bonusOf(draw, BONUS_SURE_AFTER)
+    assert.equal(late.bonus, bonus === BONUS.none ? BONUS.bonus : bonus, 'the eleventh makes a bonus of a plain draw, and leaves a windfall a windfall')
+    assert.equal(late.sure, bonus === BONUS.none, 'and says so only when the count made it')
+  }
+  assert.deepEqual(tally, [LUCK_IN - BONUS_CHANCE - WINDFALL_CHANCE, BONUS_CHANCE, WINDFALL_CHANCE])
+})
+
+test('a paying check: the bonus multiplies the credits alone; a miss draws nothing; the record counts the dry checks and the bonuses', () => {
+  for (const want of [BONUS.none, BONUS.bonus, BONUS.windfall] as const) {
+    const seed = seedWhere((c) => c.degree === SUCCESS && c.bonus === want && c.found === null)
+    const r = fresh(seed)
+    const c = attempt(r, 0)
+    const base = payOf(c.degree, c.level, c.breadthQ8)
+    assert.equal(c.credits, base.credits * BONUS_TIMES[want], `x${BONUS_TIMES[want]} on the payout`)
+    assert.equal(c.xp, base.xp, 'the XP is never multiplied')
+    assert.equal(c.hero, base.hero)
+    assert.equal(c.sure, false)
+    assert.equal(r[AT.credits], STARTING_CREDITS + c.credits)
+    assert.equal(r[AT.dry], want === BONUS.none ? 1 : 0)
+    assert.equal(r[AT.bonuses], want === BONUS.none ? 0 : 1)
+    assert.equal(sureBonusIn(r), want === BONUS.none ? BONUS_SURE_AFTER : BONUS_SURE_AFTER + 1)
+    assert.equal(whyInvalid(r), null)
+  }
+  const miss = seedWhere((c) => c.degree <= FAILURE)
+  const r = fresh(miss)
+  r[AT.dry] = 5
+  seal(r)
+  const c = attempt(r, 0)
+  assert.deepEqual([c.bonus, c.sure, c.found, c.credits], [BONUS.none, false, null, 0])
+  assert.equal(r[AT.dry], 5, 'a miss is not a paying check: the count stands')
+  assert.equal(r[AT.finds], 0)
+})
+
+test('the sure bonus: the twelfth paying check in a row without one pays double, says why, and the count starts again', () => {
+  const seed = seedWhere((c) => c.degree === SUCCESS && c.bonus === BONUS.none && c.found === null)
+  const plain = attempt(fresh(seed), 0)
+  for (const dry of [0, 1, BONUS_SURE_AFTER - 1]) {
+    const r = fresh(seed)
+    r[AT.dry] = dry
+    seal(r)
+    const c = attempt(r, 0)
+    assert.deepEqual([c.bonus, c.sure, c.credits], [BONUS.none, false, plain.credits])
+    assert.equal(r[AT.dry], dry + 1)
+    assert.equal(sureBonusIn(r), BONUS_SURE_AFTER - dry)
+  }
+  const r = fresh(seed)
+  r[AT.dry] = BONUS_SURE_AFTER
+  seal(r)
+  assert.equal(sureBonusIn(r), 1, 'the next paying check is the one')
+  const c = attempt(r, 0)
+  assert.deepEqual([c.bonus, c.sure, c.credits, c.xp], [BONUS.bonus, true, plain.credits * 2, plain.xp])
+  assert.equal(r[AT.dry], 0)
+  assert.equal(r[AT.bonuses], 1)
+  assert.equal(sureBonusIn(r), BONUS_SURE_AFTER + 1)
+})
+
+test('over many seeds the surprises land on their printed odds, and no run of paying checks goes twelve without a bonus', () => {
+  let paying = 0
+  const tally = [0, 0, 0]
+  let finds = 0
+  for (let seed = 0; seed < 60_000; seed++) {
+    const c = attempt(fresh(seed), 0)
+    if (c.degree < SUCCESS) continue
+    paying++
+    tally[c.bonus]++
+    if (c.found) finds++
+  }
+  assert.ok(paying > 30_000)
+  assert.ok(Math.abs(tally[BONUS.bonus] / paying - BONUS_CHANCE / LUCK_IN) < 0.008, `a bonus ${tally[BONUS.bonus] / paying}`)
+  assert.ok(Math.abs(tally[BONUS.windfall] / paying - WINDFALL_CHANCE / LUCK_IN) < 0.004, `a windfall ${tally[BONUS.windfall] / paying}`)
+  assert.ok(Math.abs(finds / paying - FIND_CHANCE / LUCK_IN) < 0.006, `a find ${finds / paying}`)
+  // One operator, many checks: the longest dry run is the guard's, never longer.
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const r = fresh(seed)
+    let dry = 0, longest = 0, sure = 0
+    for (let i = 0; i < 4000; i++) {
+      const c = attempt(r, i % SKILL_COUNT)
+      if (c.degree < SUCCESS) continue
+      dry = c.bonus === BONUS.none ? dry + 1 : 0
+      longest = Math.max(longest, dry)
+      if (c.sure) sure++
+      assert.equal(r[AT.dry], dry)
+    }
+    assert.equal(longest, BONUS_SURE_AFTER, `seed ${seed}: the longest run without a bonus`)
+    assert.ok(sure > 0)
+  }
+})
+
+test('a find: a line within reach that is not owned becomes owned with nothing debited; the same record finds the same line', () => {
+  const seed = seedWhere((c) => c.found !== null, LINES)
+  const r = fresh(seed)
+  assert.deepEqual(findable(r, LINES).map((l) => l.name), ['Overcoat in charcoal', 'Overcoat in camel', 'Reading lamp'], 'level 1 reaches level 3, not 4 or 9')
+  const c = attempt(r, 0, LINES)
+  const line = c.found!.line!
+  assert.ok(['Overcoat in charcoal', 'Overcoat in camel', 'Reading lamp'].includes(line.name))
+  assert.equal(c.found!.credits, 0)
+  assert.ok(owns(r, line.space, line.index), 'the bit is set')
+  assert.equal(r[AT.credits], STARTING_CREDITS + c.credits, 'only the check\'s own pay')
+  assert.equal(r[AT.spent], 0)
+  assert.equal(r[AT.finds], 1)
+  assert.equal(whyInvalid(r), null, 'sealed with the find in it')
+  assert.deepEqual(attempt(fresh(seed), 0, LINES), c)
+  assert.equal(canBuy(r, line.space, line.index, line.level, line.worth), PURCHASE.owned, 'the shop sees it as owned')
+  assert.equal(findable(r, LINES).includes(line), false)
+  // A find moves no die: the same seed's dice with and without lines, check after check.
+  const a = fresh(seed), b = fresh(seed)
+  for (let i = 0; i < 300; i++) {
+    const ca = attempt(a, i % SKILL_COUNT, LINES), cb = attempt(b, i % SKILL_COUNT)
+    assert.deepEqual([ca.natural, ca.rolls, ca.degree, ca.bonus, ca.sure, ca.found === null], [cb.natural, cb.rolls, cb.degree, cb.bonus, cb.sure, cb.found === null])
+  }
+})
+
+test('a find with nothing left to find is a purse of one payout at the operator\'s level; a line out of reach or owned is never found', () => {
+  const seed = seedWhere((c) => c.found !== null)
+  const none = fresh(seed)
+  const c = attempt(none, 0)
+  assert.deepEqual(c.found, { line: null, credits: TASK_PAYOUT[1] })
+  assert.equal(none[AT.credits], STARTING_CREDITS + c.credits + TASK_PAYOUT[1], 'the purse is paid beside the check')
+  assert.equal(none[AT.earned], c.credits + TASK_PAYOUT[1])
+  // Everything in reach already owned, the rest too far: a purse again, and no bit moves.
+  const r = fresh(seed)
+  for (const l of LINES.slice(0, 3)) assert.equal(buy(r, l.space, l.index, 1, 0), PURCHASE.bought)
+  const before = [...wordsOf(r).subarray(AT.unlocks)]
+  const again = attempt(r, 0, LINES)
+  assert.equal(again.found!.line, null)
+  assert.deepEqual([...wordsOf(r).subarray(AT.unlocks)], before)
+  // A line that names no bit is not findable.
+  assert.deepEqual(findable(fresh(1), [{ space: 'look', index: 4096, level: 1, worth: 1, name: 'x', from: 'y' }, { space: 'nowhere' as UnlockSpace, index: 0, level: 1, worth: 1, name: 'x', from: 'y' }]), [])
+  // Every find over many operators is a line that was findable for them.
+  let found = 0
+  for (let s = 0; s < 3000; s++) {
+    const op = fresh(s)
+    for (let i = 0; i < 40; i++) {
+      const open = findable(op, LINES)
+      const ck = attempt(op, i % SKILL_COUNT, LINES)
+      if (!ck.found) continue
+      found++
+      if (ck.found.line) assert.ok(open.includes(ck.found.line), 'findable before, found now')
+      else assert.equal(open.length, 0)
+    }
+  }
+  assert.ok(found > 1000)
+})
+
+test('a reroll keeps the first roll\'s bonus, draws no surprise of its own and leaves the count alone', () => {
+  // A success with a bonus, rerolled into a critical success: the difference, doubled.
+  let done = 0
+  for (let seed = 0; seed < 200_000 && done < 3; seed++) {
+    const r = fresh(seed)
+    const first = attempt(r, 0, LINES)
+    if (first.degree !== SUCCESS || first.bonus === BONUS.none) continue
+    const dry = r[AT.dry], bonuses = r[AT.bonuses], finds = r[AT.finds], credits = r[AT.credits]
+    const second = reroll(r, first)
+    assert.deepEqual([second.bonus, second.sure, second.found], [first.bonus, false, null])
+    const a = payOf(first.degree, first.level, first.breadthQ8), b = payOf(second.degree, second.level, second.breadthQ8)
+    assert.equal(second.credits, Math.max(0, b.credits - a.credits) * BONUS_TIMES[first.bonus])
+    assert.equal(r[AT.credits], credits + second.credits)
+    assert.deepEqual([r[AT.dry], r[AT.bonuses], r[AT.finds]], [dry, bonuses, finds])
+    if (second.degree === CRIT_SUCCESS) done++
+  }
+  assert.equal(done, 3)
+  // A miss rerolled into a success pays the plain table: a miss had no bonus.
+  const seed = seedWhere((c) => c.degree === FAILURE)
+  for (let s = seed, n = 0; n < 1; s++) {
+    const r = fresh(s)
+    const first = attempt(r, 0)
+    if (first.degree !== FAILURE) continue
+    const second = reroll(r, first)
+    if (second.degree < SUCCESS) continue
+    assert.equal(second.credits, payOf(second.degree, second.level, second.breadthQ8).credits)
+    assert.deepEqual([second.bonus, r[AT.dry], r[AT.bonuses]], [BONUS.none, 0, 0])
+    n++
+  }
+})
+
+test('validation: a count to the sure bonus past eleven, or a negative count of surprises, is refused; a record from before the surprises is read', () => {
+  const r = fresh()
+  r[AT.dry] = BONUS_SURE_AFTER
+  seal(r)
+  assert.equal(whyInvalid(r), null)
+  r[AT.dry] = BONUS_SURE_AFTER + 1
+  seal(r)
+  assert.equal(whyInvalid(r), 'the count to a sure bonus out of range')
+  r[AT.dry] = -1
+  seal(r)
+  assert.equal(whyInvalid(r), 'the count to a sure bonus out of range')
+  r[AT.dry] = 0
+  r[AT.finds] = -1
+  seal(r)
+  assert.equal(whyInvalid(r), 'a count of surprises out of range')
+  // Words 22, 41 and 42 were zero in every record written before: such a record is whole, and its next bonus is twelve away at most.
+  const old = fresh(9)
+  assert.deepEqual([old[AT.dry], old[AT.bonuses], old[AT.finds]], [0, 0, 0])
+  assert.equal(sureBonusIn(old), BONUS_SURE_AFTER + 1)
+})
+
 test('property: thousands of seeded checks, rerolls, trainings, purchases and rests at home keep every field in range and the seal whole', () => {
   // Every step that does nothing (op 9, or a reroll, increase or rest refused) gains XP instead, so the runs climb to
   // the levels where the legendary gate, the level 20 boosts and the XP stop live; the counts below keep it so.
@@ -569,7 +808,7 @@ test('property: thousands of seeded checks, rerolls, trainings, purchases and re
     const r = newRecord(seed)
     let last: Check | null = null
     for (const [op, s, n] of steps) {
-      if (op <= 5) last = attempt(r, s)
+      if (op <= 5) last = attempt(r, s, n % 2 ? LINES : undefined)
       else if (op === 6 && last && !whyNoReroll(r, last)) last = reroll(r, last)
       else if (op === 7 && !whyNoIncrease(r, s)) train(r, s)
       else if (op === 8) buy(r, (['look', 'property', 'furniture'] as const)[s % 3], n % 64, 1 + (n % 20), n)

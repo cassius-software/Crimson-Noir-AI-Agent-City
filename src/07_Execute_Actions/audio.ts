@@ -350,8 +350,11 @@ export const PING = {
  * The chime: a short confirmation when the operator's check succeeds (02_Define_The_Rules/progression.ts), or a refusal
  * when a headset's step out of a moving car is not done, head-locked, so it is heard in the ears rather than placed on
  * the street. A success is a quick rising C5, E5, G5 arpeggio; a critical success is one open chord of C4, C6 and G6
- * (notes with the same start add into a chord). One fixed sound per degree and none for a failed check: it confirms, it
- * does not escalate; the refusal is two low notes falling a fourth, at the success's level. It never covers a sound the
+ * (notes with the same start add into a chord). One sound per degree and none for a failed check: it confirms, and it
+ * is never louder for anything. A check made on a run of paying checks (02_Define_The_Rules/grind.ts) plays the same
+ * sound a step up a major scale for each check of the run, to the octave (CHIME_LADDER), so the ear follows the run
+ * the HUD counts; a job done or a mark reached has its own figure, two short notes and a held third above them. The
+ * refusal is two low notes falling a fourth, at the success's level. It never covers a sound the
  * player acts on: at the ear it stays under the recruitment cue from anyone near enough to be asked over, it waits for
  * a cue or a ping that is still sounding, and a cue or a ping that starts over it fades it out (Soundscape.chime and
  * shot).
@@ -394,10 +397,39 @@ export const CHIME = {
     amplitude: 0.18,
     overtone: 0.15,
   },
+  /**
+   * A job done or a mark reached (grind.ts): two short G's an octave apart, twice, then C6 and E6 held: the step from
+   * the fifth home to the key note, which the ear takes as finished. Two notes at a time, each quiet enough that the
+   * pair stays under the critical success's chord.
+   */
+  job: {
+    notes: [
+      [0, 0.07, 392, 392], [0, 0.07, 783.99, 783.99], [0.09, 0.07, 392, 392], [0.09, 0.07, 783.99, 783.99],
+      [0.18, 0.4, 1046.5, 1046.5], [0.18, 0.4, 1318.51, 1318.51],
+    ] as readonly (readonly [number, number, number, number])[],
+    rise: 0.006,
+    fall: 0.22,
+    amplitude: 0.1,
+    overtone: 0.12,
+  },
 } as const
 
-/** The chimes: a check's success or critical success, and a refusal. */
-export type ChimeKind = 'success' | 'critical' | 'refused'
+/** The chimes: a check's success or critical success, a refusal, and a job done or a mark reached. */
+export type ChimeKind = 'success' | 'critical' | 'refused' | 'job'
+
+/**
+ * Semitones a check's chime is raised by the run it was made on (grind.ts: the paying checks in a row before it): a
+ * major scale, a step a check, to the octave at seven and no higher after. The chime is the one buffer played faster
+ * (an AudioBufferSourceNode's playbackRate), so a run costs no buffer and no sample; at the octave the arpeggio is
+ * half as long, and no louder.
+ */
+export const CHIME_LADDER: readonly number[] = [0, 2, 4, 5, 7, 9, 11, 12]
+
+/** The playback rate for a chime on a run of `run` (CHIME_LADDER); 1 for no run, and for anything that is no count. */
+export function chimeRate(run: number): number {
+  if (!(run > 0)) return 1
+  return 2 ** (CHIME_LADDER[Math.min(CHIME_LADDER.length - 1, Math.floor(run))] / 12)
+}
 
 /**
  * The room's reverberation (acoustics.ts): one convolver fed by a send per sound group, its impulse swapped when the
@@ -1024,7 +1056,7 @@ export function renderChime(kind: ChimeKind, sampleRate: number, out: Float32Arr
 }
 
 /** A chime's spec by kind; anything unknown is a success's, as before there were three. */
-const chimeSpec = (kind: ChimeKind): ChimeKind => (kind === 'critical' || kind === 'refused' ? kind : 'success')
+const chimeSpec = (kind: ChimeKind): ChimeKind => (kind === 'critical' || kind === 'refused' || kind === 'job' ? kind : 'success')
 
 interface NoteSpec {
   notes: readonly (readonly [number, number, number, number])[]
@@ -1506,7 +1538,7 @@ interface Graph {
    * The chime: its gain into the master, its three rendered buffers, the sources still sounding (chimes overlap
    * rather than cut each other) and when the last of them ends. Kept apart from `cues`: it has no slot and no place.
    */
-  chime: { gain: GainNode; success: AudioBuffer; critical: AudioBuffer; refused: AudioBuffer; playing: AudioBufferSourceNode[]; until: number }
+  chime: { gain: GainNode; success: AudioBuffer; critical: AudioBuffer; refused: AudioBuffer; job: AudioBuffer; playing: AudioBufferSourceNode[]; until: number }
   speech: Speech
   /** Null where the browser has no ConvolverNode: every voice is dry, nothing else changes. */
   reverb: Reverb | null
@@ -2125,10 +2157,12 @@ export class Soundscape {
    * earned inside a worker message or a frame costs one node and no allocation per sample. A cue or a ping still
    * sounding goes first (the console's `ping go` earns in the same task that cues the mark), and the chime starts as
    * the last of them ends. Chimes that overlap mix instead of cutting each other mid-note, and the caption stops with
-   * the last of them. `label` (the skill's title, or what was refused: 'step out') names it in its caption. Returns
-   * whether it sounded or is waiting to.
+   * the last of them. `label` (the skill's title, what was refused: 'step out', or the job done) names it in its
+   * caption. `run` raises a success or a critical success by the run it was made on (chimeRate); a refusal and a job
+   * done are never raised. A job done waits for the chimes still sounding as well, so the check that finished it is
+   * heard first and the job's figure after it. Returns whether it sounded or is waiting to.
    */
-  chime(kind: ChimeKind, label?: string): boolean {
+  chime(kind: ChimeKind, label?: string, run = 0): boolean {
     const ctx = this.ctx, g = this.graph
     if (!ctx || !g || !this.enabled || ctx.state !== 'running') return false
     try {
@@ -2145,11 +2179,14 @@ export class Soundscape {
         ch.playing.splice(i, 1)
         if (ch.playing.length === 0) this.emit('chime', 'stop', 0, Number.NaN, Number.NaN, this.clock)
       }
+      const rate = k === 'success' || k === 'critical' ? chimeRate(run) : 1
+      if (rate !== 1) src.playbackRate.value = rate
       let start = now + 0.01
       for (const c of g.cues) if (c.source && c.until > start) start = c.until
+      if (k === 'job' && ch.playing.length > 0 && ch.until > start) start = ch.until
       src.start(start)
       ch.playing.push(src)
-      ch.until = Math.max(ch.until, start + buffer.length / buffer.sampleRate)
+      ch.until = Math.max(ch.until, start + buffer.length / buffer.sampleRate / rate)
       const detail = k
       this.emit('chime', 'start', 0, Number.NaN, Number.NaN, now, label === undefined ? { detail } : { detail, label })
       return true
@@ -2860,7 +2897,9 @@ export class Soundscape {
       renderChime(kind, SYNTH_RATE, buffer.getChannelData(0))
       return buffer
     }
-    const chime: Graph['chime'] = { gain: chimeGain, success: chimeBuffer('success'), critical: chimeBuffer('critical'), refused: chimeBuffer('refused'), playing: [], until: -Infinity }
+    const chime: Graph['chime'] = {
+      gain: chimeGain, success: chimeBuffer('success'), critical: chimeBuffer('critical'), refused: chimeBuffer('refused'), job: chimeBuffer('job'), playing: [], until: -Infinity,
+    }
     const cues: Cue[] = []
     const cueSend = convolver ? ctx.createGain() : null
     if (cueSend && convolver) { cueSend.gain.value = 0; cueSend.connect(convolver) }

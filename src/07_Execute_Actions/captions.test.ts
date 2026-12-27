@@ -151,6 +151,10 @@ test('soundText and captionText: every kind reads as the house style, with the a
   assert.equal(soundText(ev('chime', 'start', 0, { detail: 'critical' })), '[chime: critical success]')
   assert.equal(soundText(ev('chime', 'start', 0)), '[chime: success]')
   assert.equal(soundText(ev('chime', 'start', 0, { label: 'step out', detail: 'refused' })), '[chime: step out, refused]')
+  assert.equal(soundText(ev('chime', 'start', 0, { label: 'Piloting on a run of 3', detail: 'success' })), '[chime: Piloting on a run of 3, success]', 'the run the raised chime says')
+  assert.equal(soundText(ev('chime', 'start', 0, { label: 'Job done: Drive 1,000 m', detail: 'job' })), '[chime: Job done: Drive 1,000 m]', 'a job done is its label alone')
+  assert.equal(soundText(ev('chime', 'start', 0, { label: 'Mark II in Piloting', detail: 'job' })), '[chime: Mark II in Piloting]')
+  assert.equal(soundText(ev('chime', 'start', 0, { detail: 'job' })), '[chime: job done]')
   assert.equal(soundText(ev('chime', 'stop', 0, { label: 'Piloting', detail: 'success' })), '', 'a stop keeps the text')
 
   const track = new CaptionTrack()

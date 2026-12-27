@@ -111,19 +111,43 @@ export interface HudBeacon {
 export interface HudProgress {
   /** The chip's line: 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺'. */
   text: string
+  /** The standing in a phone header's width: 'Level 3 · 1,250 credits', then ' · prepared +2' while a rest at home adds to checks. */
+  brief: string
+  /** The XP toward the next level as a share, 0 to 1 (1 at the top level): the phone header draws it as a bar. */
+  xp: number
   /** The same standing in full words (the chip's aria-label), and the fresh check's words while there is one. */
   label: string
   /** The round alone: ◆ for each action left, ◇ for each spent, ↺ while the reaction is ready. */
   pips: string
   /** The fresh check: a success or a critical success; null when there is none or it is no longer fresh. */
   cue: 'success' | 'critical' | null
-  /** What the fresh check was, 'Critical success in Piloting', and what it paid, '+40 XP, +150 credits'; '' with no cue. */
+  /** What the fresh check was, 'Critical success in Piloting' (then ' · Bonus ×2' with one), and what it paid, '+40 XP, +150 credits'; '' with no cue. */
   cueText: string
   delta: string
+  /** The fresh check's surprise on its payout as a multiple, '×2' or '×5' (cueText names it too); '' for none. */
+  bonus: string
+  /** What the fresh check turned up ('Burgundy scarf', 'a purse of 150 credits'); '' for nothing. */
+  found: string
   /** When the fresh check was made (the host's clock, ms), so a glow can key on it once; -1 with no cue. */
   cueAt: number
   /** Ms since the fresh check; Infinity with no cue. */
   cueAge: number
+  /**
+   * The job in hand (the one whose count last moved; the one nearest its goal before any has), in the HUD's width
+   * ('Drive: 1,175 of 2,500 m'), and its share done, 0 to 1; '' and 0 with no board. `jobFresh` while its count moved
+   * just now: a phone's header then shows it in place of the standing.
+   */
+  job: string
+  jobShare: number
+  jobFresh: boolean
+  /** The run while it adds to the next check that pays ('Run 3'); '' under two in a row. */
+  run: string
+  /** A job just done or a mark just reached, while it is fresh ('Job done: Drive 1,000 m · +150 credits, +40 XP'); '' with none. */
+  work: string
+  /** The same in a phone header's width, the first of them alone ('Job done · +150 credits'); '' with none. */
+  workBrief: string
+  /** The job, the run and what was just done in full words for a screen reader ('Job: Drive 2,500 m, 1,175 of 2,500 metres done. Run of 3: …'); '' with no board. */
+  jobSaid: string
 }
 
 /**

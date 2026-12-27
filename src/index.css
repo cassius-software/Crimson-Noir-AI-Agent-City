@@ -522,6 +522,26 @@ html[data-talk-mic] [data-mic-pill] {
   visibility: hidden;
 }
 
+/* A phone held upright, the first walk's strip in the HUD's column (Hud.tsx data-hud="walk-slot", filled through a
+   portal by onboarding/FirstWalk.tsx): the header's status line (the signals and the quality tier) steps aside while
+   the strip is there. The header and the strip are all that column may hold beside the minimap before Sloane's chip
+   must start lower, and on a small phone a lower chip leaves the walk's card no band to stand in; the operator's
+   standing (data-hint="wallet") is a line of that header and stays, since the first checks pay during the walk. The
+   status line is back when the strip is gone (the walk over, the phone turned, the HUD's own layout changed). */
+[data-hud-row]:has(~ [data-hud='walk-slot']:not(:empty)) [data-hud='status'] {
+  display: none;
+}
+
+/* A phone's header opens the progress card through a clear button over it (Hud.tsx), but only while the header is
+   lit. At rest the button takes no pointer, so a press on the resting header is the panel's, as the quiet screen has
+   it (above): the header wakes and the look area under it takes the touch. The header itself rests as any piece does,
+   by opacity alone; this is the one press that is not there at rest, and it is the button's, not the panel's. The
+   condition is the fade's own, word for word, so what is lit is what is pressed. (The click that waking tap may
+   still bring to the button: headerPress.ts.) */
+html[data-rest~='status'] [data-fade='status']:not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true']) > [data-action='progress'] {
+  pointer-events: none;
+}
+
 /* The HUD's captions while a conversation's panel stands over them (TalkLayer.tsx data-talk-captions: no 11 rem left
    above them, where the panel keeps its head and field in view, at the foot of a compact screen or a wide screen's
    strip): stepped aside, never cut through by the panel's edge; the transcript has the person's words, and they come
