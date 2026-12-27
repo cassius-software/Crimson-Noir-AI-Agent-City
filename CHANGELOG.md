@@ -65,6 +65,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The HUD shows only the words of an answer that the 14A screen has let through.** While Sloane or the console's
+  `ask` was answering, the line "Answering: …" showed the model's newest words as they arrived, before anything had
+  screened them, so a word the screen refuses could stand there for as long as it was among the newest. The line now
+  reads each word once it is whole, with the words before it, as the console's own stream does; shows the newest of
+  those that pass, and only if they pass on their own too, so the line never begins inside an ordinary phrase ("heart
+  attack"); and shows no more of an answer once any of it is refused (`answerTail.ts`). Its test feeds answers in
+  pieces of every size from one character to the whole, with refused words and phrases at every place in them.
 - **The 14A screen refuses a line that puts someone under 18 beside sex or nakedness.** It let such lines through: each
   of the words is an ordinary one, and only a few pairs were listed. Now a child, a teenager or an age under 18 beside a
   word for either is refused whatever the line is about, however the age is written ("12-year-old", "12yo", "under 16")
