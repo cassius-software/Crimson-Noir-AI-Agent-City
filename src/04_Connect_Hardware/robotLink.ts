@@ -37,6 +37,10 @@ import type { HalRobot, HalRobotEvent } from './hal.ts'
 import { JOINT_FLAG, JOINT_SLOT, JointBuffer, slotView } from '../07_Execute_Actions/jointBridge.ts'
 import type { RobotMode as RealmMode, SimCommand } from '../07_Execute_Actions/simProtocol.ts'
 
+/** What the operator reads before a real machine is armed for the first time; a second `robot arm` goes on (spec §4). */
+export const ARM_CAUTION = 'this will let the city move a real machine. Keep a physical stop within reach. Keep people clear. '
+  + 'This software is not a safety system and has not been certified to any robot safety standard.'
+
 /** How a robot and its body relate (spec §2). */
 export type BridgeMode = 'twin' | 'leader' | 'watch' | 'sim'
 export const BRIDGE_MODES: readonly BridgeMode[] = Object.freeze(['twin', 'leader', 'watch', 'sim'])
@@ -151,6 +155,8 @@ interface Robot {
   policy: PolicyState
   lease: AbortController | null
   armWait: { resolve: (s: string) => void; timer: ReturnType<typeof setTimeout> } | null
+  /** The operator has been shown ARM_CAUTION for this robot (a `sim` robot needs none). */
+  cautioned: boolean
   gains: TwinGains | null
   /** Per movable joint, the second-order shaping a `robot fit` gave it (null: the first-order gains); null before any. */
   shaping: (ActuatorShaping | null)[] | null
@@ -460,7 +466,10 @@ export class RobotBridge {
     return `${id}: ${spec.name} → ${fmt(v)}${v !== q ? ' (clamped to the limit)' : ''}`
   }
 
-  /** `robot arm <id>`: the handshake, for a leader with a body; resolves with the outcome. */
+  /**
+   * `robot arm <id>`: the handshake, for a leader with a body; resolves with the outcome. A real machine's first one
+   * sends nothing: it answers with the caution, and the same command again arms.
+   */
   arm(id: string): Promise<string> {
     const r = this.robots.get(id)
     if (!r) return Promise.resolve(`no robot '${id}'`)
@@ -478,6 +487,12 @@ export class RobotBridge {
       r.lease = null
       r.policy = { ...r.policy, lease: null }
       return Promise.resolve(`${id}: arm refused: ${asked.refused}${asked.refused === 'no-operator-tier' ? ' (operator unlock)' : asked.refused === 'not-declared' ? ' (the robot declared no servo capability: a sensor)' : ''}`)
+    }
+    if (!r.cautioned) {
+      r.cautioned = true
+      r.lease = null
+      r.policy = { ...r.policy, lease: null }
+      return Promise.resolve(`${id}: not armed yet: ${ARM_CAUTION} To go on, run robot arm ${id} again.`)
     }
     r.policy = asked.state
     if (r.door === 'sim') {
@@ -663,7 +678,7 @@ export class RobotBridge {
     return {
       id, door, name: manifest.robot, manifest, caps, transport, mode: door === 'sim' ? 'sim' : 'twin',
       frame: null, frameAt: 0, handed: -1, ack: -1, body: null, q: new Array<number>(n).fill(0), qd: new Array<number>(n).fill(0), tau: new Array<number>(n).fill(0), at: null, holding: true, bodyAck: -1,
-      policy: initialState(caps, this.host.now(), n), lease: null, armWait: null, gains: null, shaping: null, domain: null, placed: null, setpoint: null, seq: 0, lastSentAt: -Infinity, lastSentKey: '', refusals: 0,
+      policy: initialState(caps, this.host.now(), n), lease: null, armWait: null, cautioned: door === 'sim', gains: null, shaping: null, domain: null, placed: null, setpoint: null, seq: 0, lastSentAt: -Infinity, lastSentKey: '', refusals: 0,
       rtt: new RoundTrip(), cal: null,
     }
   }
