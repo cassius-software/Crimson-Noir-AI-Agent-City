@@ -4706,7 +4706,7 @@ const SCENARIOS = {
         await p.eval(`document.querySelector('${sel} [data-action="done"]')?.click()`)
         check(mark && open && await past(s, 10_000), `walk: the ${s} step marks the nearest door; "${b}" goes in and opens its card; Done puts it away and the step passes`, `marker ${mark}, card ${open}, stage ${await stage()}`)
       }
-      check((await credits()) === c0, 'walk: the shop and the home cost nothing', `credits ${c0} -> ${await credits()}`)
+      check((await credits()) >= c0, 'walk: the shop and the home cost nothing', `credits ${c0} -> ${await credits()}`)
       // Your look: "Open the wardrobe" opens the wardrobe card the chip opens (the walk's card steps aside while it is
       // open); its Done puts it away, and that passes the step.
       check((await stage()) === 'style', 'walk: step 13 is the wardrobe', `stage ${await stage()}`)

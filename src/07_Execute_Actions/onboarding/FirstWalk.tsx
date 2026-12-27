@@ -458,16 +458,6 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             </p>
           )}
 
-          {!brief && assisting && (
-            <div className="flex flex-col gap-1.5 rounded-noir-control border border-noir-crimson bg-noir-control px-3 py-2" data-walk-hand>
-              {foldable && keys.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
-                  {keys.map((k) => (
-                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c === 'leave' ? 'interact' : k.c, family)} />{tr('walk.control', { control: k.c })}</span>
-                  ))}
-                </div>
-              )}
-
           {/* The step's actions right under what to do, so its button is in view before the explanations. */}
           <div className="flex shrink-0 flex-wrap items-center gap-2 [&>button]:pointer-events-auto">
             {/* Once Sloane has offered to do the step, its button comes first. */}
@@ -481,6 +471,19 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             )}
             {foldable && <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="noir-button" data-walk-more>{more ? tr('walk.less') : tr('walk.more')}</button>}
           </div>
+          {/* The lent hand: which control does the step, under the button that does it for you. */}
+          {!brief && assisting && (
+            <div className="flex flex-col gap-1.5 rounded-noir-control border border-noir-crimson bg-noir-control px-3 py-2" data-walk-hand>
+              {foldable && keys.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
+                  {keys.map((k) => (
+                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c === 'leave' ? 'interact' : k.c, family)} />{tr('walk.control', { control: k.c })}</span>
+                  ))}
+                </div>
+              )}
+              <p className="text-[13px] leading-[18px] text-noir-titanium-100">{assistLine(card.stage, { family: familyOf(family) })}</p>
+            </div>
+          )}
           {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-200">{card.eli5}</p>}
           {!brief && machine && card.index === 1 && (
             <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label={tr('walk.yourMachine')} data-walk-machine>
@@ -495,10 +498,6 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
               </dd>
               <SloaneBrainRow />
             </dl>
-          )}
-
-              <p className="text-[13px] leading-[18px] text-noir-titanium-100">{assistLine(card.stage, { family: familyOf(family) })}</p>
-            </div>
           )}
 
           {!brief && ws > 0 && (

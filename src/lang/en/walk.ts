@@ -256,6 +256,8 @@ export const walk = {
   asideEarly: 'Ahead of me: that’s “{title}” done too.',
   /** Said when the console opens before the last step: {title} is the step the newcomer is on. */
   asideConsole: 'That’s the console, the last stop of this walk. {family, select, keyboard {Esc puts it away for now;} touch {Close puts it away for now;} other {Put it away for now, and}} let’s finish “{title}” first.',
+  /** A step's first line when the step before it turned out not to work on this device and was left out: why it went, then what to do now ({ask}, the step's own line). */
+  leftOut: '“{title}” doesn’t work on this device, so I’ve left it out. {ask}',
   /** The five W's as the card's buttons and its answers' heads show them, each a question on its own. */
   w: '{w, select, who {Who?} what {What?} when {When?} where {Where?} other {Why?}}',
   /** The list of answers, as a screen reader names it. */

@@ -1659,7 +1659,10 @@ that record.
 
   A step the map or the device cannot show is passed over, and the card counts only the steps this walk has: the
   car steps on a map with no cars, the workplace on a surveyed map, a shop or a home on a map with none, the Garage in
-  a headset, ghost view in a headset, in split screen or with the post chain off. Doing a later step early counts,
+  a headset, ghost view in a headset, in split screen or with the post chain off. A step on the card that turns out
+  not to work once it is tried (its button pressed in a headset, say) is left out on the spot, and the next step's
+  first line says so before what to do ("“The Garage” doesn't work on this device, so I've left it out."). Doing a
+  later step early counts,
   and Sloane says so in a short line beside the card ("Ahead of me: that's … done too"), at most once in eight
   seconds and never over a step she is still asking for. A reload on the step that gets out of the car, on foot,
   counts as already out. Opening the console before the last step passes nothing: Sloane says once, kindly, that it

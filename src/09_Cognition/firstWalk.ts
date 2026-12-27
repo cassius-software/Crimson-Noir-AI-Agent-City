@@ -207,6 +207,11 @@ export interface Beat {
   /** Why an aside was said (null for every other line). */
   readonly why: AsideWhy | null
   /**
+   * The step this device turned out unable to show, left out just before this step began (a step's first line only;
+   * null otherwise): the line says so before what to do next, so nobody wonders where that step went.
+   */
+  readonly over: Stage | null
+  /**
    * The line as the card shows it in the page's language where that is not English (`lineOf`, set by the page:
    * onboarding/useFirstWalk.ts); null in English, where the card shows `text`, which stays the English that is
    * spoken and reworded.
@@ -590,14 +595,24 @@ export function passedBanner(name?: string, family: InputFamily = 'keyboard'): r
  * walk is passed. The walk says its lines in English (they are spoken, and a model rewords English only); the card
  * shows them this way in the page's language.
  */
-export function lineOf(b: Pick<Beat, 'stage' | 'kind' | 'place'> & { readonly why?: AsideWhy | null }, o: FirstWalkOptions, say: Say = tr): string {
+export function lineOf(b: Pick<Beat, 'stage' | 'kind' | 'place'> & { readonly why?: AsideWhy | null; readonly over?: Stage | null }, o: FirstWalkOptions, say: Say = tr): string {
   switch (b.kind) {
     case 'passed': return passedLine(o.name, say)
     case 'hint': return hintFor(b.stage, { ...o, place: () => b.place }, say).text
     case 'stuck': return stuckFor(b.stage, o, say).text
     case 'aside': return asideFor(b.why ?? 'early', b.stage, o, say).text
-    case 'ask': return askFor(b.stage, o, say).text
+    case 'ask': return firstLineOf(b.stage, b.over ?? null, o, say).text
   }
+}
+
+/**
+ * A step's first line: what to do, after a word on the step just left out where the device turned out unable to show
+ * it (`over`), so the step does not vanish from the card unexplained.
+ */
+export function firstLineOf(s: Stage, over: Stage | null, o: FirstWalkOptions, say: Say = tr): { text: string; keep: readonly string[] } {
+  const ask = askFor(s, o, say)
+  if (over === null) return ask
+  return { text: say('walk.leftOut', { title: titleOf(over, say), ask: ask.text }), keep: ask.keep }
 }
 
 /** The views the walk turns on and off (seen on, then off again, is the step done). */
@@ -610,7 +625,7 @@ function viewOf(r: WalkReading, v: View): boolean | undefined {
 }
 
 /** A line waiting for the next tick, made into a Beat (numbered) only when it is said. */
-interface Pending { kind: Beat['kind']; stage: Stage; line: { text: string; keep: readonly string[] }; place: WalkPlace | null; why: AsideWhy | null }
+interface Pending { kind: Beat['kind']; stage: Stage; line: { text: string; keep: readonly string[] }; place: WalkPlace | null; why: AsideWhy | null; over: Stage | null }
 
 /**
  * The walk: told when the visitor is in (`start`), fed readings (`read`) and events (`note`), and asked a few times a
@@ -625,6 +640,8 @@ export class FirstWalk {
   readonly #did = new Set<Stage>()
   /** Steps the page found it cannot show after all (`passOver`): not counted on the card. */
   readonly #over = new Set<Stage>()
+  /** The step on the card just left out, waiting to be said in the next step's first line. */
+  #leftOut: Stage | null = null
   #started = Number.NaN
   /** When the step on the card began, or last moved forward (the clock of the hand, the hint and the offer). */
   #since = Number.NaN
@@ -668,7 +685,7 @@ export class FirstWalk {
     if (this.started) return
     this.#started = now
     this.#since = now
-    this.#pending = { kind: 'ask', stage: this.stage, line: askFor(this.stage, this.options, trEnglish), place: null, why: null }
+    this.#pending = { kind: 'ask', stage: this.stage, line: askFor(this.stage, this.options, trEnglish), place: null, why: null, over: null }
   }
 
   get started(): boolean {
@@ -836,17 +853,17 @@ export class FirstWalk {
       this.#lastSaid = now
       // The workplace is asked once, and kept with the line: said again in another language, it names the same one.
       const place = s === 'work' ? (o.place?.() ?? null) : null
-      return this.#beat({ kind: 'hint', stage: s, line: hintFor(s, { ...o, place: () => place }, trEnglish), place, why: null })
+      return this.#beat({ kind: 'hint', stage: s, line: hintFor(s, { ...o, place: () => place }, trEnglish), place, why: null, over: null })
     }
     if (this.#stuck.has(s) || idle < (o.stuckMs ?? WALK.stuckMs)) return null
     this.#stuck.add(s)
     this.#lastSaid = now
-    return this.#beat({ kind: 'stuck', stage: s, line: stuckFor(s, o, trEnglish), place: null, why: null })
+    return this.#beat({ kind: 'stuck', stage: s, line: stuckFor(s, o, trEnglish), place: null, why: null, over: null })
   }
 
   #beat(p: Pending): Beat {
     this.#said++
-    return Object.freeze({ id: this.#said, stage: p.stage, kind: p.kind, text: p.line.text, keep: Object.freeze([...p.line.keep]), place: p.place, why: p.why, shown: null })
+    return Object.freeze({ id: this.#said, stage: p.stage, kind: p.kind, text: p.line.text, keep: Object.freeze([...p.line.keep]), place: p.place, why: p.why, over: p.over, shown: null })
   }
 
   /** An aside waits for the next tick, unless a step's line or the pass already does (they say more); early ones are spaced. */
@@ -854,7 +871,7 @@ export class FirstWalk {
     if (this.#pending && this.#pending.kind !== 'aside') return
     if (why === 'early' && Number.isFinite(this.#lastAside) && now - this.#lastAside < (WALK.asideMs)) return
     this.#lastAside = now
-    this.#pending = { kind: 'aside', stage: s, line: asideFor(why, s, this.options, trEnglish), place: null, why }
+    this.#pending = { kind: 'aside', stage: s, line: asideFor(why, s, this.options, trEnglish), place: null, why, over: null }
   }
 
   /** The console opened before the last step: said once until it is closed again, so the visitor knows why the city stays shut. */
@@ -879,6 +896,8 @@ export class FirstWalk {
       if (did) this.#aside('early', s, now)
       return
     }
+    // The step on the card left out (the device cannot show it): the next step's first line says so.
+    if (!did && s === before) this.#leftOut = s
     this.#since = now
     this.#assisting = false
     this.#offering = false
@@ -886,7 +905,9 @@ export class FirstWalk {
     // the step that gets out of the car already on foot (the Garage's card closed by leaving the wheel) is the same.
     if (next === 'console' && this.#last?.consoleOpen === true) { this.#pass(); return }
     if (next === 'out' && this.#last !== null && !this.#last.driving) { this.#finish('out', now); return }
-    this.#pending = { kind: 'ask', stage: next, line: askFor(next, this.options, trEnglish), place: null, why: null }
+    const over = this.#leftOut
+    this.#leftOut = null
+    this.#pending = { kind: 'ask', stage: next, line: firstLineOf(next, over, this.options, trEnglish), place: null, why: null, over }
   }
 
   /** The city is the visitor's: every step counts as done, the hand is withdrawn, and Sloane says so. */
@@ -896,7 +917,8 @@ export class FirstWalk {
     this.#assisting = false
     this.#offering = false
     for (const s of STAGES) this.#done.add(s)
-    this.#pending = { kind: 'passed', stage: 'console', line: { text: passedLine(this.options.name, trEnglish), keep: [] }, place: null, why: null }
+    this.#leftOut = null
+    this.#pending = { kind: 'passed', stage: 'console', line: { text: passedLine(this.options.name, trEnglish), keep: [] }, place: null, why: null, over: null }
   }
 }
 

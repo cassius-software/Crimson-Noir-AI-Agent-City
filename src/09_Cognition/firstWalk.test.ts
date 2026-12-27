@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
-import { CHAPTERS, FirstWalk, PROGRAM, STAGES, SWARM_ROLE, SWARM_SIZE, WALK, askFor, assistControlsOf, assistLine, assistTargetOf, available, cardFor, chapterOf, eli5Of, FIVE_WS, fiveWsOf, hintFor, inWords, passedBanner, passedLine, stepsOf, stuckFor, type FirstWalkOptions, type Stage, type WalkReading } from './firstWalk.ts'
+import { CHAPTERS, FirstWalk, PROGRAM, STAGES, SWARM_ROLE, SWARM_SIZE, WALK, askFor, assistControlsOf, assistLine, assistTargetOf, available, cardFor, chapterOf, eli5Of, FIVE_WS, fiveWsOf, hintFor, inWords, lineOf, passedBanner, passedLine, stepsOf, stuckFor, type FirstWalkOptions, type Stage, type WalkReading } from './firstWalk.ts'
 
 const S = 1000
 const KEYS: FirstWalkOptions = { family: 'keyboard', words: { move: 'W A S D', look: 'Mouse', interact: 'E', console: '~', run: 'Shift', ping: 'Q', throttle: 'W', brake: 'S' }, city: { fleet: true, rooms: true } }
@@ -363,10 +363,45 @@ test('a step the page finds it cannot show after all is passed over on the spot,
   assert.equal(w.stage, 'console')
   assert.equal(w.did.has('ghost'), false)
   assert.equal(w.card.count, STAGES.length - 3, 'no longer counted')
-  assert.equal(w.tick(1 * S)?.stage, 'console')
+  const next = w.tick(1 * S)!
+  assert.equal(next.stage, 'console')
+  assert.equal(next.kind, 'ask')
+  assert.equal(next.over, 'ghost')
+  assert.equal(next.text, `“Ghost view” doesn’t work on this device, so I’ve left it out. ${askFor('console', KEYS).text}`, 'the next line says why the step went, then what to do')
+  assert.deepEqual(next.keep, askFor('console', KEYS).keep)
+  assert.equal(lineOf(next, w.options), next.text, 'said again the same way on the card')
   w.passOver('console', 2 * S)
   assert.equal(w.stage, 'console')
   assert.equal(w.passed, false, 'the console is never passed over')
+})
+
+test('only the step on the card is said to be left out, once, and the get-out step found done on foot carries the word on', () => {
+  // A step left out that is not the one on the card: nothing said, and the next step's line is plain.
+  const a = new FirstWalk({ ...everything(KEYS), done: before('rain') })
+  a.start(0)
+  a.read(still(), 0)
+  a.tick(0)
+  a.passOver('ghost', 1 * S)
+  assert.equal(a.tick(1 * S), null, 'nothing to say about a step still ahead')
+  let r = still()
+  r = doStep(a, 'rain', r, 2 * S)
+  const rainNext = a.tick(2 * S)!
+  assert.equal(rainNext.stage, 'hud')
+  assert.equal(rainNext.over, null)
+  assert.equal(rainNext.text, askFor('hud', everything(KEYS)).text)
+  // The Garage left out at the wheel's step with the visitor already on foot: the get-out step is done at once, and
+  // the workplace's line carries the word.
+  const b = new FirstWalk({ ...everything(KEYS), done: before('garage') })
+  b.start(0)
+  b.read(still(), 0)
+  b.tick(0)
+  b.passOver('garage', 1 * S)
+  assert.equal(b.stage, 'work')
+  const work = b.tick(1 * S)!
+  assert.equal(work.over, 'garage')
+  assert.match(work.text, /^“The Garage” doesn’t work on this device, so I’ve left it out\. /)
+  // A hint later on the same step is plain again.
+  assert.equal(b.tick(1 * S + WALK.hintMs)?.over ?? null, null)
 })
 
 test('progress is kept step by step: a reload carries on where it was; passed-over and unknown steps are not restored, the console never', () => {
