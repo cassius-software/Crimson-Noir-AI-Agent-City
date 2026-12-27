@@ -953,6 +953,9 @@ test('what the runtime is handed: the shared system prompt and the prompt, its h
   const talk = await h.mind.answer({ ...req(undefined, memories), talk: true }, () => {})
   assert.deepEqual(h.r.chats[1].messages, [{ role: 'system', content: TALK_PROMPT }, { role: 'user', content: 'hi' }])
   assert.equal(talk.promptHash, promptHash(TALK_PROMPT))
+  // The page's model runs on this device: it is sent what is kept here (operator.ts AnswerRequest homePrompt).
+  await h.mind.answer({ ...req(), talk: true, homePrompt: () => 'hi, with what is kept here' }, () => {})
+  assert.deepEqual(h.r.chats[2].messages, [{ role: 'system', content: TALK_PROMPT }, { role: 'user', content: 'hi, with what is kept here' }])
   const place = placement({ ...CPU_DESKTOP, gpuMode: 'auto', gpuFailed: false })
   const { signal: chatSignal, onChunk, ...chat } = h.r.chats[0].o
   assert.ok(chatSignal instanceof AbortSignal && typeof onChunk === 'function')
@@ -1081,6 +1084,31 @@ test('a GPU reset turns the GPU off for this page when the model was on it, or l
   cpu.mind.noteGpuReset()
   assert.equal(cpu.settings.json, was)
   assert.equal(cpu.r.unloads, 0)
+})
+
+test('settings: the licence row says what the chosen file\'s header states, and is absent where the page never read it', async () => {
+  const stating = (name: string, licence: string | null, keptAt: number): KeptModel => ({ ...kept(name, 400 * MIB, keptAt), licence })
+  const h = await harness({ models: [stating('open', 'apache-2.0', 5), stating('limited', 'cc-by-nc-4.0', 4), stating('unnamed', 'other', 3), stating('silent', null, 2), kept('older', 400 * MIB, 1)], settings: JSON.stringify({ model: 'open' }) })
+  await flush()
+  assert.equal(h.mind.settings().licence, 'its file states its licence as apache-2.0')
+  h.mind.setModel('limited')
+  assert.equal(h.mind.settings().licence, 'its file states its licence as cc-by-nc-4.0, which by its name limits commercial use: read its terms before you use it for anything you sell')
+  h.mind.setModel('unnamed')
+  assert.equal(h.mind.settings().licence, 'its file states a licence of its own without naming it, so read its terms where you got the file')
+  h.mind.setModel('silent')
+  assert.equal(h.mind.settings().licence, 'its file states no licence, so ask whoever published it for its terms')
+  // A copy kept before the page read licences, and the model the page gets for itself, carry none: no row, not "none stated".
+  h.mind.setModel('older')
+  assert.equal(Object.hasOwn(h.mind.settings(), 'licence'), false)
+  // None chosen: the row speaks for the file the next ask would load (the newest kept), as the runtime row does.
+  const unchosen = await harness({ models: [stating('newest', 'mit', 9), kept('older', 400 * MIB, 1)], settings: null })
+  await flush()
+  assert.equal(unchosen.mind.settings().model, null)
+  assert.equal(unchosen.mind.settings().licence, 'its file states its licence as mit')
+  // Nothing kept: no row.
+  const empty = await harness({ models: [], settings: null })
+  await flush()
+  assert.equal(Object.hasOwn(empty.mind.settings(), 'licence'), false)
 })
 
 test('setModel chooses among the kept files and a new choice unloads the one in use; setServer and setGpu refuse plainly', async () => {

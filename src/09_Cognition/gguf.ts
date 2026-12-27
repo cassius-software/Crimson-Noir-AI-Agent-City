@@ -5,8 +5,10 @@
  * Why does this file exist? It is how the page looks inside a model file the operator picked for the in-page model
  * (the `inpage` provider) before it copies gigabytes into the page's storage (modelStore.ts keep): whether the file is
  * a GGUF at all, and of a version llama.cpp still reads; its architecture, name, size label and file type to show;
- * the context it was trained for; whether it brings its own chat template; whether it pools its output (an embedding
- * or reranking model, which writes no text); and whether it is one shard of a split model. A GGUF's header is its
+ * the licence the file states for itself (said once the file is kept, and marked where its name says that commercial
+ * use is limited: the page states what the file says and checks none of it); the context it was trained for; whether
+ * it brings its own chat template; whether it pools its output (an embedding or reranking model, which writes no
+ * text); and whether it is one shard of a split model. A GGUF's header is its
  * metadata, the vocabulary arrays included, and the chat template often comes after them, megabytes into the file.
  * The reader pulls the header through `ReadAt` in chunks that start at 64 KiB and grow, little-endian as GGUF is,
  * skips every array of fixed-size items by its length without reading it, walks a string array's lengths without
@@ -28,6 +30,8 @@ export interface GgufHeader {
   version: number; arch: string; name?: string; sizeLabel?: string; fileType?: number
   contextLength?: number; hasTemplate: boolean; pooling?: number
   split?: { no: number; count: number }   // split.no (u16), split.count (u16)
+  /** The licence the file states for itself (statedLicence); absent when it states none. */
+  licence?: string
 }
 
 /** Why a file is not read as a model; `reason` is the plain sentence, as is the message. */
@@ -211,8 +215,63 @@ class Cursor {
 
 const unknownType = (type: number, key: string): GgufError => new GgufError(`its header holds a value of unknown type ${type} (under ${key})`)
 
+/** The two keys a converter writes a model card's licence under (gguf-py's Keys.General), spelled as the format spells them. */
+const LICENCE_KEY = 'general.license'
+const LICENCE_NAME_KEY = 'general.license.name'
+/** What `general.license` holds for a licence with a name of its own, which `general.license.name` then gives. */
+export const OTHER_LICENCE = 'other'
+/** What the reader keeps for a licence value it does not hold as text (longer than TEXT_BYTES, or not a string): stated, and not printable. */
+const UNPRINTED = '?'
+/** A licence name the page prints: short and plain (letters, digits, spaces and . _ + -), as model cards write them. */
+const PRINTABLE_LICENCE = /^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,47}$/
+
+/** `text` as a licence name the page prints (trimmed), or null: the words come from a file, so nothing else is shown. */
+export function printableLicence(text: unknown): string | null {
+  if (typeof text !== 'string') return null
+  const t = text.trim()
+  return PRINTABLE_LICENCE.test(t) ? t : null
+}
+
+/**
+ * The licence a model's file states for itself, from its two keys: the identifier a converter copied from the model's
+ * card (apache-2.0, mit, cc-by-nc-4.0), or, where that is "other" (a licence with a name of its own), that name
+ * (qwen-research). Undefined when the file states none. A licence stated in words the page does not print (too long,
+ * or with other characters) is "other": stated, and not named here.
+ */
+export function statedLicence(license: string | undefined, name: string | undefined): string | undefined {
+  const id = license === undefined || license.trim() === '' ? undefined : license
+  const own = name === undefined || name.trim() === '' ? undefined : name
+  if (id === undefined && own === undefined) return undefined
+  const named = printableLicence(own)
+  if (id === undefined || id.trim().toLowerCase() === OTHER_LICENCE) return named ?? OTHER_LICENCE
+  return printableLicence(id) ?? named ?? OTHER_LICENCE
+}
+
+/**
+ * Licence names that say by the name alone that commercial use is limited: a Creative Commons NonCommercial licence
+ * (the "nc" part of its identifier), or a name with non-commercial, research or non-production in it. A name is all
+ * this reads; a licence with limits its name does not show is not caught, and the sentence says "by its name".
+ */
+const LIMITED_BY_NAME = /(?:^|[^a-z])nc(?:[^a-z]|$)|non[ _-]?commercial|research|non[ _-]?production/i
+
+/** Whether a stated licence's name says that commercial use is limited (LIMITED_BY_NAME). */
+export const limitedByName = (licence: string): boolean => LIMITED_BY_NAME.test(licence)
+
+/**
+ * What the page says of the licence a model's file states, as the end of a sentence about that file: what it states,
+ * that it states none, that it states one without a printable name, or that the stated licence, by its name, limits
+ * commercial use. It is the file's own statement: the page checks neither that the statement is true nor what the
+ * licence asks, and says so nowhere else, so each sentence says who states it.
+ */
+export function licenceLine(licence: string | undefined): string {
+  if (licence === undefined) return 'its file states no licence, so ask whoever published it for its terms'
+  if (licence.toLowerCase() === OTHER_LICENCE) return 'its file states a licence of its own without naming it, so read its terms where you got the file'
+  if (limitedByName(licence)) return `its file states its licence as ${licence}, which by its name limits commercial use: read its terms before you use it for anything you sell`
+  return `its file states its licence as ${licence}`
+}
+
 /** The string keys the page reads. */
-const TEXT_KEYS: ReadonlySet<string> = new Set(['general.architecture', 'general.name', 'general.size_label'])
+const TEXT_KEYS: ReadonlySet<string> = new Set(['general.architecture', 'general.name', 'general.size_label', LICENCE_KEY, LICENCE_NAME_KEY])
 /** The numeric keys the page reads; `<arch>.context_length` and `<arch>.pooling_type` are matched by their ending, since the architecture may come later. */
 const NUMBER_KEYS: ReadonlySet<string> = new Set(['general.file_type', 'split.no', 'split.count'])
 const ARCH_NUMBER = /\.(context_length|pooling_type)$/
@@ -245,6 +304,7 @@ export async function readGgufHeader(read: ReadAt, size: number): Promise<GgufHe
     if (TEXT_KEYS.has(key) && type === STRING) {
       const v = await c.text()
       if (v !== null) texts.set(key, v)
+      else if (key === LICENCE_KEY || key === LICENCE_NAME_KEY) texts.set(key, UNPRINTED)
     } else if (key === TEMPLATE && type === STRING) {
       const n = await c.u64()
       c.skip(n)
@@ -252,6 +312,8 @@ export async function readGgufHeader(read: ReadAt, size: number): Promise<GgufHe
     } else if ((NUMBER_KEYS.has(key) || ARCH_NUMBER.test(key)) && SIZE[type] !== undefined) {
       numbers.set(key, await c.number(type))
     } else {
+      // A licence under a value that is not a string is still a licence the file states.
+      if (key === LICENCE_KEY || key === LICENCE_NAME_KEY) texts.set(key, UNPRINTED)
       await c.skipValue(type, key)
     }
   }
@@ -259,6 +321,7 @@ export async function readGgufHeader(read: ReadAt, size: number): Promise<GgufHe
   const arch = texts.get('general.architecture') ?? ''
   const name = texts.get('general.name')
   const sizeLabel = texts.get('general.size_label')
+  const licence = statedLicence(texts.get(LICENCE_KEY), texts.get(LICENCE_NAME_KEY))
   const fileType = numbers.get('general.file_type')
   const contextLength = arch === '' ? undefined : numbers.get(`${arch}.context_length`)
   const pooling = arch === '' ? undefined : numbers.get(`${arch}.pooling_type`)
@@ -273,6 +336,7 @@ export async function readGgufHeader(read: ReadAt, size: number): Promise<GgufHe
     hasTemplate,
     ...(pooling !== undefined && { pooling }),
     ...(no !== undefined && count !== undefined && { split: { no, count } }),
+    ...(licence !== undefined && { licence }),
   }
 }
 

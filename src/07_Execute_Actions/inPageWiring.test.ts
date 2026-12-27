@@ -133,7 +133,7 @@ test('App: the picker is clicked at once inside the tap or key that asked: nothi
   const pickFiles = between(CITY, '        const pickFiles = (): Promise<File[] | null> => {', '\n        }\n')
   assert.doesNotMatch(pickFiles, /\bawait\b|\basync\b|\.then\(|setTimeout|queueMicrotask/, 'nothing before the picker opens but a synchronous check')
   assert.match(pickFiles, /const cannot = PAGE_MODEL_REFUSAL\(\)\n\s+if \(cannot !== null\) return Promise\.reject\(new Error\(cannot\)\)\n\s+return picker \? picker\.open\(\) : Promise\.reject\(new Error\('this page has no file picker'\)\)$/, 'where this page cannot run the model, no picker opens and the reason is the answer')
-  assert.match(CITY, /^ {10}pick: \(\) => pickFiles\(\)\.then\(\(files\) => \(files \? keepPicked\(files\) : 'no model file was chosen'\)\),$/m)
+  assert.match(CITY, /^ {10}pick: \(\) => pickFiles\(\)\.then\(\(files\) => \(files \? keepOwn\(files\) : 'no model file was chosen'\)\),$/m)
   assert.match(CITY, /^ {8}modelFileRef\.current = \(\) => keepAndSay\(pickFiles\(\)\)$/m)
   assert.match(APP, /const onModelFile = useCallback\(\(\) => modelFileRef\.current\?\.\(\), \[\]\)/)
 })
@@ -177,7 +177,23 @@ test('App: a file picked or dropped is kept, chosen, and the inpage provider ans
   const drop = between(CITY, '        const onDrop = (ev: DragEvent): void => {', '\n        }\n')
   assert.match(drop, /ev\.preventDefault\(\)\n\s+const models = files\.filter\(\(f\) => \/\\\.gguf\$\/i\.test\(f\.name\)\)\n\s+if \(models\.length\) keepAndSay\(Promise\.resolve\(models\)\)/)
   assert.match(CITY, /if \(main && !e\.profile\.mobile\) \{\n\s+main\.addEventListener\('dragover', onDragOver\)\n\s+main\.addEventListener\('drop', onDrop\)/)
-  assert.match(CITY, /const keepAndSay = \(chosen: Promise<File\[\] \| null>\): void => \{\n\s+void chosen\.then\(\(files\) => \(files \? keepPicked\(files\) : null\)\)/, 'the Menu and a drop keep through the same path')
+  assert.match(CITY, /const keepAndSay = \(chosen: Promise<File\[\] \| null>\): void => \{\n\s+void chosen\.then\(\(files\) => \(files \? keepOwn\(files\) : null\)\)/, 'the Menu and a drop keep through the same path')
+})
+
+test('App: a person\'s own file says what its header states as its licence, in the keep line; the model the page gets for itself does not', () => {
+  // keepOwn is keepWith over the same copy, and the line goes on with gguf.ts licenceLine of what the kept model holds
+  // (null, none stated, reads as undefined there).
+  const own = between(CITY, '        const keepOwn = (files: readonly File[]): Promise<string> => {', '\n        }\n')
+  assert.match(own, /return keepWith\(async \(progress\) => \{\n\s+const kept = await inPage\.keep\(files, progress\)\n\s+stated = kept\.licence\n\s+return kept\n\s+\}\)\.then\(\(line\) => `\$\{line\}; \$\{licenceLine\(stated \?\? undefined\)\}`\)/)
+  assert.match(APP, /^import \{ licenceLine \} from '\.\/09_Cognition\/gguf\.ts'$/m)
+  // Every way a person's own file comes in goes through it: the Menu and a drop (keepAndSay), and the console's ask file.
+  assert.equal(CITY.match(/\bkeepOwn\(/g)?.length, 2, 'keepAndSay and the console\'s pick')
+  // The site's model is kept by keepWith (from its part) or keepPicked (whole), neither of which says a licence: its
+  // licence is this repository's record, not a line of its header.
+  assert.equal(CITY.match(/\blicenceLine\(/g)?.length, 1, 'said in keepOwn alone')
+  assert.match(CITY, /: keepPicked\(\[file as File\], keeps, how === 'tap'\)/)
+  // The words are the file's statement and say so; the page never calls a licence fine to sell under.
+  assert.doesNotMatch(own, /safe|allowed|cleared/i)
 })
 
 test('App: the page\'s lifecycle reaches the mind; a graphics reset notes the GPU before the mind is shut down; the console reaches it; it ends with the city', () => {

@@ -1173,8 +1173,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   text. Once the city is running it fades from black into the first-person view at golden hour.
 - **Sloane, the concierge** (they/them), introduces themselves on a black glass card and asks what to
   call you. The name field is already focused: type and press Enter (Esc skips).
-  - The name labels your avatar in the HUD and is kept in this browser only (`localStorage`, key
-    `civic-simulation:profile:v1`). A returning visitor is welcomed back by name without the question.
+  - The name labels your avatar in the HUD and is stored in this browser only (`localStorage`, key
+    `civic-simulation:profile:v1`). A model that answers Sloane on this device is shown it, one elsewhere never is, and
+    with ElevenLabs set up as the voice (Speech, below) the greeting that says it aloud goes there. A returning visitor
+    is welcomed back by name without the question.
   - Sloane then gives two or three tips and settles into a small chip. The chip's **Look** button ("Change my look"
     in the full list) opens the wardrobe card: see The character customizer.
 - **Sloane's voice** (`07_Execute_Actions/onboarding/speaker.ts`). With the sound on, Sloane says each line the card
@@ -1183,7 +1185,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   see Speech), heard at your own head with no walls between; otherwise the browser's own speech synthesis, in an
   offline voice only (a voice the browser would fetch from a network service is never picked), a little lower and
   slower than it comes (Sloane's `velvet` profile). A provider that fails mid-line hands the line to the browser's
-  voice; a new line cuts the one before. Nothing is said while the sound is off or `sloane off` is set (kept
+  voice, a line that holds what Sloane keeps of you is never sent to ElevenLabs (the browser's voice says it), and a
+  new line cuts the one before. Nothing is said while the sound is off or `sloane off` is set (kept
   between visits, key `civic-simulation:concierge:v1`). No neural voice model ships with the page, so the browser
   tier sounds like the operating system's own voices and no better; `sloane` in the console says which tier speaks.
 - **Pings and captions on the HUD.** The minimap rings every standing ping in its kind's colour, fading as it
@@ -1571,7 +1574,130 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   are not kept, and Sloane only steers back to the city. The model is given Sloane's framing and the last eight turns;
   its reply streams onto the card in whole words, each step through the 14A screen (a refused word stops the model and
   shows nothing of the reply), and everything from the first action line on, read exactly as the action parser reads
-  one (`actions.ts` actionCut), is cut and stops the model, because a conversation never acts. The field stays open for
+  one (`actions.ts` actionCut), is cut and stops the model, because a conversation never acts.
+
+  What Sloane says about the city is what your screen shows (`onboarding/screenNow.ts`). **A plain question about it
+  is answered by the page itself, with no model asked:** the time, where you are, how many people and vehicles there
+  are, how many people wait at the lights, are on crosswalks or are at work indoors (or whether anyone is), how busy
+  it is, your speed, the picture quality, the frame rate, and which model talks to you and whether it runs on this
+  device. "How many people are in the city?" gets "There are 1,204 people in the city right now.", at once and with or
+  without a model, and one line may ask up to four such things ("what time is it, and how many cars are out?"). The
+  questions are fixed sentence patterns (`06_Make_Decisions/screenAsk.ts`), read the same way by the planner, which
+  would otherwise hear a wish in them (it used to answer that one with "More people about, or fewer?"). One word more
+  that changes the question ("what's the time in London?", "how many cars are on this street?", "how many people can
+  you add?") and it is none of them. A question the screen has no answer for yet (no model named, no frame rate) goes
+  on to the conversation.
+
+  **For anything else the model is shown the same facts** at the moment you ask: the city's clock, where you stand (on
+  foot, or at the wheel with your speed), the people in the city (the HUD's Population: the whole crowd, those indoors
+  among them) and the vehicles in the streets, how many of those people wait at lights, are on crosswalks or are at
+  work indoors, the picture quality and frame rate, and which model is answering, in one short paragraph set just
+  before your last message. Both come from the snapshot the HUD last drew from and from the brain readout, so they are
+  what the HUD itself shows. That file is the page's one list of the city's figures (`ScreenNow`, and `cityCounts`
+  for the counts in their order with their words): anything else that shows you a figure of the city outside the
+  HUD is to read it from the same list through the same reader (`App.tsx` `onScreen`), so what Sloane may say and
+  what a card shows cannot differ.
+
+  **The model's reply is then held to it.** As it streams, each clause with a figure in it is read once it is whole, and
+  a reply that states a figure the screen does not show is not said: the model is stopped and the card answers instead
+  with the page's own line ("I would rather not guess at numbers. What your screen shows right now: it is 21:40 in the
+  city, you are on foot at …, with 1,204 people in all (27 waiting at lights, 9 on crosswalks, 320 at work indoors) and
+  96 vehicles in the streets"). The rules, all of them arithmetic and word lists over English text:
+  - a clock time ("21:45", "3 pm", "nine forty in the evening") must be the clock's: the same minute, or the hour
+    alone (the next hour too once the half is past), in 24-hour or 12-hour form, with the right half of the day where
+    one is said;
+  - in a sentence about the city (it names people, vehicles, traffic, frames, workplaces and the like, or your question
+    did), a number of ten or more must say what it counts and be that thing's count on the screen, exactly or rounded
+    to one or two figures ("about 1,200"): with the figures above, "1,204 vehicles", "27 people at work", "96 dogs" and
+    "sixteen stores" are all stopped. "Dozens", "hundreds" or "thousands" must be borne out by a count at least twice
+    that size;
+  - the screen counts the whole city and no one street of it, so a count given to a single place is stopped even where
+    the number is right ("96 vehicles on this street", "at Harbour, there are 27 people waiting"); asked about one
+    place ("how many people are at this intersection?"), a count passes only where it is said to be the whole city's;
+    and your own speed said of the traffic is stopped too;
+  - when you ask how many or how fast of something in the city, or the time, every number in the answer is held to it,
+    however small;
+  - what something could be changed to ("you can set the clock to 20:00") is an offer, claims nothing and passes.
+
+  A figure you said yourself, or one Sloane was let say earlier in the conversation, is hers to repeat of the same
+  thing, and so are the numbers in your place's own name and the city's sixteen workplaces. Numbers under ten outside a
+  direct question, numbers in a sentence that names nothing of the city ("seven days in a week"), digits inside a name
+  (14A, a model file's name) and set phrases ("24/7") are left alone. What the check cannot see: a false sentence with
+  no figure in it ("the streets are empty"), a count spelled some other way ("half the crowd"; the words it knows are
+  English), and how two true counts are said to go together ("27 people waiting, 9 of them on crosswalks"). A true
+  figure in a sentence it cannot follow may be stopped too; you then get the facts instead of the reply. A model's name
+  is put into the block only when it is a plain file or tag name, since a person may have named the file. The console
+  alone has no screen to read: there she is shown no block and her reply is not checked.
+
+  **What this changes was measured** on 26 and 27 December 2026 with four small open models, on a CPU (node-llama-cpp
+  with this page's own prompt and the sampler settings of the apps' own runner), not in a browser. The scenes were
+  invented, the questions English and asked one at a time, so the figures are a guide and not a promise.
+
+  *Does showing a model the facts help?* Fifteen plain questions about the city, asked twice in each of four scenes:
+  120 answers with the facts in the prompt, and the same 120 without. The share that gave the right fact, with its
+  95 % interval:
+
+  | Model | Nothing shown | Shown the screen |
+  | --- | --- | --- |
+  | Qwen2.5 0.5B (16-bit) | 5 % (2 to 11) | 57 % (48 to 65) |
+  | Qwen2.5 1.5B (4-bit) | 3 % (1 to 7) | 84 % (77 to 90) |
+  | Qwen3.5 0.8B (4-bit) | 3 % (1 to 7) | 53 % (44 to 62) |
+  | Qwen3.5 2B (4-bit) | 3 % (1 to 7) | 91 % (84 to 95) |
+
+  So a model shown the facts does far better than one left to guess, and still misses one plain answer in ten at best
+  and nearly half at worst. That is why the page answers the plain questions itself. Published work points the same
+  way: models of 7 billion parameters or fewer, handed a passage that held the answer, failed to give it 85 to 100 %
+  of the time on questions they could not answer alone ([Pandey, 2026](https://arxiv.org/abs/2603.11513)), and a
+  template that copies figures out of a table stated 99 % of them rightly where the neural writers of its day managed
+  47 to 72 % ([Wiseman et al., 2017](https://arxiv.org/abs/1707.08052)).
+
+  *Does the check hold?* Its rules were written from the replies to those questions, so they were tested on new ones:
+  24 other questions, seven of them with no answer on the screen, in three new scenes, put to three of the models. All
+  216 replies were read by eye. 62 stated a wrong or misplaced figure; the check stopped 57 of them (92 %, interval 83
+  to 97) and let five by. It also stopped four of the other 154, which were right. The rules for those nine were
+  written afterwards and have not been tested on new replies. Another 21 replies said something that the screen
+  contradicts with no figure in it ("no one is at work"), which no rule here can see; 15 of them were to questions
+  that the page now answers itself.
+
+  Sloane also remembers you between visits (`onboarding/acquaintance.ts`). She keeps two kinds of note, on this device
+  only, in this page's local storage (key `civic-simulation:sloane-memory:v1`), and nothing a model wrote: that you
+  visited (at most one visit in half an hour, so a reload is not a visit; the last twelve are kept and older ones only
+  counted), and what you ask her to keep. Say "remember that I like the city at night" (or "keep in mind that …",
+  "don't forget that …", "note that …"; without the "that", a note that opens with I, my, we or our, as in "remember
+  my cat is called Miso") and the words after the request are kept as one line of at most 120 characters, the newest
+  eight of them. "What do you remember about me?" reads everything back. "Forget everything" (or "forget me", "delete
+  my notes", "wipe your memory") erases it all, and so does **Forget what you remember** in her Help list, which shows
+  once she keeps something; the turns of this visit's conversation before it are dropped with it, so nothing you told
+  her earlier rides in a later prompt. These are fixed sentence patterns (`06_Make_Decisions/keepsake.ts`), read the
+  same way in two places: the planner calls them talk, so nobody is sent and "remember that I like the rain" changes
+  no weather, and the conversation answers them in the page's own words without asking any model. They work with no
+  model at all, and what is kept or erased never depends on what a model made of your sentence. "Remember to make it
+  night" is still an errand, "don't forget peak graphics" is still a wish for the city, and "forget it" erases
+  nothing. A note passes the 14A screen before it is kept and again each time it is read; erasing and reading back are
+  never refused. In a conversation the model is shown one line after Sloane's framing: your name (from your profile),
+  which visit this is and how long ago the one before was, and the newest four notes in quotes, with the instruction
+  to use it only where it helps; its figures are then hers to say under the check above. Every note is hash-chained
+  (SHA-256 over the note and the hash before it, `integrity.ts`): a ledger that was edited, cut or planted in storage
+  is read only as far as it verifies, the rest is left out, and her read-back says that something did not check out.
+  The chain holds no secret, so it catches damage and careless edits, not someone who can write this page's storage
+  and redo it; the 14A screen at every read is what keeps a planted note's words out of a prompt.
+
+  **Her notes stay on this device.** A model that runs here (the one in this page or in the app, or a server on this
+  machine) is shown the line. The Claude gateway, and a model Ollama runs on its own cloud, get the conversation without
+  it, without the turns in which you asked her to remember something or to say what she remembers, and without any
+  reply that a model here made with the notes in sight, since it may repeat them. While ElevenLabs says her lines aloud
+  (Speech, below), no model is shown the notes, and her own answers about them are said by the browser's voice instead.
+  Two open tabs of the city share the notes: what you erase in one is gone in the other, and is never written back.
+  What to know before you tell her something: the rest of what you say goes wherever the conversation goes; a server on
+  this machine that hands its prompts on to a service elsewhere hands the line on too, and the page cannot see that; the
+  notes sit in this browser's storage, which any page of the same web address can read; your name stays with your
+  avatar (**Change my name** on her card) and "forget everything" does not erase it; where the browser refuses storage
+  she says the note lasts for this visit only; and the console alone keeps nothing and reads none of it. How the line
+  changes what a small model says has not been measured here. Published work finds that models given a memory tend to
+  bring it up where it is not wanted ([Hu et al., 2026](https://arxiv.org/abs/2601.13722)), which is why the line tells
+  hers to use it only where it helps.
+
+  The field stays open for
   the next turn: anything that maps to the city ("make it night") is a goal again, a wish to send someone ("send
   scouts") sends them, and what maps to nothing else is the conversation's next turn. While a reply is on its way the
   next message waits in the field (a heard one too) and **Stop** ends the ask; a reply that lands while the card is put
@@ -1663,8 +1789,8 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
   its graphics, as the engine sized the city for at boot; the picture tier the city runs at now (it follows the
   quality governor), with a bar from Lite to Peak; and Sloane as the brain readout has her: *Thinking on this device*
   (the model kept in this page, or the one the app carries), *Thinking with a model on this machine* (a model server
-  here), *Thinking off this machine* (the gateway), else her default model's progress while it comes, else *Ready to
-  plan*, which her scripted planner always is. The row's title is the readout's whole line, the same one `ask` prints
+  here), *Thinking off this machine* (the gateway, or a model Ollama runs on its own cloud), else her default model's
+  progress while it comes, else *Ready to plan*, which her scripted planner always is. The row's title is the readout's whole line, the same one `ask` prints
   as its brain row. Reading it asks nothing of the network or the model. It has **no
   close button, no skip and no key that puts it away**; the card says so. Sloane says each line aloud when the sound is on, and the configured model may reword a
   line when it answers in time and keeps the key or command the line needs.
@@ -3746,7 +3872,7 @@ the OS media carry none. The city works exactly the same without any of them.
 - **The brain row: which brain Sloane is using.** `ask` alone, in the city's console and in the console alone, also
   prints a `brain` row right after the provider (and `found`) rows: one plain line saying which brain answers Sloane
   (a model server on this machine, with its address and model; the gateway to the Claude API, which answers from off
-  this machine and is never called local; the model the app carries; the model file kept in this page; or the
+  this machine and is never called local, nor is a model Ollama runs on its own cloud; the model the app carries; the model file kept in this page; or the
   scripted planner, when nothing answered at the last look and nothing kept since will answer the next, when
   `ask provider scripted` chose it, or when the model chosen cannot run here, which the row says with why: the app's
   runner failed, this page is not in an app that runs one, it cannot run a model, or it keeps no model file). Under
@@ -4099,6 +4225,24 @@ macOS app's model, below).
   ask. From the Menu or a drop, what happened is a toast titled "Model file"; from the console, a `file` row. Where
   this page cannot run the model (Which browsers, below), nothing is kept: the Menu has no Model file item, and `ask
   file` or a drop says why without opening the picker or copying anything.
+
+  A model file's header can state its licence (the keys `general.license` and, for a licence with a name of its own,
+  `general.license.name`, which a converter copies from the model's card). When you keep a file of your own, the line
+  that says it is kept ends with what its header states (`09_Cognition/gguf.ts` `licenceLine`), one of four:
+  - "its file states its licence as apache-2.0";
+  - "its file states no licence, so ask whoever published it for its terms";
+  - "its file states a licence of its own without naming it, so read its terms where you got the file";
+  - "its file states its licence as cc-by-nc-4.0, which by its name limits commercial use: read its terms before you
+    use it for anything you sell", where the name alone says so: a Creative Commons NonCommercial licence, or a name
+    with non-commercial, research or non-production in it.
+
+  `ask` shows the same in a `licence` row for the chosen file. It is the file's own statement, read and repeated: the
+  page does not check that it is true and does not read the licence's terms, and a licence whose limits its name does
+  not show is not marked, so the line is a prompt to read the terms, never a clearance. Only a short plain name is
+  printed (letters, digits, spaces and `. _ + -`, 48 characters at most); anything else under those keys counts as a
+  licence stated without a name. A file kept by a build before this one has no `licence` row until you forget it and
+  keep it again. The model the page gets for itself (below) has none either: its licence is this repository's own
+  record (`third_party/`), not a line read from its header.
 - **The site's model** (`09_Cognition/siteModel.ts`, `tools/web/siteModel.mjs`). The web copy serves one model beside
   its page, so a visitor with no model server and no model file can still talk to Sloane: Qwen2.5 0.5B Instruct at
   Q4_K_M (`Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`, 397,808,192 bytes, about 0.4 GB), a GGUF file quantized with an
@@ -4497,7 +4641,8 @@ macOS app's model, below).
   Unlocked, `ask` alone shows the provider, a server row reading `none: the model runs in this page`, the file
   chosen, `think`, a `runtime` row (whether this browser runs it and on how many threads, then where it runs or would,
   its context and how long the load took, and any warning) and a `storage` row (`kept in this page`, `copying 42%`, or
-  `this visit only:` and why), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
+  `this visit only:` and why), for a file of your own a `licence` row (what its header states as its licence:
+  Choosing the file, above), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
   the model's thinking on or off for each answer (off unless you turn it on; a model whose template has no switch for
   it ignores it). `ask connect inpage` takes no address and no key.
 - **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has
@@ -4727,7 +4872,8 @@ with the product: you run your own server under its own licence, and the city wo
   `say voice <name or id>` picks the voice (a name is looked up first), `say model <id>` the model
   (`eleven_turbo_v2_5` unless you change it). `say provider local` goes back to the local server, whose settings are
   kept separately. A refused key, an unknown voice, an answer that is not audio or a gateway that is down each come
-  back as one sentence.
+  back as one sentence. Every line it says goes to ElevenLabs, but for those that hold what Sloane keeps of you, which
+  she never hands to it (Talk to Sloane, above).
 - **Each agent their own voice.** A hired agent on your roster (see The character customizer) whose voice is a
   provider voice name speaks `say` in it; the provider's chosen voice is untouched.
 - **What it cannot do.** It talks only to a loopback address, and any other is refused before anything is sent.

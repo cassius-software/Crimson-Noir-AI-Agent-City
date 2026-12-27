@@ -183,9 +183,11 @@ export interface Mind {
    * only); `key`: the network provider's key, masked (null: none set); `effort`: how hard it works (absent: its default).
    * `runtime` and `storage`: for a model run in this page (09_Cognition/inPage.ts), what runs it and how, and where its
    * file is kept, one line each (absent for a model behind a server); `runtime` for the model the app runs itself
-   * (09_Cognition/nativeMind.ts): how it ran the last answer.
+   * (09_Cognition/nativeMind.ts): how it ran the last answer. `licence`: for a file a person chose and kept in this
+   * page, what its own header states as its licence, one line (09_Cognition/gguf.ts licenceLine; absent where the
+   * page never read it).
    */
-  settings(): { server: string; model: string | null; think?: boolean; api?: string; provider?: string; key?: string | null; effort?: string; cache?: string; fallback?: string; scripted?: string; auto?: string; found?: string; resolved?: string; runtime?: string; storage?: string; fit?: string }
+  settings(): { server: string; model: string | null; think?: boolean; api?: string; provider?: string; key?: string | null; effort?: string; cache?: string; fallback?: string; scripted?: string; auto?: string; found?: string; resolved?: string; runtime?: string; storage?: string; fit?: string; licence?: string }
   setServer(url: string): string
   setModel(name: string): string
   /** Whether the model reasons before it answers; returns the new value. Absent: the mind has no such switch. */
@@ -231,6 +233,14 @@ export interface AnswerRequest {
    * bound to no one, carries no steering and never acts. Absent or false: the prompt is as it was.
    */
   talk?: boolean
+  /**
+   * The prompt for a model on this device, where that says more than `prompt`: Sloane's conversation with what she keeps
+   * of the person (onboarding/voice.ts sloaneChat), which stays on this device. The providers whose model runs here ask
+   * for it and send it (09_Cognition/localCompute.ts promptHere), and the asking tells the host that the reply may
+   * repeat it; the gateway to the Claude API sends `prompt`, and so would any that does not know this field, so a slip
+   * can only leave the notes out, never send them away. Absent: `prompt` is all there is.
+   */
+  homePrompt?: () => string
   /**
    * This request's own phase until its first word, as the model in this page reports it (09_Cognition/inPage.ts: its
    * turn behind another answer, its load, the share of the prompt read), and null once the first word comes or the
@@ -549,6 +559,8 @@ export interface MindStatus {
   /** A model run in this page (or by the app itself: runtime only): what runs it and how, and where its file is kept, one line each (absent for a server). */
   readonly runtime?: string
   readonly storage?: string
+  /** What the header of the chosen file kept in this page states as its licence, one line (09_Cognition/gguf.ts licenceLine; absent where the page never read it). */
+  readonly licence?: string
   /** Which brain Sloane is using and how her default model stands, one plain line (09_Cognition/brainReadout.ts where; absent until the page binds a readout). */
   readonly brain?: string
   readonly installed: readonly string[] | null
@@ -1174,14 +1186,14 @@ export type MindKnob = 'model' | 'server' | 'think' | 'api' | 'provider' | 'key'
  */
 export function mindStatus(mind: Mind): Promise<MindStatus> {
   const base = () => {
-    const { server, model, think, api, provider, key, effort, cache, fallback, scripted, auto, resolved, runtime, storage, fit } = mind.settings()
+    const { server, model, think, api, provider, key, effort, cache, fallback, scripted, auto, resolved, runtime, storage, fit, licence } = mind.settings()
     const brain = readBrain()
     return {
       ...(brain.provider !== null && { brain: brain.where }),
       server, model, ...(think !== undefined && { think }), ...(api !== undefined && { api }),
       ...(provider !== undefined && { provider }), ...(key !== undefined && { key }), ...(effort !== undefined && { effort }), ...(cache !== undefined && { cache }),
       ...(fallback !== undefined && { fallback }), ...(scripted !== undefined && { scripted }), ...(auto !== undefined && { auto }), ...(resolved !== undefined && { resolved }),
-      ...(runtime !== undefined && { runtime }), ...(storage !== undefined && { storage }), ...(fit !== undefined && { fit }),
+      ...(runtime !== undefined && { runtime }), ...(storage !== undefined && { storage }), ...(fit !== undefined && { fit }), ...(licence !== undefined && { licence }),
     }
   }
   return mind.installed().then(

@@ -17,6 +17,76 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Sloane remembers you between visits.** Until now she kept her voice settings and nothing else, so every visit
+  began with a stranger. She now keeps a small ledger on this device (`onboarding/acquaintance.ts`, in the page's
+  local storage under `civic-simulation:sloane-memory:v1`): that you visited (one visit at most in half an hour, the
+  last twelve kept, older ones counted), and what you ask her to keep. "Remember that I like the city at night" keeps
+  the words as a note (120 characters, the newest eight), "what do you remember about me?" reads everything back,
+  and "forget everything", or **Forget what you remember** in her Help list, erases it and drops the visit's earlier
+  turns from her prompt; a second open tab neither shows nor writes back what you erased in the first. Those sentences
+  are fixed patterns (`06_Make_Decisions/keepsake.ts`) that the planner reads as talk and the conversation answers in
+  the page's own words with no model asked, so they work where no model answers and nothing kept or erased depends on a
+  model's reading; "remember to make it night" stays an errand and "forget it" erases nothing. A note passes the 14A
+  screen before it is kept and at every read. In a conversation her prompt carries one line after her framing: your
+  name, which visit this is and when the one before was, and the newest four notes. Notes are hash-chained, and a
+  ledger edited or planted in storage is read only as far as it verifies; the chain holds no secret, so it catches
+  damage, not someone able to rewrite the page's storage. **The notes stay on this device:** only a model that runs here
+  is shown that line. The Claude gateway and a model Ollama runs on its own cloud get the conversation without it and
+  without any reply that may repeat it, and while ElevenLabs says her lines no model is shown it and the browser's voice
+  says her answers about it. A server on this machine that hands its prompts on is beyond what the page can see. The
+  console alone keeps and reads nothing. Unit tests hold the ledger, the patterns, the planner's reading and the chat,
+  and follow a note over the real router by every road to the gateway; the browser smoke's site-model scenario keeps a
+  note, reads it back after a reload and erases it from her Help. What the line does to a small model's replies is not
+  measured.
+
+- **What Sloane says about the city is what your screen shows.** In conversation Sloane was a small model with her
+  framing and the last eight turns and nothing of the city, so she could only guess at the time or how many people are
+  about; and most plain questions never reached her, because the planner heard a wish in them ("How many people are in
+  the city?" got "More people about, or fewer?"). Now, in the city:
+  - a plain question about what the screen shows (the time, where you are, how many people and vehicles, how many wait
+    at lights, are on crosswalks or are at work indoors, or whether anyone is, how busy it is, your speed, the picture
+    quality, the frame rate, which model talks and whether it runs on this device) is answered by the page itself, at
+    once, with no model asked and whether or not there is one (`06_Make_Decisions/screenAsk.ts`,
+    `onboarding/screenNow.ts` `factLine`);
+  - for anything else her prompt carries one short paragraph of the same facts, read from the snapshot the HUD last
+    drew from and set just before your last message, so the framing and the older turns stay a prefix a runtime has
+    already read;
+  - her reply is checked against them as it streams. A clock time that is not the clock's, a count of ten or more in a
+    sentence about the city that the screen does not show (exact, or rounded to one or two figures), a count said of
+    the wrong thing (the 1,204 people called vehicles) or of one place (the screen counts the whole city, so "96
+    vehicles on this street" is stopped too), a "thousands" no count bears out, or, to a question that asks how many or
+    how fast, any number the screen does not bear out, stops the model, and the card answers with the page's own line of
+    what the screen shows. Ordinary talk, offers ("you can set the clock to 20:00"), the person's own figures and names
+    with digits in them pass.
+
+  Measured with four small models (0.5 to 2 billion parameters) on a CPU, in invented scenes: shown the facts, they
+  gave the right one in 53 to 91 of 100 plain questions, against 3 to 5 of 100 without. In a second test on new
+  questions, 216 replies read by eye held 62 with a wrong or misplaced figure; the check stopped 57 of them, and four
+  replies that were right. The rules for those nine came after and are not measured. The MANUAL has the method and the
+  limits ("Onboarding and the spatial HUD").
+
+  `screenNow.ts` is now the page's one list of the city's figures (`cityCounts` gives the counts in one order with
+  their words, `App.tsx` `onScreen` is the one reader), for any card that shows them to share. The check is arithmetic
+  and word lists over English text: a false sentence with no figure in it passes. The console alone, which runs no
+  city, is unchanged. Unit tests hold the questions, the answers, the block, the reading of figures, the rules and the
+  stop, and the browser smoke's site-model scenario asks how many people are in the city and compares the answer with
+  the HUD's count; no browser check asks a real model a question about the city.
+
+- **A model file of your own says what licence it states.** A GGUF file's header can carry its licence
+  (`general.license`, and `general.license.name` for a licence with a name of its own). The page now reads both when
+  you keep a file of your own (Menu › Model file, a drop, `ask file`), and the line that says the file is kept ends
+  with what the header states: its licence by name, that it states none ("ask whoever published it for its terms"),
+  that it states one without a name, or, where the name alone says so (a Creative Commons NonCommercial licence, or
+  a name with non-commercial, research or non-production in it), that it "by its name limits commercial use: read its
+  terms before you use it for anything you sell". `ask` shows the same in a `licence` row, kept with the model
+  (`meta.json`), so it is there on the next visit. It is the file's own statement, repeated: the page checks neither
+  that it is true nor what the licence asks, and marks no limit a name does not show. Only a short plain name is
+  ever printed from a file; anything else counts as a licence stated without a name. The model the page gets for
+  itself is unchanged and shows no such row (its licence is the repository's record in `third_party/`), and a file
+  kept by an earlier build shows the row once it is forgotten and kept again. Unit tests hold the reading, the four
+  sentences, the kept record and the console row; the browser smoke's `inpage` scenario checks the kept line and the
+  row after a reload, and `lite` and `pwa` the phone's toast.
+
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
@@ -54,6 +124,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
 
 ### Fixed
+
+- **The brain row and Sloane's label say when a model runs elsewhere.** With one of Ollama's cloud models chosen by name
+  (`gpt-oss:120b-cloud`), `ask` called it a model server on this machine and the first walk's card said *Thinking with
+  a model on this machine*. The server is; the model is not. The row now says that it runs on Ollama's own cloud, off
+  this machine, the card says *Thinking off this machine*, and Sloane, asked which model talks, says that it does not
+  run on this device (`09_Cognition/brainReadout.ts` `local`).
 
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it

@@ -80,7 +80,10 @@ export interface BrainReadout {
    * model, or keeps no model file): 'scripted', and `where` says why.
    */
   readonly brain: Brain | null
-  /** The brain is a model on this device: a server on this machine (not the gateway), the app's model or the page's. */
+  /**
+   * The brain is a model on this device: a server on this machine (not the gateway, nor a model Ollama runs on its own
+   * cloud), the app's model or the page's.
+   */
   readonly local: boolean
   /** The brain is the gateway to the Claude API, which answers from off this machine (never called local). */
   readonly gateway: boolean
@@ -136,6 +139,9 @@ export interface BrainFacts {
   readonly site: SiteFacts | null
   readonly job: SiteJobState | null
 }
+
+/** Ollama's names for models it runs on its own cloud (localCompute.ts CLOUD, to which a test holds this): the server is on this machine, the model is not. */
+const CLOUD = /[:-]cloud$/i
 
 /** The readout before anything is bound: nothing known yet. */
 export const BRAIN_UNKNOWN: BrainReadout = Object.freeze({
@@ -258,6 +264,7 @@ export function buildBrain(f: BrainFacts): BrainReadout {
   const gateway = answering === 'claude'
   const server = brain === 'server' ? f.server : null
   const model = brain === 'server' || brain === 'page' ? f.model : brain === 'app' ? f.native?.file ?? null : null
+  const cloud = brain === 'server' && !gateway && model !== null && CLOUD.test(model)
   const named = model !== null ? ` (${model})` : ''
   const what = chosen === 'app' ? 'the model this app carries' : 'the model kept in this page'
   const head = brain === null ? (auto && f.look.looking ? 'Sloane is looking for a model on this machine'
@@ -267,6 +274,7 @@ export function buildBrain(f: BrainFacts): BrainReadout {
           : `Sloane's brain is not known: the ${f.provider} provider is not one this readout knows`)
     : cannot !== null ? `Sloane is set to ${what}, but it cannot run here (${cannot}): the scripted planner answers`
       : gateway ? `Sloane answers through the gateway at ${server}${named}, which asks the Claude API off this machine`
+        : cloud ? `Sloane answers with ${answering} at ${server}${named}, which runs that model on its own cloud, off this machine`
         : brain === 'server' ? `Sloane answers with ${answering} at ${server}${named}, a model server on this machine`
           : brain === 'app' ? `Sloane answers with the model this app carries${named}, run by the app on this device`
             : brain === 'page' ? `Sloane answers with the model kept in this page${named}, run on this device`
@@ -276,7 +284,7 @@ export function buildBrain(f: BrainFacts): BrainReadout {
     provider: f.provider,
     settled: brain !== null,
     brain,
-    local: brain === 'app' || brain === 'page' || (brain === 'server' && !gateway),
+    local: brain === 'app' || brain === 'page' || (brain === 'server' && !gateway && !cloud),
     gateway,
     server,
     model,

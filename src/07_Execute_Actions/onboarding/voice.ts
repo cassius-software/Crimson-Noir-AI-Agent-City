@@ -11,13 +11,18 @@
  * applied here), so the onboarding never waits on a model, never loses a question and never shows a refused word.
  * It is also Sloane in conversation (sloaneChat): talk on the card (intent.ts Brief.chat) put to the same mind with
  * Sloane's framing, streamed back under the same screen, never acting, and `none` with the router's reason where no
- * model answers, so the card can say so plainly instead of refusing. And it is the people of the street in conversation
- * (personChat): the person the player stops to talk with answers in their own framing (08_Swarm/talkLines.ts
- * personPrompt) through the same road and the same screen (converse), shorter still (PERSON_MAX, PERSON_SENTENCES), with
- * no echoed name and no next turn made up for the player, never acting, and `none` at once where the host says the
- * model is not warm and cheap enough to spend on a passer-by, so the script answers instead. A passer-by's request is
- * kept on this device (09_Cognition/router.ts RouterRequest `cloud: false`), so the router never hands it to the claude
- * provider, whatever it has found.
+ * model answers, so the card can say so plainly instead of refusing. In the city a plain question about what the
+ * person's screen shows is answered from the screen itself, and for anything else she is shown it and held to it
+ * (screenNow.ts: the page's own answers, the block in her prompt, and the check that stops a reply stating a figure the
+ * screen does not show). What she remembers of the person from earlier visits is set after her framing
+ * (acquaintance.ts), for a model on this device only; words about that memory ("remember that ...", "forget
+ * everything", "what do you remember about me?": 06_Make_Decisions/keepsake.ts) are answered from her notes and reach
+ * no model. And it is the people of the street in conversation (personChat): the person the player stops to talk with
+ * answers in their own framing (08_Swarm/talkLines.ts personPrompt) through the same road and the same screen
+ * (converse), shorter still (PERSON_MAX, PERSON_SENTENCES), with no echoed name and no next turn made up for the player,
+ * never acting, and `none` at once where the host says the model is not warm and cheap enough to spend on a passer-by,
+ * so the script answers instead. A passer-by's request is kept on this device (09_Cognition/router.ts RouterRequest
+ * `cloud: false`), so the router never hands it to the claude provider, whatever it has found.
  * What breaks if it is removed? The concierge has only its script (which is fine), the configured backend is unused
  * until the console asks it something, nobody answers talk on Sloane's card, and the people of the street have only
  * their scripted lines.
@@ -25,8 +30,12 @@
 import { heldBack } from '../../02_Define_The_Rules/conduct.ts'
 import { admitWords } from '../../02_Define_The_Rules/ring0Gate.ts'
 import { actionCut } from '../../06_Make_Decisions/actions.ts'
+import { memoryAsk } from '../../06_Make_Decisions/keepsake.ts'
+import { screenAsk } from '../../06_Make_Decisions/screenAsk.ts'
 import type { RouterRequest } from '../../09_Cognition/router.ts'
 import type { Mind } from '../operator.ts'
+import type { Acquaintance } from './acquaintance.ts'
+import { factLine, groundedLine, nowLine, settled, ungrounded, type ScreenNow } from './screenNow.ts'
 
 /** Something that says a line: the words to show for it. */
 export interface Voice {
@@ -123,17 +132,26 @@ export function modelVoice(mind: Mind, keep: (line: string) => readonly string[]
   }
 }
 
-/** One turn of the conversation on Sloane's card: the person's words, or Sloane's reply as shown. */
-export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: string }
+/**
+ * One turn of the conversation on Sloane's card: the person's words, or Sloane's reply as shown. `home`: a reply that
+ * says, or may say, what she keeps of the person (ChatResult `home`), so no prompt that leaves this device carries it.
+ */
+export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: string; readonly home?: true }
 /**
  * How one reply ended. `said`: the model's words, screened and cut to CHAT_MAX. `none`: no model answers this page (the
  * router found no server and no kept file, or the scripted provider is set), with the router's reason. `slow`: the model
  * timed out, with which wait ran out (the first piece, a stall: the runtime's own words). `held`: the 14A screen stopped
  * the model's words (nothing of them is shown). `refused`: the person's own words failed the 14A screen, so no model was
- * asked (as the operator tier disengages). `failed`: anything else, with why.
+ * asked (as the operator tier disengages). `failed`: anything else, with why. A `said` with `stray` is not the model's
+ * reply: the model stated a figure the person's screen does not show (`stray` names it, screenNow.ts ungrounded), so
+ * the text is the page's own line of what the screen does show. A `said` with `fresh` is her line that she has
+ * forgotten everything (acquaintance.ts forget): the host drops the turns before it, so nothing she was told earlier
+ * in the visit rides in a later prompt. A `said` with `home` says or may repeat what she keeps of the person (the
+ * page's own answer about her notes, or the reply of a model here that was shown them), so it stays on this device: the
+ * host marks its turn so (ChatTurn) and has it spoken only by a voice made here (speaker.ts).
  */
 export type ChatResult =
-  | { readonly kind: 'said'; readonly text: string }
+  | { readonly kind: 'said'; readonly text: string; readonly stray?: string; readonly fresh?: true; readonly home?: true }
   | { readonly kind: 'none'; readonly why: string }
   | { readonly kind: 'slow'; readonly why: string }
   | { readonly kind: 'held' }
@@ -181,18 +199,29 @@ const FRAMING: Readonly<Record<ChatPlace, readonly string[]>> = Object.freeze({
   ],
 })
 
+/** One turn as the model is shown it: who spoke, and their words on one line, cut at TURN_MAX. */
+const turnLine = (t: ChatTurn): string => `${t.who === 'you' ? 'Person' : 'Sloane'}: ${t.text.replace(/\s+/g, ' ').trim().slice(0, TURN_MAX)}`
+
 /**
  * Sloane's framing for a conversation and the turns so far. In the city (her card): who she is, what the city can do
  * when asked (the city's planner acts on what the person asks). In the console alone: no city runs there and nothing
- * can change, so she offers no change to it.
+ * can change, so she offers no change to it. With `now` (the city alone): what the person's screen shows at this ask
+ * (screenNow.ts nowLine), set just before their last turn, so their words are still the last thing she reads and the
+ * framing and the older turns stay the prefix a runtime has read before. With `remembered` (the city alone): what she
+ * knows of the person from earlier visits (acquaintance.ts rememberedLine), set after her framing, where it is the
+ * same at every turn of a visit and so part of that prefix.
  */
-export function chatPrompt(turns: readonly ChatTurn[], where: ChatPlace = 'city'): string {
-  const said = turns.slice(-CHAT_TURNS).map((t) => `${t.who === 'you' ? 'Person' : 'Sloane'}: ${t.text.replace(/\s+/g, ' ').trim().slice(0, TURN_MAX)}`)
+export function chatPrompt(turns: readonly ChatTurn[], where: ChatPlace = 'city', now: ScreenNow | null = null, remembered = ''): string {
+  const said = turns.slice(-CHAT_TURNS).map(turnLine)
+  const block = now !== null && where === 'city' ? [nowLine(now)] : []
   return [
     ...FRAMING[where],
+    ...(remembered !== '' && where === 'city' ? [remembered] : []),
     '',
     'The conversation so far:',
-    ...said,
+    ...said.slice(0, -1),
+    ...block,
+    ...said.slice(-1),
     'Sloane:',
   ].join('\n')
 }
@@ -319,29 +348,123 @@ export function personWords(text: string, name: string): string {
  * model and shows nothing of the reply), cut at the first action line by the parser's own reading (a conversation never
  * acts: the planner does, from what the person asks) and at CHAT_MAX, and screened whole once more at the end. Until
  * the first words, the request's own phase (AnswerRequest.onPhase: the model in this page waiting for another answer,
- * loading, reading the prompt; never another request's) goes to `onPhase`, so a slow phone shows that it is working. The router's own waits bound the reply (the first piece, a stall, a load in
- * this page), so nothing here times it out: a model loading in this page is never stopped by a deadline of Sloane's;
- * one that runs out is `slow` with the runtime's words. `live` is asked at every reply: false (the scripted provider
- * is set) answers `none`. `where` picks her framing (chatPrompt): her card in the city, or the console alone.
+ * loading, reading the prompt; never another request's) goes to `onPhase`, so a slow phone shows that it is working.
+ * The router's own waits bound the reply (the first piece, a stall, a load in this page), so nothing here times it out:
+ * a model loading in this page is never stopped by a deadline of Sloane's; one that runs out is `slow` with the
+ * runtime's words. `live` is asked at every reply: false (the scripted provider is set) answers `none`. `where` picks
+ * her framing (chatPrompt): her card in the city, or the console alone. The city (`city`) gives her two things more:
+ * - `screen` reads what the person's screen shows now (screenNow.ts). A plain question about it
+ *   (06_Make_Decisions/screenAsk.ts) is answered from that reading at once, whether or not any model is live. For
+ *   anything else she is shown it, each step of her reply is checked against it, and a reply that states a figure it
+ *   does not hold is stopped and answered with the page's own line of what the screen shows (`said`, with `stray`
+ *   naming the figure);
+ * - `memory` is what she keeps of the person between visits (acquaintance.ts). A turn that asks her to remember
+ *   something, to forget everything or to say what she remembers (06_Make_Decisions/keepsake.ts) is answered from it at
+ *   once, whether or not any model is live. In any other turn a model on this device is sent it after her framing, and
+ *   a model elsewhere (the Claude gateway, a model Ollama runs on its cloud) the same conversation without it, and
+ *   without the turns that say or may repeat it (AnswerRequest `homePrompt`, outward, ChatTurn `home`). While a service
+ *   elsewhere says her lines aloud (`away`), no model is sent it.
  */
-export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: ChatPlace = 'city'): Chat {
+export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: ChatPlace = 'city', city: ChatCity = {}): Chat {
   return {
-    reply: async (turns, signal, onText, onPhase) => converse(mind, live, chatPrompt(turns, where), chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase),
+    reply: async (turns, signal, onText, onPhase) => {
+      const { screen, memory, name, away } = where === 'city' ? city : ({} as ChatCity)
+      // Words about her memory of the person are answered from her notes, in the page's own words: no model is asked,
+      // so what is kept and what is erased never depends on what a model made of the sentence. A note passes the 14A
+      // screen first, as every turn does, and a refused one is never kept. Erasing and reading back are fixed
+      // sentences with nothing to screen, and are never refused for what an earlier turn said: a person can always
+      // have her notes read out or erased.
+      const last = turns.at(-1)
+      const wants = memory && last?.who === 'you' ? memoryAsk(last.text) : null
+      if (memory && last && wants) {
+        if (wants.kind === 'keep' && !admitWords(last.text).admitted) return { kind: 'refused' }
+        if (signal.aborted) return { kind: 'failed', why: 'stopped' }
+        if (wants.kind === 'forget') return { kind: 'said', text: memory.forget(), fresh: true, home: true }
+        return { kind: 'said', text: wants.kind === 'keep' ? memory.keep(wants.note) : memory.recall(who(name)), home: true }
+      }
+      // What the screen shows, read once at the ask: the block she is shown and the facts her reply is held to are the
+      // same reading. A screen that cannot be read is no screen (the reply goes unchecked, as in the console alone).
+      let now: ScreenNow | null = null
+      if (screen) {
+        try {
+          now = screen()
+        } catch {
+          now = null
+        }
+      }
+      // A plain question about what the screen shows ("how many people are in the city?") is answered from that reading
+      // in the page's own words: no model is asked, so the figure is the screen's whichever model is set, and whether
+      // or not any is. One the screen has no fact for (no model named yet) goes on to the conversation.
+      const facts = now !== null && last?.who === 'you' ? screenAsk(last.text) : null
+      const line = now !== null && facts !== null ? factLine(facts, now) : null
+      if (line !== null) return signal.aborted ? { kind: 'failed', why: 'stopped' } : { kind: 'said', text: line }
+      // What she keeps of the person stays on this device: a model that runs here asks for the prompt with the notes in
+      // it, which marks its reply as one that may repeat them; any other is sent the same conversation without them. So
+      // is every model while a service elsewhere says her lines aloud: what no model was shown, no reply can hold.
+      let remembered = ''
+      try {
+        remembered = away?.() === true ? '' : memory?.remembered(who(name)) ?? ''
+      } catch {
+        remembered = ''
+      }
+      const prompt = chatPrompt(memory ? outward(turns) : turns, where, now)
+      const withNotes = remembered === '' ? prompt : chatPrompt(turns, where, now, remembered)
+      let home = false
+      const put = withNotes === prompt ? { prompt } : { prompt, homePrompt: () => { home = true; return withNotes } }
+      const said = await converse(mind, live, put, chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null ? undefined : grounding(now, turns, remembered))
+      return home && said.kind === 'said' && said.stray === undefined ? { ...said, home: true } : said
+    },
   }
 }
 
 /**
+ * The turns any model may be sent: what the person asked of her notes ("remember that ...", "what do you remember about
+ * me?": keepsake.ts) and every reply of hers that says or may repeat them (ChatTurn `home`) are left out.
+ */
+const outward = (turns: readonly ChatTurn[]): readonly ChatTurn[] => turns.filter((t) => (t.who === 'you' ? memoryAsk(t.text) === null : t.home !== true))
+
+/**
+ * What Sloane has in the city and not in the console alone: `screen` reads what the person's screen shows now
+ * (screenNow.ts), `memory` is what she keeps of the person between visits (acquaintance.ts), `name` reads the name
+ * they gave her (the profile's; '' when none), and `away` says whether a service off this device says her lines aloud
+ * now (speaker.ts saysAway).
+ */
+export interface ChatCity { readonly screen?: () => ScreenNow | null; readonly memory?: Acquaintance; readonly name?: () => string; readonly away?: () => boolean }
+
+/** The person's name as the host gives it now; '' when it gives none or cannot. */
+function who(name: (() => string) | undefined): string {
+  try {
+    return name?.() ?? ''
+  } catch {
+    return ''
+  }
+}
+
+/** What holds a reply to the screen (converse): the figure a reply strays to, if any, and the line said in its place. */
+interface Grounding { stray(words: string): string | null; readonly instead: string }
+
+/** The screen's check for one ask: the turns she was shown and what she remembers of the person are hers to repeat, and the person's last turn says what was asked. */
+function grounding(now: ScreenNow, turns: readonly ChatTurn[], remembered = ''): Grounding {
+  const shown = [remembered, ...turns.slice(-CHAT_TURNS).map(turnLine)].join('\n')
+  const asked = turns.findLast((t) => t.who === 'you')?.text ?? ''
+  return { stray: (words) => ungrounded(words, now, shown, asked), instead: groundedLine(now) }
+}
+
+/**
  * One reply in a conversation, Sloane's or a passer-by's, over the page's mind as sloaneChat tells it: `live` asked
- * first, the person's last `keep` turns screened (`refused` asks nothing), `prompt` asked as talk bound to no one, each
+ * first, the person's last `keep` turns screened (`refused` asks nothing), `put` asked as talk bound to no one, each
  * streamed step made a reply by `cut` in whole words (chatSoFar) and screened (`held` stops the model and shows
  * nothing), the model stopped at an action line or once past `max`, and the whole reply cut and screened once more. No
  * deadline of its own: the router's waits bound it, and the caller's `signal` stops it. `cloud` false keeps the request
  * on this device (09_Cognition/router.ts RouterRequest): the router never hands it to the claude provider, and with
- * nothing else to answer it fails 'offline', which is `none`.
+ * nothing else to answer it fails 'offline', which is `none`. `ground` (Sloane in the city) holds the reply to the
+ * person's screen: a step that states a figure the screen does not show stops the model, shows nothing more, and the
+ * reply is `ground.instead`.
  */
 async function converse(
-  mind: Mind, live: () => boolean, prompt: string, cut: (text: string) => string, max: number, keep: number, cloud: boolean,
+  mind: Mind, live: () => boolean, put: Pick<RouterRequest, 'prompt' | 'homePrompt'>, cut: (text: string) => string, max: number, keep: number, cloud: boolean,
   turns: readonly { readonly who: string; readonly text: string }[], signal: AbortSignal, onText?: (soFar: string) => void, onPhase?: (phase: string | null) => void,
+  ground?: Grounding,
 ): Promise<ChatResult> {
   let asks = false
   try {
@@ -359,6 +482,8 @@ async function converse(
   let shown = ''
   let held = false
   let full = false
+  /** The figure the reply strayed to (ground.stray), once it has. */
+  let stray: string | null = null
   // The phase until the first piece of text; the host's line is never the reply's failure.
   let phase: string | null = null
   const tell = (next: string | null): void => {
@@ -370,10 +495,10 @@ async function converse(
       // the card's line, not the reply's
     }
   }
-  const ask: RouterRequest = { tethers: [], signal: ctl.signal, prompt, talk: true, cloud, onPhase: (p) => { if (!text) tell(p) } }
+  const ask: RouterRequest = { tethers: [], signal: ctl.signal, ...put, talk: true, cloud, onPhase: (p) => { if (!text) tell(p) } }
   try {
     const answer = await mind.answer(ask, (p) => {
-      if (p.kind !== 'text' || held || full) return
+      if (p.kind !== 'text' || held || full || stray !== null) return
       if (!text) tell(null)
       text += p.text
       const words = chatSoFar(text, cut)
@@ -382,19 +507,28 @@ async function converse(
         ctl.abort(new Error('the 14A screen stopped the reply'))
         return
       }
+      // Held to the screen: a figure whose clause is still open may be growing, or not have said yet what it counts,
+      // so it is neither judged nor shown until the clause is whole (screenNow.ts settled).
+      const sure = ground ? settled(words) : words
+      stray = ground?.stray(sure) ?? null
+      if (stray !== null) {
+        ctl.abort(new Error('the reply states a figure the screen does not show'))
+        return
+      }
       // At an action line, or past the cap (the words shown are already cut to it): enough, and the model stops.
       if (actionCut(text) >= 0 || text.replace(/\s+/g, ' ').trim().length > max) {
         full = true
         ctl.abort(new Error('the reply is long enough'))
       }
-      if (words !== shown) {
-        shown = words
-        onText?.(words)
+      if (sure !== shown) {
+        shown = sure
+        onText?.(sure)
       }
     })
     if (answer.standIn !== undefined) return { kind: 'none', why: answer.standIn }
   } catch (e) {
     if (held) return { kind: 'held' }
+    if (stray !== null && ground) return { kind: 'said', text: ground.instead, stray }
     if (!full) {
       if (signal.aborted) return { kind: 'failed', why: 'stopped' }
       const code = codeOf(e)
@@ -409,6 +543,9 @@ async function converse(
   const said = cut(text)
   if (!said) return { kind: 'failed', why: 'the model said nothing' }
   if (!admitWords(said).admitted) return { kind: 'held' }
+  // The whole reply once more (its last word was still arriving at the last step), or a stop that came as it ended.
+  stray ??= ground?.stray(said) ?? null
+  if (stray !== null && ground) return { kind: 'said', text: ground.instead, stray }
   return { kind: 'said', text: said }
 }
 
@@ -426,6 +563,6 @@ async function converse(
 export function personChat(mind: Mind, live: () => boolean): PersonChat {
   return {
     reply: async (prompt, name, turns, signal, onText, onPhase) =>
-      converse(mind, live, prompt, (t) => personWords(t, name), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase),
+      converse(mind, live, { prompt }, (t) => personWords(t, name), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase),
   }
 }

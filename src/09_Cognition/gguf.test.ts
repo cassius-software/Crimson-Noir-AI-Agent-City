@@ -14,7 +14,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRST_CHUNK, GgufError, HEADER_LIMIT, MAX_CHUNK, blobReader, readGgufHeader, shardOrder, textModel } from './gguf.ts'
+import { FIRST_CHUNK, GgufError, HEADER_LIMIT, MAX_CHUNK, blobReader, licenceLine, limitedByName, printableLicence, readGgufHeader, shardOrder, statedLicence, textModel } from './gguf.ts'
 import type { GgufHeader, ReadAt } from './gguf.ts'
 
 // The writer is plain JavaScript (tools/ carries no types); a computed specifier keeps the page's typecheck off it.
@@ -373,6 +373,77 @@ test('textModel: a model that writes text, and the embedding, reranking, project
   const h = await readGgufHeader(memory(bert).read, bert.length)
   assert.deepEqual(h, { version: 3, arch: 'bert', contextLength: 512, hasTemplate: false, pooling: 2 })
   assert.equal(textModel(h, 'model.gguf').ok, false)
+})
+
+test('the licence a file states: its identifier, the name of a licence of its own, none, and one stated in words the page does not print', async () => {
+  const licenceOf = async (...kvs: Kv[]): Promise<string | undefined> => {
+    const bytes = ggufBytes([['general.architecture', T.STRING, 'qwen3'], ...kvs])
+    return (await readGgufHeader(memory(bytes).read, bytes.length)).licence
+  }
+  assert.equal(await licenceOf(), undefined, 'a file with neither key states none')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'apache-2.0']), 'apache-2.0')
+  assert.equal(await licenceOf(['general.license', T.STRING, '  mit ']), 'mit', 'trimmed')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'other'], ['general.license.name', T.STRING, 'qwen-research']), 'qwen-research')
+  assert.equal(await licenceOf(['general.license.name', T.STRING, 'qwen-research'], ['general.license', T.STRING, 'Other']), 'qwen-research', 'in either order, in any case')
+  assert.equal(await licenceOf(['general.license.name', T.STRING, 'Apache License 2.0']), 'Apache License 2.0', 'a name alone')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'cc-by-nc-4.0'], ['general.license.name', T.STRING, 'ignored']), 'cc-by-nc-4.0', 'the identifier wins over a name')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'other']), 'other', 'a licence of its own, not named')
+  assert.equal(await licenceOf(['general.license', T.STRING, '']), undefined, 'an empty value states nothing')
+  assert.equal(await licenceOf(['general.license', T.STRING, '   '], ['general.license.name', T.STRING, '']), undefined)
+  // Words from a file are printed only when they are a short plain name: anything else is a stated licence with no name here.
+  assert.equal(await licenceOf(['general.license', T.STRING, 'x'.repeat(2000)]), 'other', 'longer than the reader keeps')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'x'.repeat(49)]), 'other', 'longer than a name')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'free <b>for all</b>']), 'other')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'mit\napache-2.0']), 'other')
+  assert.equal(await licenceOf(['general.license', T.STRING, 'x'.repeat(49)], ['general.license.name', T.STRING, 'Named Licence']), 'Named Licence', 'the name, where the identifier is not printable')
+  assert.equal(await licenceOf(['general.license', T.ARRAY, ['mit', 'apache-2.0'], T.STRING]), 'other', 'stated under a value that is not a string')
+  assert.equal(await licenceOf(['general.license', T.U32, 7], ['general.license.name', T.STRING, 'Named Licence']), 'Named Licence')
+  // The keys of other fields that only start alike are not the licence.
+  assert.equal(await licenceOf(['general.license.link', T.STRING, 'https://example.invalid/terms'], ['general.base_model.0.license', T.STRING, 'mit']), undefined)
+  // The header gains the field only when the file states one.
+  const stated = ggufBytes([['general.architecture', T.STRING, 'qwen3'], ['general.license', T.STRING, 'apache-2.0'], ['tokenizer.chat_template', T.STRING, 'x']])
+  assert.deepEqual(await readGgufHeader(memory(stated).read, stated.length), { version: 3, arch: 'qwen3', hasTemplate: true, licence: 'apache-2.0' })
+  // The tiny model the tests and the smoke run states none.
+  const tiny = tinyGguf()
+  assert.equal((await readGgufHeader(memory(tiny).read, tiny.length)).licence, undefined)
+})
+
+test('statedLicence and printableLicence: what is printed is a short plain name, and nothing else from a file', () => {
+  assert.equal(statedLicence(undefined, undefined), undefined)
+  assert.equal(statedLicence('apache-2.0', undefined), 'apache-2.0')
+  assert.equal(statedLicence('other', 'gemma'), 'gemma')
+  assert.equal(statedLicence('OTHER', undefined), 'other')
+  assert.equal(statedLicence(undefined, 'x'.repeat(48)), 'x'.repeat(48))
+  assert.equal(statedLicence(undefined, 'x'.repeat(49)), 'other')
+  assert.equal(printableLicence(' llama3.1 '), 'llama3.1')
+  assert.equal(printableLicence('CC-BY-NC-4.0'), 'CC-BY-NC-4.0')
+  assert.equal(printableLicence('gpl-3.0+'), 'gpl-3.0+')
+  for (const bad of ['', ' ', '-mit', 'mit; rm -rf', 'mit, apache', 'a\u202eb', 'licence: see card', 'm\u00edt', 7, null, undefined, ['mit']]) {
+    assert.equal(printableLicence(bad), null, JSON.stringify(bad))
+  }
+})
+
+test('licenceLine: what the file states, that it states none, an unnamed licence of its own, and a name that limits commercial use', () => {
+  assert.equal(licenceLine(undefined), 'its file states no licence, so ask whoever published it for its terms')
+  assert.equal(licenceLine('apache-2.0'), 'its file states its licence as apache-2.0')
+  assert.equal(licenceLine('mit'), 'its file states its licence as mit')
+  assert.equal(licenceLine('other'), 'its file states a licence of its own without naming it, so read its terms where you got the file')
+  assert.equal(licenceLine('Other'), licenceLine('other'))
+  assert.equal(licenceLine('cc-by-nc-4.0'), 'its file states its licence as cc-by-nc-4.0, which by its name limits commercial use: read its terms before you use it for anything you sell')
+  // A name is all that is read: these say the limit in the name, and the others do not.
+  for (const limited of ['cc-by-nc-4.0', 'CC-BY-NC-SA-4.0', 'cc-by-nc-nd-4.0', 'qwen-research', 'Qwen RESEARCH LICENSE', 'non-commercial', 'Non Commercial Use', 'noncommercial', 'mnpl-0.1 non-production', 'nc']) {
+    assert.equal(limitedByName(limited), true, limited)
+    assert.match(licenceLine(limited), /which by its name limits commercial use/)
+  }
+  for (const open of ['apache-2.0', 'mit', 'bsd-3-clause', 'cc-by-4.0', 'cc-by-sa-4.0', 'cc0-1.0', 'gemma', 'llama3.1', 'openrail', 'unlicense', 'ncsa', 'isc', 'Functional Source', 'bigscience-bloom-rail-1.0']) {
+    assert.equal(limitedByName(open), false, open)
+    assert.equal(licenceLine(open), `its file states its licence as ${open}`)
+  }
+  // Every sentence says whose statement it is, and none of them calls a licence fine to sell under.
+  for (const l of [undefined, 'apache-2.0', 'other', 'cc-by-nc-4.0']) {
+    assert.match(licenceLine(l), /^its file states /)
+    assert.doesNotMatch(licenceLine(l), /safe|allowed|permit|cleared|you may|free to/i)
+  }
 })
 
 test('blobReader reads the slice asked for, and less only at the end of the file', async () => {

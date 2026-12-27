@@ -1746,6 +1746,8 @@ function mindLines(m: MindStatus): Line[] {
   if (m.think !== undefined) lines.push(out(row('think', m.api === 'chat' ? 'not sent in the chat format: the server decides' : m.think ? 'on: it reasons before it answers' : 'off: it answers without reasoning first (ask think on)')))
   if (m.runtime !== undefined) lines.push(out(row('runtime', m.runtime)))
   if (m.storage !== undefined) lines.push(out(row('storage', m.storage)))
+  // What the chosen file's own header states as its licence: the file's statement, which the page does not check.
+  if (m.licence !== undefined) lines.push(out(row('licence', m.licence)))
   if (m.cache !== undefined) lines.push(out(row('cache', m.cache)))
   if (m.fallback !== undefined) lines.push(out(row('fallback', m.fallback)))
   if (m.scripted !== undefined) lines.push(out(row('scripted', m.scripted)))

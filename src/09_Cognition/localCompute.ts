@@ -92,6 +92,8 @@ const CLOUD = /[:-]cloud$/i
  * llama.cpp server started without an alias lists the model's file path: only its last part is the model's name.
  */
 export const localText = (name: string): boolean => !NOT_TEXT.test(name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1)) && !CLOUD.test(name)
+/** The prompt a model on this device is sent: with what is kept on this device where the request has it (operator.ts AnswerRequest `homePrompt`). */
+export const promptHere = (req: Pick<MindRequest, 'prompt' | 'homePrompt'>): string => req.homePrompt?.() ?? req.prompt
 
 /**
  * LM Studio's own list of models (/api/v0/models), which says which are loaded and which kind each is: with its
@@ -808,7 +810,8 @@ export function createLocalCompute({ fetch: fetchFn, store, defaults = {}, timeo
       // A model that takes longer to load may wait longer for its first piece; the same timeouts when nothing is longer.
       const extra = coldWait?.(name) ?? 0
       const t = Number.isFinite(extra) && extra > timeouts.firstMs ? { ...timeouts, firstMs: extra } : timeouts
-      const r = { server, model: name, system, prompt: req.prompt, signal: req.signal, think, timeouts: t, context }
+      // A model Ollama runs on its own cloud is not on this device: it is sent what any model may be.
+      const r = { server, model: name, system, prompt: CLOUD.test(name) ? req.prompt : promptHere(req), signal: req.signal, think, timeouts: t, context }
       try {
         // The hash of the exact string sent, for the audit: computed here, over `system` as it goes into the request.
         const a = await (api === 'chat' ? chat(fetchFn, r, onPiece) : generate(fetchFn, r, onPiece))

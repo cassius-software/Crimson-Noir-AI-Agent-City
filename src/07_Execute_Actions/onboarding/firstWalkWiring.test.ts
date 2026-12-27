@@ -66,6 +66,7 @@ test('Sloane\'s row: the model she thinks with where one answers, else her defau
   assert.equal(sloaneOf(brain({ settled: true, brain: 'app', local: true })).text, 'Thinking on this device')
   assert.equal(sloaneOf(brain({ settled: true, brain: 'server', local: true, server: 'http://127.0.0.1:11434' })).text, 'Thinking with a model on this machine')
   assert.equal(sloaneOf(brain({ settled: true, brain: 'server', gateway: true, server: 'http://127.0.0.1:8787' })).text, 'Thinking off this machine', 'the gateway is never called this device')
+  assert.equal(sloaneOf(brain({ settled: true, brain: 'server', local: false, server: 'http://127.0.0.1:11434', model: 'gpt-oss:120b-cloud' })).text, 'Thinking off this machine', 'nor is a model Ollama runs on its cloud')
   // A model answering wins over her default model still on its way.
   assert.equal(sloaneOf(brain({ settled: true, brain: 'server', local: true, default: coming({}) })).text, 'Thinking with a model on this machine')
   // No model answering: her default model's progress while it comes, in whole percent.

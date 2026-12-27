@@ -36,7 +36,7 @@
  * What breaks if it is removed? The in-page model must be picked again on every visit, a multi-gigabyte copy has no
  * progress, no room check and no commit, and a file that is not a model is found out only when llama.cpp fails on it.
  */
-import { GgufError, blobReader, readGgufHeader, shardOrder, textModel, type GgufHeader } from './gguf.ts'
+import { GgufError, blobReader, printableLicence, readGgufHeader, shardOrder, textModel, type GgufHeader } from './gguf.ts'
 import { CognitionError, sentence } from './localCompute.ts'
 import { PART_NOTE, forPin, parseNote, partName, resumable, type PartEnd, type PartNote, type PartPin } from './modelPart.ts'
 
@@ -54,6 +54,12 @@ export interface KeptModel {
   readonly bytes: number
   readonly keptAt: number
   readonly durable: boolean         // false = this visit only (OPFS refused)
+  /**
+   * The licence a chosen file states for itself in its header (gguf.ts statedLicence), null when it states none. Left
+   * out where the page has not read it: a copy kept by a build before this was read, and the model this page downloads
+   * for itself, whose licence is this repository's own record (third_party/) and not a line of its header.
+   */
+  readonly licence?: string | null
 }
 
 export interface ModelStore {
@@ -453,8 +459,15 @@ function partFailure(e: unknown): CognitionError {
 /** A file refused before any copy. */
 const refused = (f: File, reason: string): CognitionError => new CognitionError('model', `${f.name} was not kept: ${reason}`)
 
-/** What meta.json holds: the model as kept, v 1. */
-const metaOf = (m: KeptModel): string => JSON.stringify({ id: m.id, name: m.name, files: m.files, bytes: m.bytes, keptAt: m.keptAt, v: 1 })
+/** What meta.json holds: the model as kept, v 1; `licence` (its header's own statement, or null for none) only where the page read it. */
+const metaOf = (m: KeptModel): string =>
+  JSON.stringify({ id: m.id, name: m.name, files: m.files, bytes: m.bytes, keptAt: m.keptAt, v: 1, ...(m.licence !== undefined && { licence: m.licence }) })
+
+/** The `licence` a meta.json holds: null (the file states none), a name the page prints, or undefined (not there, or not one this page wrote). */
+function metaLicence(v: unknown): string | null | undefined {
+  if (v === null) return null
+  return printableLicence(v) ?? undefined
+}
 
 /** The model a meta.json describes, kept in directory `id`; null when the text is not one this page wrote. */
 function parseMeta(id: string, text: string): KeptModel | null {
@@ -476,7 +489,8 @@ function parseMeta(id: string, text: string): KeptModel | null {
   }
   const bytes = files.reduce((n, f) => n + f.bytes, 0)
   if (m.bytes !== bytes) return null
-  return { id, name: m.name, files, bytes, keptAt: m.keptAt, durable: true }
+  const licence = metaLicence(m.licence)
+  return { id, name: m.name, files, bytes, keptAt: m.keptAt, durable: true, ...(licence !== undefined && { licence }) }
 }
 
 /**
@@ -516,12 +530,14 @@ async function sizeOf(dir: FileSystemDirectoryHandle, name: string): Promise<num
  * Reads every file's header and puts the files in load order: shardOrder by their names, then each header must be a
  * GGUF that textModel takes (the first shard speaks for the model; a later one passes on its version), and its split
  * keys must agree with the files chosen (as many parts as files, each the part its name says). Refuses with
- * CognitionError('model', reason).
+ * CognitionError('model', reason). Gives the files in load order and the licence the first one's header states for
+ * the model (null when it states none).
  */
-async function checked(files: readonly File[]): Promise<File[]> {
+async function checked(files: readonly File[]): Promise<{ files: File[]; licence: string | null }> {
   const order = shardOrder(files.map((f) => f.name))
   if (!order.ok) throw new CognitionError('model', order.reason)
   const ordered = order.order.map((i) => files[i])
+  let licence: string | null = null
   for (const [i, f] of ordered.entries()) {
     if (f.name === META) throw refused(f, `its name is the one this page keeps its own notes under: rename the file and choose it again`)
     let h: GgufHeader
@@ -540,8 +556,9 @@ async function checked(files: readonly File[]): Promise<File[]> {
       throw refused(f, `its header says the model has ${count} parts, and ${ordered.length} were chosen`)
     }
     if (no !== i) throw refused(f, `its name says it is part ${i + 1} and its header says part ${no + 1}`)
+    if (i === 0) licence = h.licence ?? null
   }
-  return ordered
+  return { files: ordered, licence }
 }
 
 /** The models directory's entry names, to give a new model a name of its own. */
@@ -713,7 +730,7 @@ export function createModelStore(d: StoreDeps = {}): ModelStore & PartStore {
 
   async function keepNow(files: readonly File[], onProgress: ((done: number, total: number) => void) | undefined, signal: AbortSignal | undefined): Promise<KeptModel> {
     signal?.throwIfAborted()
-    const ordered = await checked(files)
+    const { files: ordered, licence } = await checked(files)
     signal?.throwIfAborted()
     const kept: KeptFile[] = ordered.map((f) => ({ name: f.name, bytes: f.size }))
     const bytes = kept.reduce((n, f) => n + f.bytes, 0)
@@ -722,7 +739,9 @@ export function createModelStore(d: StoreDeps = {}): ModelStore & PartStore {
     const same = await alreadyKept(name, kept)
     if (same) {
       onProgress?.(bytes, bytes)
-      return same
+      // The header just read speaks for a copy kept before the page read licences. Its meta.json is left as it is: a
+      // rewrite cut short would turn a whole model into a copy cut short, which the next list() sweeps.
+      return same.licence === licence ? same : { ...same, licence }
     }
     let models: FileSystemDirectoryHandle
     try {
@@ -731,7 +750,7 @@ export function createModelStore(d: StoreDeps = {}): ModelStore & PartStore {
       // The browser keeps no files for this page: the picked files serve this visit (the storage row says why).
       for (const [id, v] of visit) if (v.model.name === name && sameFiles(v.model.files, kept)) visit.delete(id)
       const keptAt = now()
-      const model: KeptModel = { id: newId(name, keptAt, new Set(visit.keys())), name, files: kept, bytes, keptAt, durable: false }
+      const model: KeptModel = { id: newId(name, keptAt, new Set(visit.keys())), name, files: kept, bytes, keptAt, durable: false, licence }
       visit.set(model.id, { model, files: ordered })
       onProgress?.(bytes, bytes)
       return model
@@ -741,7 +760,7 @@ export function createModelStore(d: StoreDeps = {}): ModelStore & PartStore {
 
     const keptAt = now()
     const id = newId(name, keptAt, new Set([...(await names(models)), ...visit.keys()]))
-    const model: KeptModel = { id, name, files: kept, bytes, keptAt, durable: true }
+    const model: KeptModel = { id, name, files: kept, bytes, keptAt, durable: true, licence }
     const state = { id, done: 0, total: bytes }
     copying = state
     const progress = (done: number): void => {

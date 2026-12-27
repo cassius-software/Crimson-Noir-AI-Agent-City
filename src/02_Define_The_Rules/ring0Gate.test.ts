@@ -315,8 +315,12 @@ test('the keeper: perform is called once in the runtime, inside the lease\'s use
   assert.match(acts, /const pre = admitProposal\(\{ contained: deps\.contained\(\), line, catalogued: p\.kind === 'refused' \? \{ reason: p\.reason \} : true, unlocked: deps\.unlocked\(\), vacant: pending === null \}\)\n\s*if \(p\.kind === 'refused' \|\| !pre\.admitted\) \{/, 'every ACTION line, readable or not, passes the gate')
   const voice = source('07_Execute_Actions/onboarding/voice.ts')
   assert.match(voice, /!admitWords\(said\)\.admitted\) return line/)
-  // The gate is imported by the three that stand on the road and the lane runner (08_Swarm/lanes.ts, whose every tick and effect passes admitLane), and by nothing else at runtime.
-  assert.deepEqual(having(/from '[./]*02_Define_The_Rules\/ring0Gate\.ts'|from '\.\/ring0Gate\.ts'/), ['07_Execute_Actions/acts.ts', '07_Execute_Actions/onboarding/voice.ts', '07_Execute_Actions/operator.ts', '08_Swarm/lanes.ts'])
+  // The gate is imported by the three that stand on the road, by Sloane's notes of the person (onboarding/acquaintance.ts:
+  // a note is screened with admitWords before it is kept and at every read, since its words go into her prompt), and by
+  // the lane runner (08_Swarm/lanes.ts, whose every tick and effect passes admitLane), and by nothing else at runtime.
+  assert.deepEqual(having(/from '[./]*02_Define_The_Rules\/ring0Gate\.ts'|from '\.\/ring0Gate\.ts'/), ['07_Execute_Actions/acts.ts', '07_Execute_Actions/onboarding/acquaintance.ts', '07_Execute_Actions/onboarding/voice.ts', '07_Execute_Actions/operator.ts', '08_Swarm/lanes.ts'])
+  const notes = source('07_Execute_Actions/onboarding/acquaintance.ts')
+  assert.equal((notes.match(/admitWords\(/g) ?? []).length, 3, 'a name, a note at each read, a note at keep')
   const lanes = source('08_Swarm/lanes.ts')
   assert.match(lanes, /const v = admitLane\(\{ contained: this\.#vouch\(\), panic: this\.#standing\(\), held, asked, steps, budget: this\.#limits\.steps, fault \}\)\n\s*if \(v\.admitted\) return v\n[\s\S]{0,400}?lanePanic\(f, this\.#table, this\.#ledger, this\.#deps\.log\)/, 'a refusal of a lane is the lane panic, in the one place')
   assert.equal((lanes.match(/\badmitLane\(/g) ?? []).length, 1, 'one gate call in the runner, which every tick and every ask goes through')

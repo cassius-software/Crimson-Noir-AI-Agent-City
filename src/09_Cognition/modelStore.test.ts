@@ -341,11 +341,12 @@ test('keep copies through the worker, then writes meta.json last as the commit, 
   const m = await s.keep([file], (done, total) => progress.push([done, total, s.storageLine()]))
 
   assert.deepEqual(events, ['copy tiny-a.gguf', 'copied tiny-a.gguf', `copy ${META}`, `copied ${META}`, 'persist'])
-  assert.deepEqual(m, { id: `tiny-a-${NOW.toString(36)}`, name: 'tiny-a.gguf', files: [{ name: 'tiny-a.gguf', bytes: 156_992 }], bytes: 156_992, keptAt: NOW, durable: true })
+  // The tiny model's header states no licence, which the model says as null (read, and none stated).
+  assert.deepEqual(m, { id: `tiny-a-${NOW.toString(36)}`, name: 'tiny-a.gguf', files: [{ name: 'tiny-a.gguf', bytes: 156_992 }], bytes: 156_992, keptAt: NOW, durable: true, licence: null })
   const dir = root.dir(MODELS_DIR).dir(m.id)
   assert.deepEqual([...dir.children.keys()], ['tiny-a.gguf', META])
   assert.deepEqual(dir.file('tiny-a.gguf').data, await bytesOf(file))
-  assert.deepEqual(JSON.parse(new TextDecoder().decode(dir.file(META).data)), { id: m.id, name: 'tiny-a.gguf', files: [{ name: 'tiny-a.gguf', bytes: 156_992 }], bytes: 156_992, keptAt: NOW, v: 1 })
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(dir.file(META).data)), { id: m.id, name: 'tiny-a.gguf', files: [{ name: 'tiny-a.gguf', bytes: 156_992 }], bytes: 156_992, keptAt: NOW, v: 1, licence: null })
   // One write (the file is under 8 MiB), cut to its size, flushed, and closed before the worker says done.
   assert.deepEqual(dir.file('tiny-a.gguf').calls, ['write 0+156992', 'truncate 156992', 'flush', 'close'])
   assert.deepEqual(heldAtDone, [false, false], 'each file closed before its worker said done')
@@ -788,6 +789,62 @@ test('the same model picked again is not copied twice; a kept copy that lost a f
   assert.notEqual(again.id, m.id)
   assert.deepEqual(await s.list(), [again])
   assert.equal(events.filter((e) => e === 'persist').length, 1)
+})
+
+test('the licence a chosen file states is kept with the model: its name, null for none, and nothing where the page never read it', async () => {
+  /** A model file whose header states `licence` (and, for a licence of its own, its `name`). */
+  const stating = (file: string, licence?: string, name?: string): File => new File([ggufBytes([
+    ['general.architecture', T.STRING, 'llama'], ['general.name', T.STRING, file],
+    ...(licence === undefined ? [] : [['general.license', T.STRING, licence] as const]),
+    ...(name === undefined ? [] : [['general.license.name', T.STRING, name] as const]),
+  ])], file)
+  const metaIn = (root: FakeDir, id: string): Record<string, unknown> => JSON.parse(new TextDecoder().decode(root.dir(MODELS_DIR).dir(id).file(META).data)) as Record<string, unknown>
+  const root = new FakeDir('')
+  let t = NOW
+  const s = storeOver(root, [], { now: () => (t += 1000) })
+
+  const apache = await s.keep([stating('open.gguf', 'apache-2.0')])
+  assert.equal(apache.licence, 'apache-2.0')
+  assert.equal(metaIn(root, apache.id).licence, 'apache-2.0')
+  const research = await s.keep([stating('own.gguf', 'other', 'qwen-research')])
+  assert.equal(research.licence, 'qwen-research')
+  const unnamed = await s.keep([stating('unnamed.gguf', 'see the <a href=x>card</a>')])
+  assert.equal(unnamed.licence, 'other', 'words the page does not print are a stated licence without a name')
+  assert.equal(metaIn(root, unnamed.id).licence, 'other')
+  const none = await s.keep([stating('none.gguf')])
+  assert.equal(none.licence, null)
+  assert.equal(metaIn(root, none.id).licence, null)
+  // The next visit reads each from its meta.json.
+  const later = await storeOver(root, []).list()
+  assert.deepEqual(Object.fromEntries(later.map((m) => [m.name, m.licence])), { 'open.gguf': 'apache-2.0', 'own.gguf': 'qwen-research', 'unnamed.gguf': 'other', 'none.gguf': null })
+
+  // A split model: the first part's header speaks for the model.
+  const parts = tiny('s', true)
+  assert.equal((await s.keep([parts[1], parts[0]])).licence, null)
+
+  // A copy kept by a build that did not read licences has no such field: listed without one, and the same file chosen
+  // again is not copied twice, answers with what its header states, and leaves the kept meta.json as it was.
+  const old = root.dir(MODELS_DIR).dir(apache.id).file(META)
+  const { licence: _dropped, ...before } = metaIn(root, apache.id)
+  old.data = new TextEncoder().encode(JSON.stringify(before))
+  const kept = old.data
+  assert.equal(Object.hasOwn((await s.list()).find((m) => m.id === apache.id) ?? {}, 'licence'), false)
+  const again = await s.keep([stating('open.gguf', 'apache-2.0')])
+  assert.equal(again.id, apache.id)
+  assert.equal(again.licence, 'apache-2.0')
+  assert.equal(old.data, kept, 'meta.json is not rewritten')
+
+  // A meta.json whose licence is not a name this page prints (edited by hand, or by another program) is read without it.
+  for (const bad of [7, '', 'x'.repeat(49), '<b>mit</b>', ['mit'], { name: 'mit' }]) {
+    old.data = new TextEncoder().encode(JSON.stringify({ ...before, licence: bad }))
+    const m = (await s.list()).find((k) => k.id === apache.id)
+    assert.ok(m, 'still a model')
+    assert.equal(Object.hasOwn(m, 'licence'), false, JSON.stringify(bad))
+  }
+
+  // Where the browser keeps no files for the page, the model held for this visit says it too.
+  const refusing = storeOver(new FakeDir(''), [], { directory: async () => { throw domError('SecurityError', 'no storage here') } })
+  assert.equal((await refusing.keep([stating('visit.gguf', 'cc-by-nc-4.0')])).licence, 'cc-by-nc-4.0')
 })
 
 test('usage is the browser\'s own estimate, or null when it gives none', async () => {

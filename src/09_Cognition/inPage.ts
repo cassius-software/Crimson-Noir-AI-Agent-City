@@ -29,10 +29,10 @@
  * so a phone with no model server never gets a model answering in the page.
  */
 import type { Answer, AnswerRequest, Mind, Piece } from '../07_Execute_Actions/operator.ts'
-import { blobReader, readGgufHeader } from './gguf.ts'
+import { blobReader, licenceLine, readGgufHeader } from './gguf.ts'
 import { capsLine, runtimeMode, type Caps } from './inPageCaps.ts'
 import { fits, HIDDEN_UNLOAD_MS, IDLE_UNLOAD_MS, LOAD_MS, placement, START_MS, type GpuMode, type PlanEnv, type Placement } from './inPagePlan.ts'
-import { CognitionError, FIRST_PIECE_MS, promptHash, sentence, STALL_MS, systemFor, type SettingsStore } from './localCompute.ts'
+import { CognitionError, FIRST_PIECE_MS, promptHash, promptHere, sentence, STALL_MS, systemFor, type SettingsStore } from './localCompute.ts'
 import { GONE, type KeptModel, type ModelStore } from './modelStore.ts'
 
 /** What a load asks of the runtime (inPagePlan.ts Placement), its signal and its two watchdogs (the runtime enforces them). */
@@ -665,7 +665,7 @@ export function createInPageMind(d: InPageDeps): InPageMind {
   /** The answer itself, with the model loaded: the system prompt and the prompt, streamed into `onPiece`. */
   async function speak(req: AnswerRequest, onPiece: (p: Piece) => void, place: Placement, stop: AbortSignal, own: AbortController, mine: Phase = none): Promise<Answer> {
     const system = systemFor(req)
-    const messages: ChatMessage[] = [{ role: 'system', content: system }, { role: 'user', content: req.prompt }]
+    const messages: ChatMessage[] = [{ role: 'system', content: system }, { role: 'user', content: promptHere(req) }]
     let text = ''
     let thinking = 0
     let pieces = 0
@@ -779,7 +779,10 @@ export function createInPageMind(d: InPageDeps): InPageMind {
       } catch {
         storage = 'none'
       }
-      return { server: SERVER, model, think, runtime: runtimeRow(), storage }
+      // What the chosen file's own header states as its licence (gguf.ts licenceLine), where the page read it when the
+      // file was kept: nothing for a copy kept before it did, or for the model this page gets for itself.
+      const stated = (model === null ? known?.[0] : known?.find((k) => k.name === model))?.licence
+      return { server: SERVER, model, think, runtime: runtimeRow(), storage, ...(stated !== undefined && { licence: licenceLine(stated ?? undefined) }) }
     },
     setServer: (): string => { throw new Error('the inpage provider has no server: the model runs in this page (ask provider <name> for one that does)') },
     setModel: (name: string): string => {
