@@ -57,7 +57,10 @@ test('App: the card, the shield and the HUD line derive from one act state fed b
   assert.match(follow, /else if \(ev\.kind === 'ended' && \(ev\.end\.state === 'done' \|\| ev\.end\.state === 'failed' \|\| ev\.end\.state === 'denied'\)\) engineRef\.current\?\.toast\('City action', `\$\{ev\.end\.state === 'denied' \? 'refused' : ev\.end\.state\}: \$\{ev\.end\.line\}`\)/)
   assert.doesNotMatch(follow, /ev\.end\.state === '(?:refused|withdrawn|aborted)'/, 'a refusal and a withdrawal toast nothing (the person did it); an abort is the gate wrapper\'s Task aborted')
   assert.match(APP, /void h\.verdict\.then\(\(v\) => \{ if \(v\.state === 'Aborted'\) e\.toast\('Task aborted', `Spatial tether lost: \$\{v\.message\}`\) \}\)/, 'the gate wrapper\'s toast, unchanged')
-  assert.match(APP, /useEffect\(\(\) => \{ engineRef\.current\?\.input\.shield\(act !== null\) \}, \[act\]\)/, 'the shield follows the same state as the card')
+  assert.match(APP, /useEffect\(\(\) => \{ engineRef\.current\?\.input\.shield\(act !== null \|\| padCard\) \}, \[act, padCard\]\)/, 'the shield follows the same state as the card')
+  // The shop's card and the wardrobe take the pad too (A and the d-pad through their buttons, B and Menu away): the
+  // city's pad edges are shielded while either is up, and the console's opening gives them back.
+  assert.match(APP, /const padCard = !termOpen && \(storeOpen !== null \|\| lookOpen\)/)
   assert.match(APP, /const allowAct = useCallback\(\(\) => \{ try \{ void bridge\?\.operator\.acts\.allow\('card'\)\.result\.catch\(noop\) \} catch \{ \/\* already ended \*\/ \} \}, \[bridge\]\)/)
   assert.match(APP, /const refuseAct = useCallback\(\(\) => \{ try \{ bridge\?\.operator\.acts\.refuse\('card'\) \} catch \{ \/\* already ended \*\/ \} \}, \[bridge\]\)/)
   assert.match(APP, /\{act && veilDone && locked === null && bridge && <ActCard act=\{act\} termOpen=\{termOpen\} onAllow=\{allowAct\} onRefuse=\{refuseAct\} \/>\}/)

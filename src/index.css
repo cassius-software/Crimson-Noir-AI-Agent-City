@@ -478,6 +478,22 @@ html[data-rest~='guide']:not([data-walk-assist]) [data-fade='guide']:not([data-w
   outline-offset: 3px;
   animation: walk-assist 1.4s ease-in-out infinite;
 }
+/* The first walk's done stamp (FirstWalk.tsx data-walk-stamp): a small pop as a step is done; still where the system
+   asks for reduced motion (the card uses it under motion-safe only). */
+@keyframes walk-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
 @keyframes walk-assist {
   0%,
   100% {

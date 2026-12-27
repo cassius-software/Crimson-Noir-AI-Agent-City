@@ -254,6 +254,8 @@ import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
 import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
 import { ACCESS_KEY } from '../../src/07_Execute_Actions/access.ts'
+import { FIRST_WALK_STEPS_KEY } from '../../src/07_Execute_Actions/onboarding/firstWalkStore.ts'
+import { STAGES } from '../../src/09_Cognition/firstWalk.ts'
 import { FADE, FADE_GROUPS } from '../../src/07_Execute_Actions/idleFade.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -288,6 +290,12 @@ const check = (ok, what, detail = '') => {
 }
 /** What is recorded, not asserted (an outcome that differs by browser or platform). */
 const info = (what, detail = '') => console.log(`info  ${what}${detail ? `  (${detail})` : ''}`)
+
+/**
+ * A page script that keeps the first walk's steps before `step` as done (firstWalkStore.ts saveWalkSteps), as a
+ * reload on that step finds them: the walk opens on it (put in before the page loads).
+ */
+const keepSteps = (step) => `try { localStorage.setItem(${JSON.stringify(FIRST_WALK_STEPS_KEY)}, ${JSON.stringify(JSON.stringify({ v: 1, done: STAGES.slice(0, STAGES.indexOf(step)) }))}) } catch {}`
 
 /**
  * The longest the page may go without one animation frame while frames are waited for (Page.frames). A limit on each
@@ -4533,14 +4541,15 @@ const SCENARIOS = {
   /**
    * The first walk (09_Cognition/firstWalk.ts, onboarding/FirstWalk.tsx and exam.ts) end to end on its accessible
    * path: `?tutorial=1` opens on it; no button or key puts the card away; the first card reads the machine; the console
-   * opened before the last stage passes nothing; each stage's one button has Sloane do the stage's action (walk, plan a
-   * goal, a car's door, a workplace's doorway, the wardrobe card) and the page's own readings pass it (the wardrobe's
-   * stage when its Done puts the card away); a stage left alone lends a hand (its button and the control it asks for
-   * ringed) and the car and indoor stages put a marker on the nearest parked car and the nearest doorway; on the last
-   * card its button opens the console, which ends the walk: Sloane's line and where to go from here are printed there,
-   * the card goes and the pass is kept. The exit program still runs after it: the exam seals the live kernel and sets
-   * twenty-four sub-agents to work through the team runner from inside the room the workplace stage left the visitor in
-   * (where nobody within earshot can be asked over), and the city is already open.
+   * opened before the last step passes nothing; each of the seventeen steps' one button has Sloane do it (walk, run,
+   * ping, plan a goal, turn the clock, a car's door, the drive, the Garage's card, the way out, a workplace's, a shop's
+   * and a home's doorway with their cards, the wardrobe card, the three views) and the page's own readings pass it (a
+   * card's step when its Done puts the card away); a done step is stamped and listed as done; a step left alone lends a
+   * hand (its button and the control it asks for ringed); the car, indoor, shop and home steps put a marker on the
+   * nearest parked car or doorway; on the last card its button opens the console, which ends the walk: Sloane's line
+   * and where to go from here are printed there, the card goes and the pass is kept. The exit program still runs after
+   * it: the exam seals the live kernel and sets twenty-four sub-agents to work through the team runner from just inside
+   * a workplace (where nobody within earshot can be asked over), and the city is already open.
    */
   async walk(chrome, origin) {
     const p = await open(chrome)
@@ -4607,46 +4616,100 @@ const SCENARIOS = {
       const early = await p.waitFor(`!!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).then(() => true, () => false)
       await p.frames(3)
       const held = await stage()
+      // Sloane says once, beside the card (at the console's foot), that it is the walk's last stop and to put it away.
+      const told = await p.waitFor(`document.querySelector('[data-walk-aside="console"]')?.innerText ?? false`, 10_000).catch(() => null)
+      await p.shot('walk-console-early')
       await p.tap('Escape', 'Escape', 27)
       const shut = await p.waitFor(`!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false)
-      check(early && held === 'move' && shut, 'walk: the console opened on the first stage passes nothing, and Esc puts it away with the card still there', `opened ${early}, stage ${held}, shut ${shut}`)
+      check(early && held === 'move' && shut && /last stop/.test(told ?? ''), 'walk: the console opened on the first step passes nothing, Sloane says so kindly beside the card, and Esc puts it away with the card still there', `opened ${early}, stage ${held}, shut ${shut}, aside ${JSON.stringify(told)}`)
 
-      // 1 Look and walk: "Walk for me" turns the head and walks; the page's own readings pass the stage.
+      // 1 Look and walk: "Walk for me" turns the head and walks; the page's own readings pass the step.
       const seen = () => p.eval(`(() => { const s = window.__SIM__.snapshot(); return { yaw: s.customer.viewYaw, m: s.experience.distanceWalked, x: s.customer.x, z: s.customer.z } })()`)
       const w0 = await seen()
       const b1 = await show()
       const walked = await past('move')
       const w1 = await seen()
       check(walked, `walk: "${b1}" turns the head and walks the three metres`, `stage ${await stage()}; yaw ${w0.yaw.toFixed(2)} -> ${w1.yaw.toFixed(2)}, ${(w1.m - w0.m).toFixed(1)} m walked, from (${w0.x.toFixed(1)}, ${w0.z.toFixed(1)}) to (${w1.x.toFixed(1)}, ${w1.z.toFixed(1)})`)
-      // 2 Talk to Sloane: left alone for the walk's eight seconds the stage lends a hand (its button ringed, Sloane's chip
-      // ringed on the page, the keys and a line on the card); then "Plan one for me" plans a goal as the chip would.
-      check((await stage()) === 'voice', 'walk: stage 2 is a goal for Sloane', `stage ${await stage()}`)
+      // The step just done is stamped on the card for a moment as the next one comes; the bar and the list of every
+      // step mark it done.
+      const stamp = await p.waitFor(`document.querySelector('[data-walk-stamp]')?.getAttribute('data-walk-stamp') ?? false`, 5_000).catch(() => null)
+      await p.eval(`document.querySelector('[data-walk-path-button]')?.click()`)
+      await p.frames(2)
+      const states = await p.eval(`[...document.querySelectorAll('[data-walk-path] [data-walk-step]')].map((li) => li.getAttribute('data-walk-step') + ':' + li.getAttribute('data-walk-state'))`)
+      await p.shot('walk-path')
+      await p.eval(`document.querySelector('[data-walk-path-button]')?.click()`)
+      check(stamp === 'move' && states[0] === 'move:done' && states[1] === 'run:now' && states.length >= 12 && states.slice(2).every((s) => s.endsWith(':ahead')),
+        'walk: a done step is stamped on the card, and the list of every step marks it done, the next one here and the rest to come', `stamp ${stamp}; ${states.join(' ')}`)
+      // One step after another on its button, each passed by what the city then sees. Run and ping on foot.
+      for (const s of ['run', 'ping']) {
+        check((await stage()) === s, `walk: the next step is ${s}`, `stage ${await stage()}`)
+        const b = await show()
+        check(await past(s, 60_000), `walk: "${b}" does the ${s} step and it passes`, `stage ${await stage()}`)
+      }
+      // Talk to Sloane: left alone for the walk's eight seconds the step lends a hand (its button ringed, Sloane's chip
+      // ringed on the page, a line on the card); then "Plan one for me" plans a goal as the chip would.
+      check((await stage()) === 'voice', 'walk: step 4 is a goal for Sloane', `stage ${await stage()}`)
       const hand = await p.waitFor(`!!document.querySelector('[data-walk-show][data-walk-assist]') && document.documentElement.dataset.walkAssist === 'chip' && !!document.querySelector('[data-walk-hand]')`, 15_000).then(() => true, () => false)
       const ring = await p.eval(`(() => { const c = document.querySelector('[data-concierge="chip"]'); return c ? getComputedStyle(c).outlineStyle + ' ' + getComputedStyle(c).outlineWidth : 'no chip' })()`)
       await p.shot('walk-hand')
-      check(hand && /^solid 3px/.test(ring), 'walk: a stage left alone lends a hand: its button and Sloane\'s chip are ringed and the card offers to do it', `hand ${hand}, chip ${ring}, root ${await p.eval('document.documentElement.dataset.walkAssist ?? null')}`)
-      const b2 = await show()
-      check(await past('voice'), `walk: "${b2}" plans a goal and the stage passes`, `stage ${await stage()}`)
-      check(await p.waitFor(`document.documentElement.dataset.walkAssist === undefined && !document.querySelector('[data-walk-show][data-walk-assist]')`, 5_000).then(() => true, () => false), 'walk: the hand is taken back with the stage')
-      // 3 The parked fleet: a marker on the nearest parked car (over the world and on the minimap), then "Take me to a
+      check(hand && /^solid 3px/.test(ring), 'walk: a step left alone lends a hand: its button and Sloane\'s chip are ringed and the card offers to do it', `hand ${hand}, chip ${ring}, root ${await p.eval('document.documentElement.dataset.walkAssist ?? null')}`)
+      const bv = await show()
+      check(await past('voice'), `walk: "${bv}" plans a goal and the step passes`, `stage ${await stage()}`)
+      check(await p.waitFor(`document.documentElement.dataset.walkAssist === undefined && !document.querySelector('[data-walk-show][data-walk-assist]')`, 5_000).then(() => true, () => false), 'walk: the hand is taken back with the step')
+      // The clock, by its own control (a clock Sloane set for the goal just planned does not count).
+      check((await stage()) === 'clock', 'walk: step 5 is the clock', `stage ${await stage()}`)
+      const bc = await show()
+      check(await past('clock'), `walk: "${bc}" turns the clock an hour and the step passes`, `stage ${await stage()}; clock ${await p.eval('window.__SIM__.snapshot().customer.clock')}`)
+      // The parked fleet: a marker on the nearest parked car (over the world and on the minimap), then "Take me to a
       // car" puts the visitor at a parked car's door and the realm opens it.
-      check((await stage()) === 'fleet', 'walk: stage 3 is the parked fleet', `stage ${await stage()}`)
+      check((await stage()) === 'fleet', 'walk: step 6 is the parked fleet', `stage ${await stage()}`)
       const carMark = await p.waitFor(`window.__SIM__.snapshot().output.beacon?.label === 'Parked car' && window.__SIM__.snapshot().output.beacon`, 10_000).catch(() => null)
-      check(carMark !== null && Number.isFinite(carMark.distance), 'walk: the car stage marks the nearest parked car', JSON.stringify(carMark))
-      const b3 = await show()
-      check(await past('fleet', 60_000), `walk: "${b3}" puts the visitor at a car's door and the realm opens it`, `stage ${await stage()}`)
-      check((await p.snap()).mode === 'vehicle', 'walk: at the wheel after stage 3')
-      // 4 Inside a workplace: a marker on the nearest doorway, then "Take me inside" puts the visitor down just inside a
-      // doorway (out of the car first).
-      check((await stage()) === 'work', 'walk: stage 4 is a workplace', `stage ${await stage()}`)
+      check(carMark !== null && Number.isFinite(carMark.distance), 'walk: the car step marks the nearest parked car', JSON.stringify(carMark))
+      const bf = await show()
+      check(await past('fleet', 60_000), `walk: "${bf}" puts the visitor at a car's door and the realm opens it`, `stage ${await stage()}`)
+      check((await p.snap()).mode === 'vehicle', 'walk: at the wheel after the fleet step')
+      // Drive: the gas held until the car has gone the 25 metres (a slow frame covers less road, so it is measured).
+      check((await stage()) === 'drive', 'walk: step 7 is driving', `stage ${await stage()}`)
+      const d0 = await p.eval('window.__SIM__.snapshot().experience.distanceDriven')
+      const bd = await show()
+      const drove = await past('drive', 150_000)
+      check(drove, `walk: "${bd}" drives the 25 metres and the step passes`, `stage ${await stage()}; ${((await p.eval('window.__SIM__.snapshot().experience.distanceDriven')) - d0).toFixed(1)} m driven`)
+      // The Garage: the handbrake until the car stands still, then the Garage's card (the walk's card steps aside); its
+      // Done puts it away, which passes the step.
+      if ((await stage()) === 'garage') {
+        const bg = await show()
+        const garage = await p.waitFor(`!!document.querySelector('[data-garage-root] [data-action="done"]') && !document.querySelector('[data-walk-show]')`, 150_000).then(() => true, () => false)
+        await p.shot('walk-garage')
+        await p.eval(`document.querySelector('[data-garage-root] [data-action="done"]')?.click()`)
+        check(garage && await past('garage', 10_000), `walk: "${bg}" stops the car and opens the Garage's card; Done puts it away and the step passes`, `card ${garage}, stage ${await stage()}`)
+      } else check(false, 'walk: step 8 is the Garage', `stage ${await stage()}`)
+      // Out of the car, by the same control that got the visitor in.
+      check((await stage()) === 'out', 'walk: step 9 gets out of the car', `stage ${await stage()}`)
+      const bo = await show()
+      check(await past('out', 30_000) && (await p.snap()).mode === 'foot', `walk: "${bo}" gets out and the step passes, on foot`, `stage ${await stage()}, mode ${(await p.snap()).mode}`)
+      // Inside a workplace: a marker on the nearest doorway, then "Take me inside" puts the visitor down just inside.
+      check((await stage()) === 'work', 'walk: step 10 is a workplace', `stage ${await stage()}`)
       const doorMark = await p.waitFor(`(() => { const b = window.__SIM__.snapshot().output.beacon; return b?.label === 'Workplace door' && window.__SIM__.engine.workplaces().some((r) => r.door.x === b.x && r.door.z === b.z) && b })()`, 10_000).catch(() => null)
-      check(doorMark !== null, 'walk: the indoor stage marks the nearest workplace\'s doorway', JSON.stringify(doorMark ?? await p.eval(`(() => { const e = window.__SIM__.engine, s = window.__SIM__.snapshot(); return { stage: window.__SIM__.walk(), set: e.beacon ?? null, shown: s.output.beacon ?? null, rooms: e.workplaces().length, at: [s.customer.x, s.customer.z], mode: s.input.mode } })()`)))
-      const b4 = await show()
-      check(await past('work', 60_000), `walk: "${b4}" puts the visitor inside a workplace`, `stage ${await stage()}`)
-      check((await p.snap()).mode === 'foot', 'walk: on foot again inside')
-      // 5 Your look: "Open the wardrobe" opens the wardrobe card the chip opens (the walk's card steps aside while it is
-      // open); its Done puts it away, and that passes the stage.
-      check((await stage()) === 'style', 'walk: stage 5 is the wardrobe', `stage ${await stage()}`)
+      check(doorMark !== null, 'walk: the indoor step marks the nearest workplace\'s doorway', JSON.stringify(doorMark ?? await p.eval(`(() => { const e = window.__SIM__.engine, s = window.__SIM__.snapshot(); return { stage: window.__SIM__.walk(), set: e.beacon ?? null, shown: s.output.beacon ?? null, rooms: e.workplaces().length, at: [s.customer.x, s.customer.z], mode: s.input.mode } })()`)))
+      const bw = await show()
+      check(await past('work', 60_000), `walk: "${bw}" puts the visitor inside a workplace`, `stage ${await stage()}`)
+      // A shop and a home: a marker on the nearest door, the button puts the visitor just inside and opens its card (the
+      // walk's card steps aside); Done puts it away, which passes the step. Nothing is bought.
+      const credits = () => p.eval('window.__SIM__.shopkeeper.purse.credits()')
+      const c0 = await credits()
+      for (const [s, label, sel] of [['shop', 'Shop door', '[data-store]'], ['home', 'Home door', 'aside[data-home]']]) {
+        check((await stage()) === s, `walk: the next step is ${s}`, `stage ${await stage()}`)
+        const mark = await p.waitFor(`window.__SIM__.snapshot().output.beacon?.label === ${JSON.stringify(label)}`, 10_000).then(() => true, () => false)
+        const b = await show()
+        const open = await p.waitFor(`!!document.querySelector('${sel} [data-action="done"]') && !document.querySelector('[data-walk-show]')`, 60_000).then(() => true, () => false)
+        await p.shot(`walk-${s}`)
+        await p.eval(`document.querySelector('${sel} [data-action="done"]')?.click()`)
+        check(mark && open && await past(s, 10_000), `walk: the ${s} step marks the nearest door; "${b}" goes in and opens its card; Done puts it away and the step passes`, `marker ${mark}, card ${open}, stage ${await stage()}`)
+      }
+      check((await credits()) === c0, 'walk: the shop and the home cost nothing', `credits ${c0} -> ${await credits()}`)
+      // Your look: "Open the wardrobe" opens the wardrobe card the chip opens (the walk's card steps aside while it is
+      // open); its Done puts it away, and that passes the step.
+      check((await stage()) === 'style', 'walk: step 13 is the wardrobe', `stage ${await stage()}`)
       const b5 = await show()
       const dressed = await p.waitFor(`!!document.querySelector('[data-customizer]') && !document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false)
       check(dressed && (await stage()) === 'style', `walk: "${b5}" opens the wardrobe card and the walk's card steps aside`, `wardrobe ${dressed}, stage ${await stage()}`)
@@ -4654,23 +4717,32 @@ const SCENARIOS = {
       await p.eval(`document.querySelector('[data-customizer] [data-action="done"]')?.click()`)
       const away = await past('style', 10_000)
       check(away && await p.waitFor(`!document.querySelector('[data-customizer]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false),
-        'walk: Done puts the wardrobe away, the stage passes and the walk\'s card is back', `stage ${await stage()}`)
-      // 6 The console: no marker; its button opens the console, and that ends the walk. Sloane's line and where to go
+        'walk: Done puts the wardrobe away, the step passes and the walk\'s card is back', `stage ${await stage()}`)
+      // The views: each shown and put back by its button (ghost view only where the page can show it).
+      for (const s of ['rain', 'hud', 'ghost']) {
+        if ((await stage()) !== s) continue
+        const b = await show()
+        check(await past(s, 60_000), `walk: "${b}" turns the ${s} view on and off again and the step passes`, `stage ${await stage()}`)
+      }
+      // The console: no marker; its button opens the console, and that ends the walk. Sloane's line and where to go
       // from here are printed in the console, the card goes and the pass is kept for the next visit.
-      check((await stage()) === 'console' && await p.eval('window.__SIM__.snapshot().output.beacon === undefined'), 'walk: stage 6 is the console, with no marker', `stage ${await stage()}`)
+      check((await stage()) === 'console' && await p.eval('window.__SIM__.snapshot().output.beacon === undefined'), 'walk: the last step is the console, with no marker', `stage ${await stage()}`)
       await p.shot('walk-console')
       const b6 = await show()
       const gone = await p.waitFor(`window.__SIM__.walk() === null && !document.querySelector('[data-walk-show]') && !!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).then(() => true, () => false)
       const banner = await p.waitFor(`(() => { const t = ${CONSOLE_LOG}?.innerText ?? ''; return /Sloane: /.test(t) && /The city is open: nothing is held back any more/.test(t) && t })()`, 10_000).catch(() => null)
-      const kept = await p.eval(`(() => { try { return JSON.parse(localStorage.getItem('civic-simulation:first-walk:v1') ?? 'null') } catch { return null } })()`)
+      const kept = await p.eval(`(() => { try { return { pass: JSON.parse(localStorage.getItem('civic-simulation:first-walk:v1') ?? 'null'), steps: localStorage.getItem('civic-simulation:first-walk:steps:v1') } } catch { return null } })()`)
       p.transcript.push(`[the console reached]\n${banner ?? await p.eval(`${CONSOLE_LOG}?.innerText ?? ''`).catch(() => '')}`)
-      check(gone && banner !== null && kept?.v === 1 && kept?.passed === true, `walk: "${b6}" opens the console, the walk ends there with Sloane's line printed, the card goes and the pass is kept`, `gone ${gone}, banner ${banner !== null}, kept ${JSON.stringify(kept)}`)
+      check(gone && banner !== null && kept?.pass?.v === 1 && kept?.pass?.passed === true && kept?.steps === null, `walk: "${b6}" opens the console, the walk ends there with Sloane's line printed, the card goes and the pass is kept (the steps' record cleared)`, `gone ${gone}, banner ${banner !== null}, kept ${JSON.stringify(kept)}`)
       await p.eval(`document.querySelector('[aria-label="Ring-0 command line"]')?.focus()`)
-      // The exit program after the pass, from where the workplace stage left the visitor: inside a room, where the
-      // recruiter can ask nobody over (the spot a swarm of people within earshot left a visitor shut in). The exam still
-      // seals the live kernel and sets the swarm to work through the team runner; the city is already open.
+      // The exit program after the pass, from inside a workplace (put just inside the nearest doorway, as the indoor
+      // step's button does), where the recruiter can ask nobody over (the spot a swarm of people within earshot left a
+      // visitor shut in). The exam still seals the live kernel and sets the swarm to work through the team runner; the
+      // city is already open.
+      await p.eval(`(() => { const e = window.__SIM__.engine, s = window.__SIM__.snapshot(); let best = null, d = Infinity; for (const r of e.workplaces()) { const m = Math.hypot(r.door.x - s.customer.x, r.door.z - s.customer.z); if (m < d) { d = m; best = r } } if (!best) return; const dx = best.cx - best.door.x, dz = best.cz - best.door.z, l = Math.hypot(dx, dz) || 1; window.__SIM__.teleport(best.door.x + dx / l * 2.5, best.door.z + dz / l * 2.5) })()`)
+      await p.frames(3)
       const ear = await earshot(p)
-      check(ear.me !== null && ear.near.length === 0, 'walk: where the workplace stage left the visitor, nobody within earshot can be asked over', ear.me ? `at ${ear.me.x.toFixed(1)}, ${ear.me.z.toFixed(1)}: ${ear.near.length ? `agents ${ear.near.join(', ')}` : 'nobody'}` : 'not on foot')
+      check(ear.me !== null && ear.near.length === 0, 'walk: just inside a workplace, nobody within earshot can be asked over', ear.me ? `at ${ear.me.x.toFixed(1)}, ${ear.me.z.toFixed(1)}: ${ear.near.length ? `agents ${ear.near.join(', ')}` : 'nobody'}` : 'not on foot')
       const l1 = await p.command('noir let seal = verify_ring0();', /verify_ring0: seal [0-9a-f]{8} over 4 laws, 15 checks, contained, realm standing/, 30_000)
       check(l1 !== null, 'walk: the program\'s first line seals the live kernel', lastLine(l1))
       const l2 = await p.command('noir let swarm = spawn_subagents(24, "sim2real_workplaces");', /spawn_subagents: \d+ of 24 (?:sub-agents at work|set to work) for sim2real_workplaces/, 30_000)
@@ -4692,16 +4764,16 @@ const SCENARIOS = {
   },
 
   /**
-   * The first walk's look stage through a shop (storefronts.ts, StoreCard.tsx): with Sloane's name question skipped and
-   * the earlier stages passed (the first two by their buttons, the next two by the reports the page would make, the
-   * car and the room, which the walk scenario takes by their buttons), Sloane names the shops on a map that has
-   * them; the visitor stands in the first shop, the HUD's Browse chip is not under the walk's card and opens the
-   * shop's card; the walk's card steps aside; trying a line on costs nothing and passes nothing; Done puts the shop's
-   * card away, which passes the stage, and the walk's card is back on its last stage, the console.
+   * The first walk's shop step (storefronts.ts, StoreCard.tsx), reached as a reload reaches it: the steps before it kept
+   * as done (firstWalkStore.ts), the walk carries on there. With Sloane's name question skipped, the step names the
+   * shops in the keyboard's words; the visitor stands in the first shop, the HUD's Browse chip is not under the walk's
+   * card and opens the shop's card; the walk's card steps aside; trying a line on costs nothing and passes nothing;
+   * Done puts the shop's card away, which passes the step, and the walk's card is back on the next one, a home.
    */
   async walkshop(chrome, origin) {
     const p = await open(chrome)
     try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: keepSteps('shop') })
       await p.goto(`${origin}/?${LIGHT}&tutorial=1`)
       await p.booted()
       const stage = () => p.eval('window.__SIM__.walk()')
@@ -4712,21 +4784,9 @@ const SCENARIOS = {
         await p.tap('Escape', 'Escape', 27)
       }
       await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).catch(() => {})
-      // Walk for me, then Plan one for me (a goal planned as the chip would). A slow frame (the software GPU, a busy
-      // runner) can hold the scripted walk past half a minute: the next button is pressed only once the card is on the
-      // goal stage, or it would press Walk for me again.
-      const press = () => p.eval(`(() => { const b = document.querySelector('[data-walk-show]'); if (!b) return 'no button (' + (document.querySelector('aside[data-concierge]')?.getAttribute('data-concierge') ?? 'no card of Sloane\\'s') + ')'; const t = b.textContent.trim(); b.click(); return t })()`)
-      const t0 = Date.now()
-      const first = await press()
-      const onGoal = await p.waitFor(`window.__SIM__.walk() === 'voice' && document.querySelector('[data-walk]')?.getAttribute('data-walk') === 'voice'`, 90_000).then(() => true, () => false)
-      const t1 = Date.now()
-      const second = await press()
-      const planned = await past('voice')
-      check(onGoal && planned, 'walkshop: the first two stages pass by their buttons', `"${first}" ${onGoal ? `passed in ${((t1 - t0) / 1000).toFixed(1)} s` : 'did not pass in 90 s'}; "${second}" ${planned ? 'passed' : 'did not pass'}; stage ${await stage()}; clock ${await p.eval('window.__SIM__.snapshot().customer.clock')}`)
-      for (const ev of ['vehicle', 'inside']) await p.eval(`window.__SIM__.walkNote(${JSON.stringify(ev)})`)
-      const at = await p.waitFor(`window.__SIM__.walk() === 'style'`, 10_000).then(() => true, () => false)
+      const at = await p.waitFor(`window.__SIM__.walk() === 'shop' && document.querySelector('[data-walk]')?.getAttribute('data-walk') === 'shop'`, 30_000).then(() => true, () => false)
       const said = await p.eval(`document.querySelector('[data-walk]')?.innerText ?? ''`)
-      check(at && /shops on the street/.test(said) && /press B/.test(said), 'walkshop: the look stage names the shops, in the keyboard\'s words', `stage ${await stage()}; ${said.replace(/\s+/g, ' ').slice(0, 200)}`)
+      check(at && /shops on the street/.test(said) && /press B/.test(said), 'walkshop: a reload carries on at the shop step, which names the shops in the keyboard\'s words', `stage ${await stage()}; ${said.replace(/\s+/g, ' ').slice(0, 200)}`)
       // Into the first shop (the city always has five), on foot, at its fitting spot; the realm's reading says so.
       const shop = await p.eval(`window.__SIM__.shops()[0]`)
       await p.eval(`window.__SIM__.teleport(${shop.fitting.x}, ${shop.fitting.z}, 0)`)
@@ -4737,30 +4797,33 @@ const SCENARIOS = {
       check(inShop && over === '', 'walkshop: in the shop, the Browse chip shows and the walk\'s card does not cover it', `${shop.name}: in ${inShop}, chip ${over || 'clear'}`)
       await p.eval(`document.querySelector('[data-hint="shop"]')?.click()`)
       const open1 = await p.waitFor(`!!document.querySelector('[data-store]') && !document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false)
-      check(open1 && (await stage()) === 'style', 'walkshop: Browse opens the shop\'s card and the walk\'s card steps aside', `card ${open1}, stage ${await stage()}`)
+      check(open1 && (await stage()) === 'shop', 'walkshop: Browse opens the shop\'s card and the walk\'s card steps aside', `card ${open1}, stage ${await stage()}`)
       const credits = () => p.eval('window.__SIM__.shopkeeper.purse.credits()')
       const c0 = await credits()
       const tried = await p.eval(`(() => { const b = document.querySelector('[data-store] [data-action="try"]'); if (!b) return false; b.click(); return true })()`)
       await p.frames(3)
-      check(tried && (await credits()) === c0 && (await stage()) === 'style', 'walkshop: trying a line on costs nothing and does not pass the stage', `tried ${tried}, credits ${c0} -> ${await credits()}, stage ${await stage()}`)
+      check(tried && (await credits()) === c0 && (await stage()) === 'shop', 'walkshop: trying a line on costs nothing and does not pass the step', `tried ${tried}, credits ${c0} -> ${await credits()}, stage ${await stage()}`)
       await p.shot('walk-shop')
       await p.eval(`document.querySelector('[data-store] [data-action="done"]')?.click()`)
-      const away = await past('style', 10_000)
-      check(away && (await stage()) === 'console' && await p.waitFor(`!document.querySelector('[data-store]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false),
-        'walkshop: Done puts the shop\'s card away, the stage passes and the walk\'s card is back on the console', `stage ${await stage()}`)
+      const away = await past('shop', 10_000)
+      check(away && (await stage()) === 'home' && await p.waitFor(`!document.querySelector('[data-store]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false),
+        'walkshop: Done puts the shop\'s card away, the step passes and the walk\'s card is back on the next one, a home', `stage ${await stage()}`)
       p.health('walkshop')
     } finally { await p.b.close() }
   },
 
   /**
-   * The first walk's look stage through a home (src/01_Initialize_World/properties.ts, HomeCard.tsx): the stage names the
-   * homes, the home's chip shows clear of the walk's card, B opens the doorstep card (nothing is bought, and the walk's
-   * card steps aside), and the card put away with Esc passes the stage; on the last stage the tilde key, as its card
-   * says, opens the console and ends the walk.
+   * The first walk's home step (src/01_Initialize_World/properties.ts, HomeCard.tsx), reached as a reload reaches it,
+   * and the steps after it by their keys: the step names the homes, the home's chip shows clear of the walk's card, B
+   * opens the doorstep card (nothing is bought, and the walk's card steps aside), and the card put away with Esc passes
+   * the step; the wardrobe by its button, rain mode by M (on, then off), the HUD by H (hidden, then back), ghost view
+   * by G where the page shows it; and on the last step the tilde key, as its card says, opens the console and ends the
+   * walk.
    */
   async walkhome(chrome, origin) {
     const p = await open(chrome)
     try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: keepSteps('home') })
       await p.goto(`${origin}/?${LIGHT}&tutorial=1`)
       await p.booted()
       const stage = () => p.eval('window.__SIM__.walk()')
@@ -4770,21 +4833,9 @@ const SCENARIOS = {
         await p.tap('Escape', 'Escape', 27)
       }
       await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).catch(() => {})
-      // Walk for me, then Plan one for me (a goal planned as the chip would). A slow frame (the software GPU, a busy
-      // runner) can hold the scripted walk past half a minute: the next button is pressed only once the card is on the
-      // goal stage, or it would press Walk for me again.
-      const press = () => p.eval(`(() => { const b = document.querySelector('[data-walk-show]'); if (!b) return 'no button (' + (document.querySelector('aside[data-concierge]')?.getAttribute('data-concierge') ?? 'no card of Sloane\\'s') + ')'; const t = b.textContent.trim(); b.click(); return t })()`)
-      const t0 = Date.now()
-      const first = await press()
-      const onGoal = await p.waitFor(`window.__SIM__.walk() === 'voice' && document.querySelector('[data-walk]')?.getAttribute('data-walk') === 'voice'`, 90_000).then(() => true, () => false)
-      const t1 = Date.now()
-      const second = await press()
-      const planned = await past('voice')
-      check(onGoal && planned, 'walkhome: the first two stages pass by their buttons', `"${first}" ${onGoal ? `passed in ${((t1 - t0) / 1000).toFixed(1)} s` : 'did not pass in 90 s'}; "${second}" ${planned ? 'passed' : 'did not pass'}; stage ${await stage()}; clock ${await p.eval('window.__SIM__.snapshot().customer.clock')}`)
-      for (const ev of ['vehicle', 'inside']) await p.eval(`window.__SIM__.walkNote(${JSON.stringify(ev)})`)
-      const at = await p.waitFor(`window.__SIM__.walk() === 'style'`, 10_000).then(() => true, () => false)
+      const at = await p.waitFor(`window.__SIM__.walk() === 'home' && document.querySelector('[data-walk]')?.getAttribute('data-walk') === 'home'`, 30_000).then(() => true, () => false)
       const said = await p.eval(`document.querySelector('[data-walk]')?.innerText ?? ''`)
-      check(at && /a home for sale/.test(said) && /press B to read its deed/.test(said), 'walkhome: the look stage names the homes, in the keyboard\'s words', `stage ${await stage()}; ${said.replace(/\s+/g, ' ').slice(0, 260)}`)
+      check(at && /homes for sale/.test(said) && /press B/.test(said), 'walkhome: a reload carries on at the home step, which names the homes in the keyboard\'s words', `stage ${await stage()}; ${said.replace(/\s+/g, ' ').slice(0, 260)}`)
       // Into the first home (the Micro-Loft; every city seed has the seven), on foot, three metres past its doorway: the
       // line from the sidewalk's arrival spot through the doorway points into the room.
       const homes = await p.eval('window.__SIM__.homes()')
@@ -4796,27 +4847,48 @@ const SCENARIOS = {
       const over = await p.eval(`(() => { const c = document.querySelector('[data-hint="home"]'); if (!c) return 'no chip'; const r = c.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (top && c.contains(top)) return ''; const at = (e) => e ? e.tagName.toLowerCase() + [...e.attributes].filter((a) => a.name.startsWith('data-') || a.name === 'aria-label').map((a) => '[' + a.name + '=' + a.value.slice(0, 24) + ']').join('') : 'nothing'; return 'under ' + at(top) + ' in ' + at(top?.closest('aside,section,div[data-walk]') ?? null) + ' at ' + Math.round(r.left) + ',' + Math.round(r.top) })()`)
       await p.shot('walk-home-chip')
       check(inHome && over === '' && chip.includes(`For sale: ${h.name}`), 'walkhome: in the home, its For sale chip shows and the walk\'s card does not cover it', `${h.name}: in ${inHome}, chip "${chip}" ${over || 'clear'}`)
-      // B, as the stage says, from the city rather than a field: the canvas is clicked first, as a person would.
+      // B, as the step says, from the city rather than a field: the canvas is clicked first, as a person would.
       const credits = () => p.eval('window.__SIM__.shopkeeper.purse.credits()')
       const c0 = await credits()
-      await p.mouse('mousePressed', 480, 270, 1)
-      await p.mouse('mouseReleased', 480, 270)
+      const city = async () => { await p.mouse('mousePressed', 480, 270, 1); await p.mouse('mouseReleased', 480, 270) }
+      await city()
       await p.tap('KeyB', 'b', 66)
       const open1 = await p.waitFor(`!!document.querySelector('aside[data-home="0"]') && !document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false)
-      check(open1 && (await stage()) === 'style', 'walkhome: B opens the home\'s doorstep card and the walk\'s card steps aside', `card ${open1}, walk card ${await p.eval(`!!document.querySelector('[data-walk-show]')`)}, stage ${await stage()}`)
+      check(open1 && (await stage()) === 'home', 'walkhome: B opens the home\'s doorstep card and the walk\'s card steps aside', `card ${open1}, walk card ${await p.eval(`!!document.querySelector('[data-walk-show]')`)}, stage ${await stage()}`)
       await p.shot('walk-home')
       await p.tap('Escape', 'Escape', 27)
-      const away = await past('style', 10_000)
-      check(away && (await stage()) === 'console' && await p.waitFor(`!document.querySelector('aside[data-home]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false),
-        'walkhome: Esc puts the doorstep card away, the stage passes and the walk\'s card is back on the console', `stage ${await stage()}`)
+      const away = await past('home', 10_000)
+      check(away && (await stage()) === 'style' && await p.waitFor(`!document.querySelector('aside[data-home]') && !!document.querySelector('[data-walk-show]')`, 10_000).then(() => true, () => false),
+        'walkhome: Esc puts the doorstep card away, the step passes and the walk\'s card is back on the wardrobe', `stage ${await stage()}`)
       check((await credits()) === c0 && ((await p.eval('window.__SIM__.snapshot().customer.ownedHomes')) & 1) === 0, 'walkhome: reading the deed bought nothing', `credits ${c0} -> ${await credits()}`)
-      // The last stage, by the key its card names: the tilde opens the console, and that ends the walk.
+      // The wardrobe by its button and its Done.
+      await p.eval(`document.querySelector('[data-walk-show]')?.click()`)
+      await p.waitFor(`!!document.querySelector('[data-customizer] [data-action="done"]')`, 10_000).catch(() => {})
+      await p.eval(`document.querySelector('[data-customizer] [data-action="done"]')?.click()`)
+      check(await past('style', 10_000), 'walkhome: the wardrobe opened and put away passes its step', `stage ${await stage()}`)
+      // The views by the keys their cards name: each on (or hidden), seen so, then back.
+      const views = []
+      for (const [s, code, key, kc, on] of [
+        ['rain', 'KeyM', 'm', 77, 'window.__SIM__.snapshot().output.matrix === true'],
+        ['hud', 'KeyH', 'h', 72, `!document.querySelector('[data-fade="status"]')`],
+        ['ghost', 'KeyG', 'g', 71, 'window.__SIM__.snapshot().output.ghost === true'],
+      ]) {
+        if ((await stage()) !== s) { views.push(`${s} passed over`); continue }
+        await city()
+        await p.tap(code, key, kc)
+        const shown = await p.waitFor(on, 15_000).then(() => true, () => false)
+        await p.frames(3)
+        await p.tap(code, key, kc)
+        const done = await past(s, 20_000)
+        views.push(`${s} ${shown ? 'on' : 'never on'}, ${done ? 'passed' : 'not passed'}`)
+        check(shown && done, `walkhome: ${key.toUpperCase()} turns the ${s} view on and off again, as its card says, and the step passes`, views.at(-1))
+      }
+      // The last step, by the key its card names: the tilde opens the console, and that ends the walk.
       const ask = await p.eval(`document.querySelector('[data-walk]')?.innerText ?? ''`)
-      await p.mouse('mousePressed', 480, 270, 1)
-      await p.mouse('mouseReleased', 480, 270)
+      await city()
       await p.tap('Backquote', '`', 192)
       const ended = await p.waitFor(`window.__SIM__.walk() === null && !document.querySelector('[data-walk-show]') && !!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).then(() => true, () => false)
-      check(/~ key/.test(ask) && ended, 'walkhome: the last card names the ~ key, and the key opens the console and ends the walk', `ended ${ended}; ${ask.replace(/\s+/g, ' ').slice(0, 160)}`)
+      check(/~ key/.test(ask) && ended, 'walkhome: the last card names the ~ key, and the key opens the console and ends the walk', `ended ${ended}; ${views.join('; ')}; ${ask.replace(/\s+/g, ' ').slice(0, 160)}`)
       p.health('walkhome')
     } finally { await p.b.close() }
   },
@@ -5052,15 +5124,13 @@ const SCENARIOS = {
         const out = await p.waitFor(`window.__SIM__.snapshot().input.mode !== 'vehicle' && !!document.querySelector('[data-walk-show]')`, 20_000).then(() => true, () => false)
         check(parked && folded && clear(wheel).length === 0 && out, 'walkphone: at the wheel the card steps aside held sideways, is folded upright and, opened from its strip, keeps under her chip and above the car\'s buttons, and is back on foot', `sideways away ${parked}; upright folded ${folded}, opened ${JSON.stringify(wheel.walk)} ${clear(wheel).join(', ')}; back on foot ${out}`)
       } else check(false, 'walkphone: the Enter car button enters the nearest car', `car ${car}`)
-      // The console from the touch Menu before the last stage passes nothing (the walk is held until it reaches the
-      // console there); the exit program typed in it ends the walk from the stage it is on, a knowing visitor's way out.
+      // The console from the touch Menu before the last step passes nothing (the walk is held until it reaches the
+      // console there), and the exit program typed in it opens nothing either: it names the step, and every step comes
+      // first.
       await view(IPHONE.width, IPHONE.height)
       const before = await p.eval('window.__SIM__.walk()')
-      // Left alone on that stage, the walk lends a hand on the touch control it asks for (firstWalk.ts assistTargetOf:
-      // the stick on the first stage): lit here, so the walk ending below has a ring (and on a car or indoor stage, a
-      // marker) to take back.
+      // Left alone on that step, the walk lends a hand on the touch control it asks for (firstWalk.ts assistTargetOf).
       const lit = await p.waitFor(`document.documentElement.dataset.walkAssist`, 15_000).catch(() => null)
-      const marked = await p.eval('window.__SIM__.snapshot().output.beacon?.label ?? null')
       let early = 'the Menu did not open'
       if (await tapOn(MENU, 50) && await p.waitFor(`!!document.querySelector('[role="menu"]')`, 5_000).then(() => true, () => false)) {
         const item = await tapOn({ pick: `(b) => b.getAttribute('data-menu-item') === 'console'` }, 51)
@@ -5068,17 +5138,37 @@ const SCENARIOS = {
         await p.frames(3)
         early = opened ? String(await p.eval('window.__SIM__.walk()')) : `the Console item ${item ? 'did not open it' : 'is missing'}`
       }
-      check(before !== null && before !== 'console' && early === before, 'walkphone: the console opened from the touch Menu before the last stage passes nothing', `stage ${before} -> ${early}`)
+      check(before !== null && before !== 'console' && early === before, 'walkphone: the console opened from the touch Menu before the last step passes nothing', `step ${before} -> ${early}`)
       await p.eval(`document.querySelector('[aria-label="Ring-0 command line"]')?.focus()`)
       const seal = await p.command('noir let seal = verify_ring0();', /verify_ring0: seal [0-9a-f]{8}/, 30_000)
       const swarm = await p.command('noir let swarm = spawn_subagents(24, "sim2real_workplaces");', /spawn_subagents: \d+ of 24/, 30_000)
       const unlock = await p.command('noir unlock_city(seal, swarm);', /unlock_city: /, 30_000)
-      const over = await p.waitFor(`window.__SIM__.walk() === null && !document.querySelector('[data-walk]') && !document.querySelector('[data-walk-strip]')`, 10_000).then(() => true, () => false)
+      const still = await p.eval('window.__SIM__.walk()')
+      check(seal !== null && swarm !== null && /unlock_city: refused, the first walk is on stage \d+ of \d+ \(/.test(unlock ?? '') && still === before && typeof lit === 'string',
+        `walkphone: the exit program typed on step ${before} opens nothing and names the step; the walk goes on, its hand lent on the touch ${lit ?? 'control'}`, `${lastLine(seal)} | ${lastLine(swarm)} | ${lastLine(unlock)} | step ${still}`)
+      // The last step as a reload finds it (every step before it kept as done): left alone, the touch Menu is ringed, and
+      // in its list the Console item; that item opens the console, which ends the walk, and the ring and any marker go.
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: keepSteps('console') })
+      await p.goto(`${origin}/?${LIGHT}&tutorial=1`)
+      await p.booted()
+      if (await p.waitFor(`!document.querySelector('.boot-veil') && document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) {
+        await p.tap('Escape', 'Escape', 27)
+      }
+      await view(IPHONE.width, IPHONE.height)
+      const onLast = await p.waitFor(`window.__SIM__.walk() === 'console'`, 30_000).then(() => true, () => false)
+      const menuLit = await p.waitFor(`document.documentElement.dataset.walkAssist === 'menu' && document.documentElement.dataset.walkItem === 'console'`, 20_000).then(() => true, () => false)
+      let ended = false, itemRing = 'no menu'
+      if (await tapOn(MENU, 60) && await p.waitFor(`!!document.querySelector('[role="menu"]')`, 5_000).then(() => true, () => false)) {
+        itemRing = await p.eval(`(() => { const b = document.querySelector('[data-menu-item="console"]'); return b ? getComputedStyle(b).outlineStyle + ' ' + getComputedStyle(b).outlineWidth : 'no item' })()`)
+        await p.shot('walkphone-menu-ring')
+        await tapOn({ pick: `(b) => b.getAttribute('data-menu-item') === 'console'` }, 61)
+        ended = await p.waitFor(`window.__SIM__.walk() === null && !document.querySelector('[data-walk]') && !document.querySelector('[data-walk-strip]') && !!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).then(() => true, () => false)
+      }
       const told = await p.waitFor(`/The city is open: nothing is held back any more/.test(${CONSOLE_LOG}?.innerText ?? '')`, 10_000).then(() => true, () => false)
-      check(seal !== null && swarm !== null && /unlock_city: the city is yours/.test(unlock ?? '') && over && told, `walkphone: the exit program typed in the console ends the walk from stage ${before}, card and strip gone, Sloane's line printed`, `${lastLine(seal)} | ${lastLine(swarm)} | ${lastLine(unlock)} | over ${over}, printed ${told}`)
-      const unlit = await p.waitFor('document.documentElement.dataset.walkAssist === undefined && window.__SIM__.snapshot().output.beacon === undefined', 5_000).then(() => true, () => false)
-      check(typeof lit === 'string' && unlit, `walkphone: left idle on stage ${before} the walk lends a hand on the touch ${lit ?? 'control'}, and once the walk is over that ring${marked ? ' and the marker are' : ' is'} gone`,
-        `lit ${lit}, marker ${marked}, after: ring ${await p.eval('document.documentElement.dataset.walkAssist ?? null')}, marker ${await p.eval('window.__SIM__.snapshot().output.beacon?.label ?? null')}`)
+      const unlit = await p.waitFor('document.documentElement.dataset.walkAssist === undefined && document.documentElement.dataset.walkItem === undefined && window.__SIM__.snapshot().output.beacon === undefined', 5_000).then(() => true, () => false)
+      check(onLast && menuLit && /^solid 3px|^dashed/.test(itemRing) && ended && told && unlit,
+        'walkphone: a reload on the last step carries on there; left alone the touch Menu and its Console item are ringed; the item opens the console, the walk ends with Sloane\'s line printed, and the ring is gone',
+        `on last ${onLast}, menu lit ${menuLit}, item ${itemRing}, ended ${ended}, printed ${told}, unlit ${unlit}`)
       p.saveTranscript('walkphone')
       p.health('walkphone')
     } finally { await p.b.close() }

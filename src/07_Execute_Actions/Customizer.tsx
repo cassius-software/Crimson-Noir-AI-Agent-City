@@ -46,8 +46,16 @@ import { tr } from '../lang/store.ts'
 import { Tr } from '../lang/Tr.tsx'
 import { useLang } from '../lang/useLang.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
+import { usePadClose, usePadNav } from './padNav.ts'
 
 export interface CustomizerProps {
+  /**
+   * Whether the card reads the pad (padNav.ts): A presses the focused button, the d-pad moves focus, B and Menu put it
+   * away. The host passes false while a city action waits for its OK, so the act card alone answers the pad.
+   */
+  pad?: boolean
+  /** Which pads may (in split screen, the first seat's): absent, every pad. */
+  padFrom?: (padIndex: number) => boolean
   /** Show the card (the host passes false while the boot veil covers the page or the terminal is open). */
   visible: boolean
   /** The look worn now, or null while the hash dresses the player (the card then starts from `seed`'s look). */
@@ -857,7 +865,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
   )
 }
 
-export function Customizer({ visible, look, seed, onChange, onClose, dark = false, agents = [], roster, onAgentLook, onHear, keeper }: CustomizerProps) {
+export function Customizer({ visible, look, seed, onChange, onClose, dark = false, agents = [], roster, onAgentLook, onHear, keeper, pad = true, padFrom }: CustomizerProps) {
   const cardRef = useRef<HTMLElement>(null)
   // The shopkeeper's every change (a purchase) redraws the card, so a line just bought opens at once.
   const [, setBought] = useState(0)
@@ -879,6 +887,9 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
     cardRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [visible, onClose])
+  // A pad: A and the d-pad through the card's buttons, B or Menu puts it away (the host shields the city from them).
+  usePadNav(cardRef, visible && pad, padFrom)
+  usePadClose(visible && pad, onClose, padFrom)
 
   // Every word below is the language in use's (../lang/en/wardrobe.ts): a switch of language draws the card again.
   useLang()

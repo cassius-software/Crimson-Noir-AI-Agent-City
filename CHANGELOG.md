@@ -17,6 +17,21 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The first walk covers the whole city, and every step is checked.** Seventeen one-action steps in seven chapters
+  (`09_Cognition/firstWalk.ts`): look and walk, run, ping; talk to Sloane, turn the clock; get into a car, drive 25
+  metres, the Garage, get out; a workplace, a shop, a home; the wardrobe; rain mode, the HUD, ghost view; then the
+  console. Each finishes only on what the city sees (a reading, or a card put away), never on a press of the card,
+  and a step the map or the device cannot show is passed over (no shops, a headset, a split screen). Nothing before
+  the last step opens the city: the exit program's `unlock_city` names the step and opens nothing until then. Each
+  step is kept as it is done (`civic-simulation:first-walk:steps:v1`), so a reload carries on. A stalled step gets the
+  lent hand at 8 s (the card's button and the control on screen ringed: Run, Ping, Exit car, the HUD's Garage,
+  Browse and For sale chips, the touch Menu's item for the step), a plainer hint at 20 s and Sloane's offer to do it
+  at 45 s; a later step done early or the console opened early gets a short, kind line beside the card. The card
+  shows the chapter, a bar grouped by chapter, the step's controls as the device draws them, a done stamp and the
+  list of every step. Every step has a button that does it for you (the drive holds the gas until the car has gone
+  the distance and the Garage waits for the car to stand still, so a slow machine gets there too); on a pad it is the
+  first item of the pad's menu, and the shop's card and the wardrobe now take a pad (A presses, the d-pad moves, B or
+  Menu puts them away) with the city's pad presses held back under them.
 - **Languages, seventh slice: the first walk.** The first walk's words come from the catalogs
   (`src/lang/en/walk.ts`, 105 lines): each of the six cards' title and button, what Sloane asks and her hints for
   every kind of control, the plain words, the five questions and their answers, the lent hand's line, the machine

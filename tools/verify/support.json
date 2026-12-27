@@ -888,9 +888,9 @@
               "via": "ci-browser"
             },
             {
-              "what": "Under the iPhone profile the exit program is typed into the console as injected key events and ends the first walk.",
+              "what": "Under the iPhone profile the exit program is typed into the console as injected key events, and the console answers each line (before the walk's last step the city stays shut and the step is named).",
               "file": "tools/browser/smoke.mjs",
-              "text": "walkphone: the exit program typed in the console ends the walk from stage",
+              "text": "walkphone: the exit program typed on step",
               "via": "ci-browser"
             }
           ]

@@ -25,6 +25,7 @@ import type { ShopRow, Shopkeeper } from './shopkeeper.ts'
 import { HOME_KEY, buyWords, cr, whyWords, yoursWords } from './shopWords.ts'
 import { tr } from '../lang/store.ts'
 import { useLang } from '../lang/useLang.ts'
+import { usePadClose, usePadNav } from './padNav.ts'
 
 export interface StoreCardProps {
   /** Show the card (the host passes false while the veil covers the page, the console is open or the city is halted). */
@@ -52,6 +53,13 @@ export interface StoreCardProps {
    */
   whereFor?: (item: StoreItem) => Where | null
   onClose: () => void
+  /**
+   * Whether the card reads the pad (padNav.ts): A presses the focused button, the d-pad moves focus, B and Menu put it
+   * away. The host passes false while a city action waits for its OK, so the act card alone answers the pad.
+   */
+  pad?: boolean
+  /** Which pads may (in split screen, the first seat's): absent, every pad. */
+  padFrom?: (padIndex: number) => boolean
   /** Once the hour's glass (night or day). The glass is one black now, so it picks nothing; the host may still pass it. */
   dark?: boolean
 }
@@ -165,7 +173,7 @@ function Row({ row, look, trying, t, where, balance, onTry, onBuy, onWear, onGo 
   )
 }
 
-export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, onTry, onWear, onGo, whereFor, onClose, dark = false }: StoreCardProps) {
+export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, onTry, onWear, onGo, whereFor, onClose, dark = false, pad = true, padFrom }: StoreCardProps) {
   const cardRef = useRef<HTMLElement>(null)
   // The shopkeeper's every change (a purchase, a reset from the console) redraws the card.
   const [, setVersion] = useState(0)
@@ -184,6 +192,9 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
     cardRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [visible, onClose])
+  // A pad: A and the d-pad through the card's buttons, B or Menu puts it away (the host shields the city from them).
+  usePadNav(cardRef, visible && shop !== null && pad, padFrom)
+  usePadClose(visible && shop !== null && pad, onClose, padFrom)
 
   if (!visible || !shop) return null
   const t = themeOf(dark)

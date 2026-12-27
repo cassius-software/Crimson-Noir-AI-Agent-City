@@ -358,6 +358,14 @@ export const walk = {
   more: 'More',
   /** The same button once it is open. */
   less: 'Less',
+  /** On the card for a moment once a step is done, as the next one comes: {title} is the step's title (titleMove and the rest). */
+  stamp: 'Done: {title}',
+  /** The card's button that shows every step of the walk in its chapters, and the same button once the list is open. */
+  path: '{open, select, yes {Hide the steps} other {All the steps}}',
+  /** The list of every step, as a screen reader names it. */
+  pathTitle: 'Every step of your first walk',
+  /** After each step's title in that list, for a screen reader: done, the one you are on, or still to come. */
+  pathState: '{state, select, done {done} now {you are here} other {still to come}}',
   /** At the card's foot: the walk cannot be skipped; it ends at the console. */
   noSkip: 'No skip: the city opens the moment you reach the console, on the last card.',
   /** The marker's word over the world and on the minimap: a parked car, a car in traffic, a shop's or a home's doorway, a workplace's doorway. */

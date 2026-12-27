@@ -1331,7 +1331,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // While a proposal waits, the pad's edges and the touch taps are the card's (04_Connect_Hardware/input.ts shield): the
   // south face button presses the card, never the car door, so the OK cannot break the proposer's tether. Keys, sticks
   // and the mouse stay the game's.
-  useEffect(() => { engineRef.current?.input.shield(act !== null) }, [act])
+  // The same while the shop's card or the wardrobe is up and has the pad (its A and d-pad move through the card, its B
+  // and Menu put it away): no car door, clock step or ping from the same press.
+  const padCard = !termOpen && (storeOpen !== null || lookOpen)
+  useEffect(() => { engineRef.current?.input.shield(act !== null || padCard) }, [act, padCard])
   // The card's two buttons (and its Y and N): through the operator bridge, so the proposal runs under the proposer's
   // tether like `act ok`; a press after the proposal ended (the console answered first, the tether broke) is nothing.
   const allowAct = useCallback(() => { try { void bridge?.operator.acts.allow('card').result.catch(noop) } catch { /* already ended */ } }, [bridge])
@@ -1632,18 +1635,39 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         c.avatar.walk(0, 0, 0)
       }, 250)
     }
-    /** A key held, as the visitor would hold it, until the step is passed or `ms` is up; then let go. */
-    const hold = (code: string, ms: number, then?: () => void): void => {
-      const until = performance.now() + ms
-      e.input.hold(code, true)
+    const driving = (): boolean => engineRef.current === e && walkHudRef.current?.input.mode === 'vehicle'
+    /**
+     * The gas held at the wheel until the step is passed or the car has gone a metre past `metres` (the HUD's own count
+     * of metres driven), asking again every quarter second: as for walkOn, a hold for wall-clock time covers far less
+     * road on a slow frame. A minute is the most it tries, and it lets go if the visitor gets out.
+     */
+    const driveOn = (metres: number): void => {
+      const from = walkHudRef.current?.experience.distanceDriven ?? 0
+      const until = performance.now() + SHOW_WALK_MS
+      e.input.hold('KeyW', true)
       const id = window.setInterval(() => {
-        if (engineRef.current === e && walkRef.current.stage === stage && performance.now() < until) return
+        const gone = (walkHudRef.current?.experience.distanceDriven ?? 0) - from
+        if (engineRef.current === e && walkRef.current.stage === stage && driving() && gone < metres + 1 && performance.now() < until) return
         window.clearInterval(id)
-        e.input.hold(code, false)
-        if (engineRef.current === e) then?.()
+        e.input.hold('KeyW', false)
       }, 250)
     }
-    const driving = (): boolean => engineRef.current === e && walkHudRef.current?.input.mode === 'vehicle'
+    /**
+     * The handbrake held until the car stands still (the HUD says so), then `then` (a minute at most, as for driveOn:
+     * on a slow frame a rolling car takes far longer to stop than the clock says). Still at the wheel, `then` runs at
+     * the end either way, so a refusal (the engine's "Stop the car first") is said rather than nothing.
+     */
+    const stopThen = (then: () => void): void => {
+      const until = performance.now() + SHOW_WALK_MS
+      e.input.hold('Space', true)
+      const id = window.setInterval(() => {
+        const stopped = walkHudRef.current?.customer.car?.stopped === true
+        if (engineRef.current === e && walkRef.current.stage === stage && driving() && !stopped && performance.now() < until) return
+        window.clearInterval(id)
+        e.input.hold('Space', false)
+        if (still() && driving()) then()
+      }, 250)
+    }
     /** Into the nearest parked car (the nearest moving one only when none is parked): put down beside it, facing it, and its door opened. */
     const intoCar = (): boolean => {
       const at = c.avatar.position()
@@ -1705,10 +1729,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       }
       case 'clock': e.input.press('timeForward'); return
       case 'fleet': intoCar(); return
-      case 'drive': atWheel(() => { if (still()) hold('KeyW', 8000) }); return
+      case 'drive': atWheel(() => { if (still()) driveOn(WALK.driveMetres) }); return
       case 'garage':
         if (!e.garageShows) { w.passOver('garage'); return }
-        atWheel(() => { if (still()) hold('Space', 1500, () => { if (still()) e.openGarage() }) })
+        atWheel(() => { if (still()) stopThen(() => e.openGarage()) })
         return
       case 'out':
         if (driving()) { e.interact(); return }
@@ -2945,6 +2969,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // on-screen keys open; where her card is open already, the keys go to its field.
   const sloaneShown = hud !== null && veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null
   const padItems: MenuItem[] = menuHost && engine ? [
+    // The first walk's card is not in a pad's reach (its A is the car door): its button is the menu's first item, so a
+    // player with a pad alone can have Sloane do the step too.
+    ...(walking && fw.card !== null ? [{ id: 'walk-show', label: fw.card.show, run: showWalk }] : []),
     // With the keys set off (access keys off: never on screen) the menu offers none.
     ...(access.keys === 'off' ? [] : [{ id: 'keyboard', label: tr('menu.keyboard'), run: () => { summonKeys() } }]),
     ...(sloaneShown ? [{
@@ -3054,6 +3081,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           driving={hud.input.mode === 'vehicle'}
           zoom={zoom}
           travelled={hud.experience.distanceWalked + hud.experience.distanceDriven}
+          offering={fw.offering}
+          steps={fw.steps}
+          done={fw.done}
         />
       )}
       {hud && (
@@ -3068,6 +3098,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           roster={roster}
           onAgentLook={wearAgentLook}
           onHear={onHear}
+          pad={act === null || !bridge}
+          padFrom={playerOnePad}
           keeper={keeper}
         />
       )}
@@ -3085,6 +3117,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           whereFor={whereFor}
           onClose={closeStore}
           dark={hud.customer.daylight < 0.35}
+          pad={act === null || !bridge}
+          padFrom={playerOnePad}
         />
       )}
       {hud && (
