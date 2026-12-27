@@ -40,7 +40,7 @@ import {
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
 import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind, type SoundGrade } from './speakers.ts'
-import { BEEP, beepSamples, type CityFacts } from './soundCheck.ts'
+import { BEEP, beepSamples, gapsOf, type CityFacts } from './soundCheck.ts'
 
 export interface AudioFrame {
   dt: number
@@ -624,10 +624,11 @@ export const GRADES = [
  * clock, never further than the bite there is (`bite`, the context's baseLatency): the ear is given each value when it
  * was due.
  *
- * What it has lost. The two clocks keep step for as long as every buffer is ready when the output wants it. One that is
- * not is played as silence, and the sound's clock stands still for it. The least the two have been apart in one WATCH
- * window against the least in the next is the sound lost between them; where the browser counts its own gaps
- * (`missed`, AudioPlaybackStats.underrunDuration, s) the larger of the two is believed.
+ * What it has lost. Where the browser counts its own gaps (`missed`, soundCheck.ts gapsOf, s) it is believed. Elsewhere
+ * the two clocks tell: they keep step for as long as every buffer is ready when the output wants it, and one that is not
+ * is played as silence, for which the sound's clock stands still. So the least the two have been apart in one WATCH
+ * window against the least in the next is the sound lost between them, less a bite, which is how far a page that draws
+ * seldom may read the least wrong.
  */
 export class SoundClock {
   private least = Infinity
@@ -641,17 +642,17 @@ export class SoundClock {
   /** This reading was the first since the sound started or woke. */
   woke = false
 
-  read(sound: number, wall: number, bite = 0, missed = 0): number {
+  read(sound: number, wall: number, bite = 0, missed?: number): number {
     const apart = wall - sound
     this.lost = -1
     this.woke = !(Math.abs(apart - this.apart) < WATCH.slept)
     if (this.woke) {
-      this.least = apart; this.before = Infinity; this.opened = wall; this.missed = missed
+      this.least = apart; this.before = Infinity; this.opened = wall; this.missed = missed ?? 0
     } else {
       if (apart < this.least) this.least = apart
       if (wall - this.opened >= WATCH.window) {
-        this.lost = Math.max(0, this.before < Infinity ? this.least - this.before : 0, missed - this.missed)
-        this.before = this.least; this.least = apart; this.opened = wall; this.missed = missed
+        this.lost = Math.max(0, missed !== undefined ? missed - this.missed : this.before < Infinity ? this.least - this.before - bite : 0)
+        this.before = this.least; this.least = apart; this.opened = wall; this.missed = missed ?? 0
       }
     }
     this.apart = apart
@@ -1893,7 +1894,7 @@ export class Soundscape {
    */
   private beat(ctx: AudioContext): number {
     const bite = seconds((ctx as { baseLatency?: unknown }).baseLatency)
-    const now = this.pulse.read(ctx.currentTime, performance.now() / 1000, bite, seconds((ctx as { playbackStats?: { underrunDuration?: unknown } }).playbackStats?.underrunDuration))
+    const now = this.pulse.read(ctx.currentTime, performance.now() / 1000, bite, gapsOf(ctx)?.seconds)
     const wait = now - this.passAt
     this.passAt = now
     if (wait > 0) this.gap = Math.max(Math.min(wait, PACE.most), this.gap + (wait - this.gap) * PACE.ease)
@@ -2802,7 +2803,8 @@ export class Soundscape {
   /**
    * What the sound says of itself, for the sound check's report (soundCheck.ts): the state, the output's own word for
    * its state (a browser has more than this file's three: a phone can interrupt an output), its rate, delays and
-   * clock, the switch and the volume, the voicing, the level, and why the stack was released if it was.
+   * clock, the switch and the volume, the voicing, the level, the gaps it has had (a sound that costs more than the
+   * device has breaks off and comes back), and why the stack was released if it was.
    */
   probe(): CityFacts {
     const ctx = this.ctx, g = this.graph
@@ -2826,6 +2828,7 @@ export class Soundscape {
       voices: st.voices,
       failure: this.failure,
       level: this.level(),
+      gaps: gapsOf(ctx),
     }
   }
 

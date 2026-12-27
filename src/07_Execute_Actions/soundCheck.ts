@@ -128,6 +128,8 @@ export type Cause =
   | 'microphone'
   /** A new output of the city's kind is heard and the city's own is not: the fault is in the city's mixer. */
   | 'mixer'
+  /** A new output of the city's kind is heard, and the city's own beep was passed over while the city was starting. */
+  | 'starting'
   /** Only a sound file is heard: neither kind of output plays on this device, microphone or not. */
   | 'output'
   /** Nothing at all was heard: the page is silenced as a whole (volume, a site setting, another output). */
@@ -168,6 +170,14 @@ export function verdictOf(answers: Answers, cityKind: 'quick' | 'steady' = 'quic
     }
   }
   if (heard(answers[cityKind])) {
+    // Passed over is not silent: the card offers that only while the city is starting, and no beep was played.
+    if (answers.city === 'skipped') {
+      return {
+        cause: 'starting',
+        headline: `This device plays the ${KIND_WORD[cityKind]} kind of sound output, the one the city uses.`,
+        advice: 'The city was still starting when its own beep was passed over, so its mixer has not been asked yet. Once the city is up, go back to that beep with the button below.',
+      }
+    }
     return {
       cause: 'mixer',
       headline: "The device plays the city's kind of sound, and the city's own mixer is silent.",
@@ -227,6 +237,52 @@ export function addressFor(href: string, to: 'quick' | 'steady', kept: boolean):
 
 // ---------------------------------------------------------------- the report
 
+/** The gaps an output has had since it was made: the times it had nothing to play, how long they came to, and out of how much, s. */
+export interface Gaps { events: number; seconds: number; of: number }
+
+/**
+ * Pure. The gaps `ctx` has had, from the browser's own count (AudioContext.playbackStats: Chrome 146 on, updated once a
+ * second), or null where the browser does not count them. A sound whose work takes longer than it plays breaks off and
+ * comes back, many times a second, while its state reads `running` and its meter a good level.
+ */
+export function gapsOf(ctx: object | null): Gaps | null {
+  try {
+    const s = (ctx as { playbackStats?: { underrunEvents?: unknown; underrunDuration?: unknown; totalDuration?: unknown } } | null)?.playbackStats
+    const [events, seconds, of] = [s?.underrunEvents, s?.underrunDuration, s?.totalDuration]
+    const counted = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+    return counted(events) && counted(seconds) && counted(of) ? { events, seconds, of } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Pure. The gaps since the count read `then`: a walk's own, without those of the city's start, when a slow device has
+ * the most to do. The whole count where a new output has begun another since; null where either is not known.
+ */
+export function gapsSince(now: Gaps | null | undefined, then: Gaps | null | undefined): Gaps | null {
+  if (!now || !then) return null
+  if (now.events < then.events || now.of < then.of) return now
+  return { events: now.events - then.events, seconds: Math.max(0, now.seconds - then.seconds), of: now.of - then.of }
+}
+
+/** A length of silence, s: a gap can be a hundredth of a second, and many come to whole ones. */
+const silence = (s: number): string => s.toFixed(s < 1 ? 2 : 1)
+
+/**
+ * Pure. The gaps in plain words, for the card itself: whoever heard the city break off reads there whether the device
+ * counted it too, since the card was closed where that is known. '' where nothing can be said: no city yet, a browser
+ * that does not count, a second not yet played.
+ */
+export function gapsSaid(g: Gaps | null | undefined, since: Gaps | null = null): string {
+  const n = since && since.of >= 1 ? since : g
+  if (!n || n.of < 1) return ''
+  const when = n === since ? 'since this card was closed' : 'so far'
+  const played = `${Math.round(n.of)} seconds of playing`
+  if (n.events === 0) return `The city's sound has not broken off ${when}, in ${played}.`
+  return `The city's sound has broken off ${n.events === 1 ? 'once' : `${n.events} times`} ${when}: ${silence(n.seconds)} seconds of silence in ${played}.`
+}
+
 /** What the city's sound says of itself (audio.ts Soundscape.probe), or null where the city has not started. */
 export interface CityFacts {
   state: string
@@ -248,6 +304,8 @@ export interface CityFacts {
   voices: number
   failure: string
   level: { rms: number; peak: number } | null
+  /** The gaps the output has had since the first press (gapsOf); null where the browser does not count them. */
+  gaps?: Gaps | null
 }
 
 /** What the microphone says of itself (microphone.ts Microphone.facts). */
@@ -273,6 +331,10 @@ export interface SoundFacts {
   os: string
   adapter: string
   visible: string
+  /** What the city is drawing at: frames a second and the quality tier, or '' until it draws. */
+  pace: string
+  /** The gaps in the city's sound since the card was last closed on this visit (gapsSince), or null. */
+  since: Gaps | null
   /** Whether the page has had a gesture (navigator.userActivation), or '' where the browser does not say. */
   touched: string
   /** The kind of output the city asks for and who said so (speakers.ts outputKind), as the page read them at boot. */
@@ -296,6 +358,8 @@ export interface Played {
 const yes = (b: boolean): string => (b ? 'yes' : 'no')
 const dB = (n: number): string => (Number.isFinite(n) ? `${Math.round(n)} dB` : 'nothing')
 const ms = (s: number): string => (s >= 0 ? `${Math.round(s * 1000)} ms` : 'not said')
+const gapsLine = (g: Gaps | null | undefined): string =>
+  !g ? 'this browser does not count them' : `${g.events === 0 ? 'none' : `${g.events}, ${silence(g.seconds)} s of silence`} in ${g.of.toFixed(0)} s played`
 
 /** The report: one fact a line, plain enough to read on the card and whole enough to act on from a photograph. */
 export function reportOf(facts: SoundFacts, answers: Answers, played: Partial<Record<StepId, Played>>): string[] {
@@ -306,7 +370,7 @@ export function reportOf(facts: SoundFacts, answers: Answers, played: Partial<Re
   lines.push(`build ${facts.version}${facts.build ? ` ${facts.build}` : ' (not the web copy)'} · saved copy ${facts.worker}`)
   lines.push(`device ${facts.os}${facts.device ? ` · ${facts.device}` : ''}`)
   lines.push(`browser ${facts.agent}`)
-  lines.push(`page ${facts.visible}${facts.touched ? ` · touched ${facts.touched}` : ''} · graphics ${facts.adapter || 'not started'}`)
+  lines.push(`page ${facts.visible}${facts.touched ? ` · touched ${facts.touched}` : ''} · graphics ${facts.adapter || 'not started'}${facts.pace ? ` · ${facts.pace}` : ''}`)
   for (const s of stepsFor(answers, facts.micOpen)) {
     const a = answers[s.id]
     const p = played[s.id]
@@ -319,6 +383,8 @@ export function reportOf(facts: SoundFacts, answers: Answers, played: Partial<Re
     lines.push(`city sound: ${c.state}${c.context && c.context !== c.state ? ` (output ${c.context})` : ''} · on ${yes(c.enabled)} · volume ${Math.round(c.volume * 100)}`)
     lines.push(`city output: ${c.kind} · ${c.rate} Hz · ${c.channels} of ${c.mostChannels} channels · ${c.speakers} speakers · ${c.small ? 'small-speaker voicing' : 'full voicing'} · delay ${ms(c.baseLatency)} + ${ms(c.outputLatency)} · clock ${c.time.toFixed(1)} s`)
     lines.push(`city level: ${c.level ? `${dB(c.level.rms)} (peak ${dB(c.level.peak)})` : 'no reading'} · ${c.voices} voices · head placing ${yes(c.hrtf)}`)
+    lines.push(`city gaps: ${gapsLine(c.gaps)}`)
+    if (facts.since) lines.push(`city gaps since the card was closed: ${gapsLine(facts.since)}`)
     if (c.failure) lines.push(`city sound stopped: ${c.failure}`)
   }
   const m = facts.mic
@@ -390,7 +456,7 @@ export function routeEnv(g: object = globalThis): RouteEnv {
 
 const words = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e))
 /** How long a route waits on the browser (a play() or a resume() that never answers) before it says so. */
-const ANSWER_MS = 2500
+export const ANSWER_MS = 2500
 const TAIL_MS = 250
 
 async function within<T>(p: Promise<T>, env: RouteEnv, late: T): Promise<T> {

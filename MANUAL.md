@@ -274,7 +274,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
 | `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
 | `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
-| `?soundcheck` | Open the sound check over the city as it starts: a beep played four ways, a question after each, and a report of what the device says (see Spatial audio, Sound check) |
+| `?soundcheck` | Open the sound check over the city as it starts, on a first visit too (the onboarding and the first walk wait for the next one): a beep played four ways, a question after each, and a report of what the device says. Closed, a Sound check button on the HUD opens it again (see Spatial audio, Sound check) |
 | `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
 | `?output=quick` | Ask the browser for the fast kind of sound output. The default everywhere else |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
@@ -771,8 +771,9 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
   nearest the window, clear of everything built (the planes keep the racetrack and do not land). No subterranean
   line: a track has one height. `transit.test.ts` proves all of it on fifteen windows of three seeds, the craft to
   the same INV-1 envelopes as the city's. The visitor's answers are saved, so the next visit opens on the same city at the chosen region;
-  `?map=city` or `?region=off` opens the procedural city, `?onboarding=0` skips the onboarding (the expert path) and
-  `?onboarding=1` shows it again. The structural layouts, one JSON file per region with an index naming The Spire and
+  `?map=city` or `?region=off` opens the procedural city, `?onboarding=0` skips the onboarding (the expert path),
+  `?soundcheck` leaves it for the next visit and `?onboarding=1` shows it again. The structural layouts, one JSON file
+  per region with an index naming The Spire and
   the hubs, are committed under `world/lakefront/` and regenerated with `node tools/world/lakefront.mjs` (`--check`
   compares; `lakefront.test.ts` fails while they are stale). Every name a map or pack carries passes the CC0 asset gate
   (`src/01_Initialize_World/assets/cc0.ts`), which purges anything naming a gun, rifle, pistol or weapon.
@@ -1625,10 +1626,10 @@ theirs, each one a thing to do rather than a thing to read. It holds the visitor
 console: the moment the console opens on the last stage, everything is open. A visitor who already knows the console
 can end it from any stage with a three-line program typed there. Sloane never calls it a lesson. It is built as a setting (`src/07_Execute_Actions/onboarding/firstWalkStore.ts`
 `FIRST_WALK_DEFAULT`, one constant): **on by default**, so every first run of the city shell opens on the walk until it
-has been passed once, with `?tutorial=0` and the expert path (`?onboarding=0`) the only ways to keep it away, and
-`?tutorial=1` the way to walk it again. The pass is kept in this browser (`localStorage`, key
-`civic-simulation:first-walk:v1`), written only when the walk is passed (the console reached on the last stage, or
-the exit program run); `?boot=tty` never shows it (there is no city to walk).
+has been passed once, with `?tutorial=0`, the expert path (`?onboarding=0`) and the sound check (`?soundcheck`, for
+that visit) the only ways to keep it away, and `?tutorial=1` the way to walk it again. The pass is kept in this
+browser (`localStorage`, key `civic-simulation:first-walk:v1`), written only when the walk is passed (the console
+reached on the last stage, or the exit program run); `?boot=tty` never shows it (there is no city to walk).
 
 - **The card** (`FirstWalk.tsx`) stands in Sloane's own style under the readout on a wide screen, in the band above the
   stick and the buttons and under her chip on a phone held upright, between the stick and the buttons on a phone held
@@ -5282,8 +5283,10 @@ HRTF-panned sources:
   phone whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is
   switched off in the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so
   the page asks the one who can. Adding `?soundcheck` to the address opens a card over the city from the first
-  render (a city that never starts can still be checked). It plays one short two-note beep (660 Hz then 990 Hz,
-  0.9 s) a step, each started by a press, and asks "Did you hear the beep?" after each, with two buttons:
+  render (a city that never starts can still be checked). On a first visit it takes the place of the onboarding and
+  of the first walk, whose lines would be spoken over the beeps; nothing of either is saved, so the next visit is a
+  first visit still. It plays one short two-note beep (660 Hz then 990 Hz, 0.9 s) a step, each started by a press,
+  and asks "Did you hear the beep?" after each, with two buttons:
   1. as a video plays: a sound file through a media player;
   2. a new sound output of the fast kind, with nothing of the city in it;
   3. a new sound output of the steady kind, the same;
@@ -5297,8 +5300,10 @@ HRTF-panned sources:
   the city is on the other (the card then offers a button that keeps the kind that plays for this device and
   loads the page again); the open microphone silences it (heard only once released: the card then offers to keep
   the microphone off, which is the pill's own mute, kept for the next visit); the device plays the city's kind of
-  sound and the city's own mixer is silent; only a sound file is heard; or nothing the page plays is heard at all
-  (the volume, a connected headset, the site's sound switched off in the browser). Under it, and at any moment
+  sound and the city's own mixer is silent; the same, and the city's own beep was skipped because the city was still
+  starting (the card then offers that one beep again once the city is up); only a sound file is heard; or nothing the
+  page plays is heard at all (the volume, a connected headset, the site's sound switched off in the browser). Under
+  it, and at any moment
   under "What this device says", is a report to photograph or copy: the verdict in one line, the build and
   whether a saved copy served the page, the browser and the system as the page read them (with the touch points,
   which tell a phone asking for the desktop site from a desktop), each step's answer with what its route saw (the
@@ -5306,16 +5311,30 @@ HRTF-panned sources:
   the city asked for and who said so (the address, a kept choice, the system), the city's sound (its state and the
   output's own word for it, which on a phone can be `interrupted`; the rate, the channels, the voicing, the
   delays, the level, the voices, and why the stack was released if it was: `Soundscape.probe`; a stack that threw
-  used to switch itself off without keeping the reason), the microphone (its phase, who reads it, whether the
+  used to switch itself off without keeping the reason), the gaps in it (below), the frames a second and the quality
+  tier the city is drawn at, the microphone (its phase, who reads it, whether the
   device was asked for its echo canceller and what each track says it gave: `Microphone.facts`), who reads speech
   (the page's own recogniser or the browser's), and the sound devices the browser lists by name, never by id.
   Nothing leaves the page: the report is the visitor's to send. The microphone the check released opens again
-  when the card closes unless it was chosen to stay off. The browser job runs the card through on an Android
+  when the card closes unless it was chosen to stay off.
+
+  A sound can also be heard and be broken. One whose work takes longer than it plays breaks off and comes back, many
+  times a second, while its state reads `running` and its meter a good level. The browser counts those gaps
+  (`AudioContext.playbackStats`: Chrome from 146, on Android too), and the report gives the count since the city's
+  sound began (`city gaps: 378, 8.1 s of silence in 15 s played`), or says that this browser keeps none. What the
+  sound costs shows only while the city is lived in, so on a visit that asked for the check a **Sound check** button
+  stands under the HUD's header once the card is closed: walk, drive, then press it. The card stands where it was
+  closed, its answers kept, and counts the gaps since then as well, in plain words above the report: a walk's own,
+  without those of the city's start, when a slow device has the most to do.
+
+  The browser job runs the card through on an Android
   phone with a microphone open (`controls`, `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to
   the fast output, the steady output and the city, so that all six steps play from real presses, then "heard";
   the city's beep must read on the meter, the verdict must be the microphone's, the report must say the city's
   output is steady and the microphone's track has no echo canceller, and the microphone must open again when the
-  card closes. What it is not: a hearing. The verdict is only as good as the answers pressed.
+  card closes; then the HUD's button must bring the card back as it was, with the count of the gaps. Two first visits
+  open the check as well (`fail`): on a phone without WebGPU and on a desktop, with no welcome in front of it. What it
+  is not: a hearing. The verdict is only as good as the answers pressed.
 - **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
   An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
   instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a

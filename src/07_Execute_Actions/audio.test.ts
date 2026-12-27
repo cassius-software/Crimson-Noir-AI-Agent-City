@@ -3595,9 +3595,12 @@ test("probe() says what the sound is: its state, the output's own word, the voic
   assert.equal(p.small, true)
   assert.equal(p.speakers, 2)
   assert.deepEqual(p.level, { rms: -120, peak: -120 })
-  // A browser that does not say its delays is not made to: -1, never NaN.
+  // A browser that does not say its delays is not made to: -1, never NaN. Nor one that does not count its gaps.
   assert.equal(p.baseLatency, -1)
   assert.equal(p.outputLatency, -1)
+  assert.equal(p.gaps, null)
+  Object.assign(ctx, { playbackStats: { underrunEvents: 2, underrunDuration: 0.03, totalDuration: 3.5 } })
+  assert.deepEqual(s.probe().gaps, { events: 2, seconds: 0.03, of: 3.5 })
   // An output the browser interrupted is not running, and the probe passes the browser's own word on.
   ctx.state = 'interrupted'
   assert.equal(s.probe().state, 'suspended')

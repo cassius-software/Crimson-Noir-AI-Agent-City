@@ -78,7 +78,7 @@ import { PadMenu } from './07_Execute_Actions/PadMenu.tsx'
 import { isEditableTarget } from './04_Connect_Hardware/input.ts'
 import type { SipocSnapshot } from './05_Observe_Environment/telemetry.ts'
 import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
-import { SoundCheckCard, type SoundCheckHost } from './07_Execute_Actions/SoundCheckCard.tsx'
+import { SoundCheckCard, type SoundCheckHost, type SoundCheckKept } from './07_Execute_Actions/SoundCheckCard.tsx'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
@@ -1252,17 +1252,26 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [garageOpen, setGarageOpen] = useState(false)
   const garageOpenRef = useRef(false)
   // The sound check (07_Execute_Actions/SoundCheckCard.tsx): open from the first render where the address asks for it
-  // (?soundcheck), over everything. Who reads speech is known only inside the city's own effect, which says so here.
-  const [soundCheck, setSoundCheck] = useState(() => { try { return new URLSearchParams(window.location.search).has('soundcheck') } catch { return false } })
+  // (?soundcheck), over everything, and on such a visit opened again by a chip among the HUD's. Who reads speech is
+  // known only inside the city's own effect, which says so here.
+  const [soundAsked, setSoundAsked] = useState(() => { try { return new URLSearchParams(window.location.search).has('soundcheck') } catch { return false } })
+  const [soundCheck, setSoundCheck] = useState(soundAsked)
   const soundEars = useRef<() => string>(() => 'the city has not started')
   const adapterRef = useRef(adapter)
   adapterRef.current = adapter
+  const soundKept = useRef<SoundCheckKept | null>(null)
+  const paceRef = useRef('')
+  paceRef.current = hud ? `${Math.round(hud.output.fps)} frames a second, ${hud.quality.label}` : ''
   const [soundHost] = useState<SoundCheckHost>(() => ({
     city: () => engineRef.current?.audio ?? null,
     mic,
     ears: () => soundEars.current(),
+    pace: () => paceRef.current,
     get adapter() { return adapterRef.current },
+    kept: () => soundKept.current,
+    keep: (at) => { soundKept.current = at },
   }))
+  const openSoundCheck = useCallback(() => { setSoundAsked(true); setSoundCheck(true) }, [])
   const closeSoundCheck = useCallback(() => setSoundCheck(false), [])
   const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
@@ -2704,8 +2713,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               // The physics realm as the harness sees it: the mirrored state, the command queue (dbg* accepted), the next state.
               sim: e.debugSim(),
               engine: e,
-              // The sound check's card (SoundCheckCard.tsx), opened as ?soundcheck opens it.
-              soundCheck: () => setSoundCheck(true),
+              // The sound check's card (SoundCheckCard.tsx), opened as ?soundcheck opens it, the chip that brings it back too.
+              soundCheck: () => { setSoundAsked(true); setSoundCheck(true) },
             },
           })
         }
@@ -2879,7 +2888,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
       {/* The Garage's card open: the HUD's panels and Sloane's chip step aside, so the room the card leaves is the car's. */}
-      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} onSoundCheck={soundAsked ? openSoundCheck : undefined} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
       {/* No touch controls under the Garage's card either: its stage takes the drags, and the pedals would stand in it. */}
       {!garageOpen && (
         <>

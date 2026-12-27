@@ -157,12 +157,16 @@ export const SKIPPED: SavedOnboarding = Object.freeze({ v: 1, place: null, hour:
 /**
  * Whether the onboarding is shown: on a first visit (nothing saved from it and no profile), unless `?onboarding=0`
  * (the expert path) says not to; always with `?onboarding=1` (to see it again); never in the console shell (?boot=tty).
+ * A visit that asks for the sound check (`?soundcheck`) goes to the city, whose shell carries the check's card: the
+ * onboarding stands where that shell would, so a browser new to the city was asked four questions and shown no check.
+ * Nothing is saved for it, so the next visit without the word is a first visit still.
  */
 export function needsOnboarding(q: URLSearchParams, saved: SavedOnboarding | null, profile: Profile | null): boolean {
   if (q.get('boot') === 'tty') return false
   const asked = q.get('onboarding')
   if (asked === '0' || asked === 'off') return false
   if (asked === '1' || asked === 'on') return true
+  if (q.has('soundcheck')) return false
   return saved === null && profile === null
 }
 
