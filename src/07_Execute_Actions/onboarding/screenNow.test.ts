@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { SipocSnapshot } from '../../05_Observe_Environment/telemetry.ts'
-import { FRAMED_COUNTS, cityCounts, factLine, figuresIn, groundedLine, nowLine, screenNow, settled, ungrounded, type ScreenNow } from './screenNow.ts'
+import { WORKPLACES, cityCounts, factLine, figuresIn, groundedLine, nowLine, screenNow, settled, ungrounded, type ScreenNow } from './screenNow.ts'
 
 /** The parts of the HUD's snapshot the block reads, as a street at night would give them. */
 const snapshot = (over: { mode?: 'foot' | 'vehicle'; speedKmh?: number; working?: number; district?: string; auto?: boolean; fps?: number } = {}): SipocSnapshot => ({
@@ -171,6 +171,15 @@ test('figuresIn: a number joined to the word it measures is a figure, and a set 
   assert.deepEqual(figuresIn('a 10-story building, a forty-story tower, a 300-meter mast, a three-hundred-meter mast, a 1,204-person city').numbers, [10, 40, 300, 300, 1204])
   assert.deepEqual(figuresIn('open 24/7, a 24-hour clock, a twenty-four-hour shop, a 360-degree view, a one-way street, a 2-lane road, floor 14-a, 3-d').numbers, [])
 })
+test('figuresIn: an hour in words, or one the words after it place in the day, is a clock time', () => {
+  const at = (hour: number, minute: number | null, half: 'am' | 'pm' | null = null) => ({ hour, minute, half })
+  assert.deepEqual(figuresIn('five thirty, twenty-one forty, twenty one forty five, nine oh five, twelve ten.').times, [at(5, 30), at(21, 40), at(21, 45), at(9, 5), at(12, 10)])
+  assert.deepEqual(figuresIn("9 in the evening, 5:30 in the afternoon, eight tonight, two at night, 12 at night, nine o'clock in the morning, five thirty this afternoon, 21:40 PM.").times,
+    [at(9, null, 'pm'), at(5, 30, 'pm'), at(8, null, 'pm'), at(2, null, 'am'), at(12, null, 'am'), at(9, null, 'am'), at(5, 30, 'pm'), at(21, 40, 'pm')])
+  // A comma, a stop or a greater word between them, and they are two numbers or one.
+  assert.deepEqual(figuresIn('nine, forty. Two hundred twenty people, one twenty thousand, sixty ten, 30 in the evening.').numbers, [9, 40, 220, 21000, 70, 30])
+  assert.deepEqual(figuresIn('nine, forty. Two hundred twenty people, sixty ten, 30 in the evening. It is 9. In the evening it dims.').times, [])
+})
 test('figuresIn: digits go on into the words after them, and a stop or a comma ends a number', () => {
   assert.deepEqual(figuresIn('5 thousand people, 2 dozen cars, 1 thousand two hundred, 3 hundred and five, 7 thousand.').numbers, [5000, 24, 1200, 305, 7000])
   assert.deepEqual(figuresIn('I count 5. Thousand thanks!').numbers, [5, 1000])
@@ -212,9 +221,17 @@ test('ungrounded: the clock\'s time passes in any honest form, and any other tim
   assert.equal(ungrounded('Sure, 6:30 am it is: just ask me to set the time.', NIGHT, 'Person: can you make it 6:30 am?', 'can you make it 6:30 am?'), null)
   // Asked the time, a bare number is an hour: the clock's or not said. Minutes may be said alone.
   for (const ok of ["It's nine.", "It's 9.", 'About ten.', 'It is 40 past 9.']) assert.equal(ungrounded(ok, NIGHT, '', 'what time is it?'), null, ok)
-  assert.equal(ungrounded("It's three in the afternoon.", NIGHT, '', 'what time is it?'), 'the hour 3')
+  assert.equal(ungrounded("It's three in the afternoon.", NIGHT, '', 'what time is it?'), 'the time 3pm')
   assert.equal(ungrounded("It's 3.", NIGHT, '', 'do you have the time?'), 'the hour 3')
-  assert.equal(ungrounded("It's three in the afternoon.", NIGHT, '', 'hello'), null, 'not asked the time, a small number is not read as an hour')
+  assert.equal(ungrounded("It's three.", NIGHT, '', 'hello'), null, 'not asked the time, a small number is not read as an hour')
+  // Said in words, and in the wrong half of the day: the clock's hands are right and the time is not.
+  const dawn: ScreenNow = { ...NIGHT, clock: '05:30' }
+  for (const ok of ['It is five thirty.', 'It is five thirty in the morning.', 'It is 5:30 this morning.', 'It is half dark at 05:30 AM.']) assert.equal(ungrounded(ok, dawn), null, ok)
+  assert.equal(ungrounded('It is five thirty in the afternoon, as you can see.', dawn, '', 'what time is it?'), 'the time 5:30pm')
+  assert.equal(ungrounded('It is 5:30 tonight.', dawn), 'the time 5:30pm')
+  assert.equal(ungrounded('It is 21:40 PM.', NIGHT), null, 'the 24-hour clock with its half said twice is still the time')
+  // Asked the time, a number that counts something is that, and no hour.
+  assert.equal(ungrounded('It is 21:40, and I can send sub-agents to the sixteen workplaces.', NIGHT, '', 'what time is it?'), null)
   // An ordinal is never an hour (the place's own crossing), and one of ten or more is a count like any other.
   assert.equal(ungrounded('It is 21:40 and you are at 3rd Ave & 5th St.', NIGHT, '', 'what time is it?'), null)
   assert.equal(ungrounded('You are on the 40th floor of the tower.', NIGHT), 'the number 40')
@@ -274,7 +291,7 @@ test('ungrounded: a number said of something must be that thing\'s count, not an
     'The city has a population of 1,204.', 'The number of vehicles in the streets is 96.', 'People: 1,204 - Vehicles: 96 - Waiting at lights: 27.', '320 office workers are in.', 'The frame rate is 58.', 'You run at 58 frames per second.',
     'There are 96 cars on the road and 1,204 people about.', 'I count 1,204 residents (27 waiting at signals, 320 working) and 96 cars.',
     // Words in s that are no plural noun: an adverb, an adjective, a verb.
-    'There are 27 people waiting at the lights and 320 indoors.', '1,204 curious people are in the city.', 'Of cars I count 96 perhaps.', 'For the cars, 96 seems right.', 'Your frame rate is 58 times a second.',
+    'There are 27 people waiting at the lights and 320 indoors.', '1,204 curious people are in the city.', 'Of cars I count 96 perhaps.', 'For the cars 96 seems right.', 'Your frame rate is 58 times a second.',
     // A number joined to its word, and set phrases that state none.
     'It is a 1,204-person city.', 'The streets are alive 24/7, on a 24-hour clock.',
   ]) assert.equal(ungrounded(ok, NIGHT), null, ok)
@@ -299,9 +316,63 @@ test('ungrounded: a number said of something must be that thing\'s count, not an
   assert.equal(ungrounded('There are 1,204 vehicles too.', later, before, 'and what else?'), 'the number 1204')
 })
 
+test('ungrounded: a count of the whole city said of one place, or of nothing, is stopped', () => {
+  const car: ScreenNow = { ...NIGHT, onFoot: false, speedKmh: 48 }
+  // The screen counts the city, and no street of it: the right number in one place is a wrong one.
+  for (const [reply, stray] of [
+    ['There are 96 vehicles on this street.', 96], ['This street is busy with 96 vehicles.', 96], ['27 people are waiting at the left light.', 27], ['There are 27 people waiting at the lights ahead.', 27],
+    ['You are at a busy intersection where 1,204 people have gathered.', 1204], ['There are 1,200 people visible right now.', 1200], ['There are 1,204 people around you.', 1204], ['This part of the city has 1,204 people.', 1204],
+    ['There are 96 cars in this sector of the city.', 96], ['There are 320 people at work in this building.', 320], ['There are 1,204 people downtown.', 1204],
+    // The person's own place, by the district's name or a street of the crossing.
+    ['There are 96 vehicles on the streets of Harbour.', 96], ['27 people are waiting on the 3rd Ave & 5th St.', 27], ['There are 27 people waiting at lights on 5th Street.', 27],
+    // An address made of a count, and a count that says of nothing what it counts.
+    ['You are at 1204 Harbour, near the water, in the city.', 1204], ['The city says 1,204.', 1204],
+    // The person's own speed, said of the traffic.
+    ['The traffic is moving at 48 km/h.', 48],
+    // A part of the people, said of the vehicles before it.
+    ['There are 96 vehicles on the road, and 27 are waiting at the lights.', 27],
+    // A figure about the city that counts nothing of it, and one in another unit of speed.
+    ['The city hums 310,000 songs a minute.', 310000], ['You are doing 30 mph.', 30],
+  ] as const) assert.equal(ungrounded(reply, car), `the number ${stray}`, reply)
+  const lane: ScreenNow = { ...NIGHT, place: 'North Ridge · Alder Road & Mill Lane' }
+  assert.equal(ungrounded('There are 27 people waiting at lights on Alder Rd.', lane), 'the number 27')
+  assert.equal(ungrounded('There are 1,204 people on North Ridge.', lane), 'the number 1204')
+  // Said of the city, or of its streets and its lights at large, they pass, wherever the person stands.
+  for (const ok of [
+    'There are 96 vehicles on the road.', '27 people are waiting at the light.', 'You are at a busy corner of the city, one of 1,204 people.', 'You are at Harbour, on 3rd Ave, with 1,204 people in all and 96 vehicles in the streets.',
+    'This street is quiet. The city has 1,204 people.', 'You are doing 48 km/h on 3rd Ave.', 'Your car is at 48 km/h.', 'There are 1,204 people in the city, and 27 are waiting at the lights.', 'Workplaces: 16, people at work: 320.',
+    'The sixteen workplaces hold 320 people.', 'There are 96 cars on the city\'s streets.',
+  ]) assert.equal(ungrounded(ok, car), null, ok)
+  // Asked how many people the person passed, the whole city's count is still hers to say as that.
+  assert.equal(ungrounded('I do not count who you pass. The city has 1,204 people.', NIGHT, '', 'how many people did I pass today?'), null)
+  assert.equal(ungrounded('At 30 mph or so.', NIGHT, '', 'how fast am I going?'), 'the number 30')
+})
+
+test('ungrounded: the city\'s people are its agents, and sixteen is the workplaces\' number and no other\'s', () => {
+  for (const ok of ['There are 1,204 agents in the city.', '320 agents are at work indoors.', 'Nine agents are on the crosswalks.', 'Sixteen workplaces are open to you.', 'I can show you the 16 workplace locations.', 'Send them to any of the city\'s sixteen offices.']) assert.equal(ungrounded(ok, NIGHT), null, ok)
+  assert.equal(ungrounded('There are 96 agents in the city.', NIGHT), 'the number 96')
+  for (const no of ['Sixteen stores are open today.', 'There are sixteen workplace agents in the city.', 'There are 16 people about.', 'I can send 16 sub-agents.', '16 cars.']) assert.equal(ungrounded(no, NIGHT), 'the number 16', no)
+  assert.equal(ungrounded('There are twenty workplaces.', NIGHT), 'the number 20', 'their number is not a count to be rounded')
+  assert.equal(ungrounded('Sixteen.', NIGHT, '', 'how many workplaces are there?'), null)
+  assert.equal(ungrounded('320.', NIGHT, '', 'how many robots work here?'), 'the number 320', 'a question about something else is not answered by those at work')
+  assert.equal(ungrounded('27.', NIGHT, '', 'how many are waiting at the lights?'), null)
+})
+
+test('ungrounded: what something could be changed to is an offer, and what she says is changed is a claim', () => {
+  for (const ok of [
+    'You can set the clock to 20:00.', 'Shall I turn it to 8:00 or 12:00?', 'Set the time to 20:00, if you like.', "I'd change the time to 20:00, if that suits you.", 'If you wish to change the time to 20:30, say so.',
+    'You could bring the crowd down to 200 people.', 'Ask me to change the time from 21:40 to about 20:00.', 'You might ask for the picture to be upgraded: set it to 60 frames.', 'You could skip to 6:00.',
+  ]) assert.equal(ungrounded(ok, NIGHT, '', 'thanks!'), null, ok)
+  assert.equal(ungrounded('As I adjust the city clock to 22:15, the streets grow quiet.', NIGHT), 'the time 22:15')
+  assert.equal(ungrounded("I've set the clock to 22:00, if you like.", NIGHT), 'the time 22:00')
+  assert.equal(ungrounded('The clock has been set to 22:00.', NIGHT), 'the time 22:00')
+  assert.equal(ungrounded('I can raise the crowd up to 5,000 people.', NIGHT), 'the number 5000', 'how far it goes is a claim')
+  assert.equal(ungrounded('You can see that the crowd grew to 5,000 people.', NIGHT), 'the number 5000')
+})
+
 test('the counts her framing holds are the ones the check lets her say anywhere', () => {
   const voice = readFileSync(new URL('./voice.ts', import.meta.url), 'utf8')
   const framing = voice.slice(voice.indexOf('const FRAMING'), voice.indexOf('export function chatPrompt'))
   const city = framing.slice(framing.indexOf('city: ['), framing.indexOf('console: ['))
-  assert.deepEqual(figuresIn(city).numbers.filter((v) => v >= 10), [...FRAMED_COUNTS], 'the sixteen workplaces, and nothing else of ten or more')
+  assert.deepEqual(figuresIn(city).numbers.filter((v) => v >= 10), [WORKPLACES], 'the sixteen workplaces, and nothing else of ten or more')
 })

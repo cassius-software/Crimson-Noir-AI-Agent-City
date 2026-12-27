@@ -18,21 +18,24 @@
  *   before it stay the prefix a runtime has already read;
  * - the check (ungrounded): the model's reply is read for figures, a sentence at a time, and one that states a figure
  *   the screen does not show is not said: the model is stopped and the person gets groundedLine, the facts in the
- *   page's own words. A clock time anywhere must be the clock's. In a sentence about the city (it names one of the
- *   city's nouns: people, vehicles, frames, workplaces..., or the person's question did) a number of ten or more must
- *   be one of the block's, and a loose plural (dozens, hundreds, thousands) must be borne out by a count. A number
- *   whose clause says what it counts must be that thing's count (countedBy): 96 vehicles is not 96 people, 27 people
- *   waiting at lights is not 27 at work, and 96 dogs is nothing the screen shows. And when the person asked how many
- *   or how fast of something in the city, or the time, every number in the answer is held to it, however small.
- * The check is arithmetic and word lists over text, not understanding. It reads digits (1204, 1,204, 21:40, 9 pm,
- * 60 fps, a 10-story tower), plain number words (sixteen, two hundred and four) and the loose plurals; a count may be
- * rounded to one or two figures ("about 1,200"), and an hour may be said alone, the next one too once the half is
- * past. Outside a direct question, figures under ten are left alone, since "two sub-agents" is an offer far more often
- * than a claim; so are numbers in a sentence that names nothing of the city ("seven days in a week"), digits inside a
- * name (14A, a model file's name) and set phrases (24/7). What it cannot see: a false sentence with no figure in it
- * ("the streets are empty"), a count spelled some other way, and which thing a number counts where its clause does not
- * say (any count of the list passes there). A true figure in a sentence it cannot follow may be stopped too: the person
- * is then told the facts instead. The console alone (?boot=tty) runs no city, has no screen to read and is not checked.
+ *   page's own words. A clock time anywhere must be the clock's. In a sentence about the city (it names the city or one
+ *   of its nouns: people, vehicles, frames, workplaces..., or the person's question did) a number of ten or more must
+ *   say what it counts and be that thing's count (countedBy): 96 vehicles is not 96 people, 27 people waiting at lights
+ *   is not 27 at work, 96 dogs is nothing the screen shows, and a bare 96 is no answer to anything. Nor is a count of
+ *   the whole city one of a single place in it (inOnePlace: "96 vehicles on this street"). A loose plural (dozens,
+ *   hundreds, thousands) must be borne out by a count. When the person asked how many or how fast of something in the
+ *   city, or the time, every number in the answer is held to it, however small. What something could be changed to
+ *   ("you can set the clock to 20:00") is an offer and claims nothing (offered).
+ * The check is arithmetic and word lists over English text, not understanding. It reads digits (1204, 1,204, 21:40, 9 pm,
+ * 60 fps, a 10-story tower), plain number words (sixteen, two hundred and four), hours in words with the half of the day
+ * said after them ("five thirty in the afternoon") and the loose plurals; a count may be rounded to one or two figures
+ * ("about 1,200"), and an hour may be said alone, the next one too once the half is past. Outside a direct question,
+ * figures under ten are left alone, since "two sub-agents" is an offer far more often than a claim; so are numbers in a
+ * sentence that names nothing of the city ("seven days in a week"), digits inside a name (14A, a model file's name) and
+ * set phrases (24/7). What it cannot see: a false sentence with no figure in it ("the streets are empty"), a count
+ * spelled some other way ("half the crowd"), and how two true counts are said to go together ("27 people waiting, 9 of
+ * them on crosswalks"). A true figure in a sentence it cannot follow may be stopped too: the person is then told the
+ * facts instead. The console alone (?boot=tty) runs no city, has no screen to read and is not checked.
  * It is also the page's one list of the city's figures (ScreenNow, and cityCounts for the counts in their order with
  * their words): anything else that shows the person a figure of the city outside the HUD reads it from here, through
  * the same screenNow over the same snapshot, so what Sloane may say and what a card shows cannot differ. A figure that
@@ -221,11 +224,9 @@ const EDGES = /^[\s"'“”‘’()[\]{}<>*_~≈+-]+|[\s"'“”‘’()[\]{}<>*
 const CLOCK = /^(\d{1,2}):(\d{2})(am|pm)?$/
 /** A number, with the unit a person may write against it: 1204, 1,204, 3.5, 60fps, 40km/h, 12%, 2k, 9pm, 3rd. */
 const NUMBER = /^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%|k|km\/h|kmh|km|m|s|ms|fps|x|st|nd|rd|th|am|pm)?$/
-const HALF = /^(?:am|pm|a\.m|p\.m)$/
 /** A word a mark closes: the number, or the clause, ends with it. */
 const CLOSED = /[.,;:!?…)]$/
 
-const halfOf = (w: string | undefined): 'am' | 'pm' | null => (w === undefined || !HALF.test(w) ? null : w.startsWith('a') ? 'am' : 'pm')
 /** A word that multiplies the number before it: a hundred, a thousand..., a dozen. */
 const scales = (w: string | undefined): boolean => w !== undefined && (Object.hasOwn(SCALES, w) || w === 'dozen')
 /** A word made of number words alone: sixteen, twenty-four, hundred, dozen. */
@@ -245,11 +246,57 @@ function joined(w: string): { readonly value: number; readonly unit: string } | 
   return figures.length === 1 && figures[0].kind === 'number' && figures[0].value >= 10 ? { value: figures[0].value, unit: parts[at] } : null
 }
 
+/** The value of one word of units or tens (nine, forty, forty-five); null for any other. */
+function small(w: string | undefined): number | null {
+  const [a, b, ...rest] = (w ?? '').split('-')
+  if (rest.length > 0) return null
+  if (b === undefined) return UNITS[a] ?? TENS[a] ?? null
+  return Object.hasOwn(TENS, a) && UNITS[b] > 0 && UNITS[b] < 10 ? TENS[a] + UNITS[b] : null
+}
+
+/**
+ * A clock time in words from the `i`th on, an hour and its minutes side by side, which is no way to say a number: "five
+ * thirty", "twenty-one forty-five", "nine oh five". Null where none stands there.
+ */
+function spoken(raw: readonly string[], words: readonly string[], i: number): { readonly hour: number; readonly minute: number; readonly to: number } | null {
+  const open = (at: number): boolean => !CLOSED.test(raw[at])
+  /** A ten and a unit written apart ("forty five") are one value. */
+  const value = (at: number): { v: number; to: number } | null => {
+    const v = small(words[at])
+    if (v === null) return null
+    const unit = v >= 20 && v % 10 === 0 && open(at) ? UNITS[words[at + 1]] : undefined
+    return unit !== undefined && unit > 0 && unit < 10 ? { v: v + unit, to: at + 1 } : { v, to: at }
+  }
+  const hour = value(i)
+  if (hour === null || hour.v < 1 || hour.v > 23 || !open(hour.to)) return null
+  if (words[hour.to + 1] === 'oh') {
+    const minute = UNITS[words[hour.to + 2]]
+    return minute > 0 && minute < 10 ? { hour: hour.v, minute, to: hour.to + 2 } : null
+  }
+  const minute = value(hour.to + 1)
+  return minute !== null && minute.v >= 10 && minute.v < 60 && !scales(words[minute.to + 1]) ? { hour: hour.v, minute: minute.v, to: minute.to } : null
+}
+
+/** What follows an hour and makes it one ("nine o'clock"), or says which half of the day it is in ("9 pm", "5:30 in the afternoon", "eight tonight"). */
+const OCLOCK = /^o['’]clock\b\s*/
+const DAYPART = /^(?:(am|pm)|(?:in the|this) (morning|afternoon|evening)|(?:at )?(night|tonight))\b/
+
+/** A figure as the words after it make it: a number they turn into a clock time, or a time they put in one half of the day. */
+function onClock(f: Figure, raw: readonly string[], words: readonly string[]): Figure {
+  const hour = f.time?.hour ?? (f.kind === 'number' && f.unit === '' && Number.isInteger(f.value) && f.value <= 24 ? f.value : null)
+  if (hour === null || CLOSED.test(raw[f.to])) return f
+  const after = words.slice(f.to + 1, f.to + 5).join(' ')
+  const day = DAYPART.exec(after.replace(OCLOCK, ''))
+  if (day === null && !OCLOCK.test(after)) return f
+  const said = day === null ? null : day[1] !== undefined ? (day[1] as 'am' | 'pm') : day[2] !== undefined ? (day[2] === 'morning' ? 'am' : 'pm') : hour > 4 && hour < 24 && hour !== 12 ? 'pm' : 'am'
+  return { ...f, kind: 'time', value: 0, time: { hour, minute: f.time?.minute ?? null, half: f.time?.half ?? said } }
+}
+
 /**
  * The figures a text states, each where it stands. Words are read one at a time, less the marks around them: a clock
- * time, a number (a range such as 5-10 is its two numbers; 3rd is an ordinal), a run of number words (twenty-four, two
- * hundred and four), a loose plural, a number joined to the word it measures (10-story). Any other word with digits
- * in it is a name (14A, Qwen2.5-0.5B, tiny-a.gguf) and states nothing.
+ * time (21:40, "five thirty", "9 in the evening"), a number (a range such as 5-10 is its two numbers; 3rd is an
+ * ordinal), a run of number words (twenty-four, two hundred and four), a loose plural, a number joined to the word it
+ * measures (10-story). Any other word with digits in it is a name (14A, Qwen2.5-0.5B, tiny-a.gguf) and states nothing.
  */
 function read(text: string): Reading {
   const figures: Figure[] = []
@@ -270,7 +317,7 @@ function read(text: string): Reading {
     const clock = CLOCK.exec(w)
     if (clock) {
       close()
-      add('time', 0, i, i, '', { hour: Number(clock[1]), minute: Number(clock[2]), half: (clock[3] as 'am' | 'pm' | undefined) ?? halfOf(words[i + 1]) })
+      add('time', 0, i, i, '', { hour: Number(clock[1]), minute: Number(clock[2]), half: (clock[3] as 'am' | 'pm' | undefined) ?? null })
       continue
     }
     // A range or a pair written with a dash or a slash is each of its numbers; a name is not split.
@@ -285,7 +332,6 @@ function read(text: string): Reading {
       const unit = m[3]
       const next = words[i + 1]
       if (unit === 'am' || unit === 'pm') add('time', 0, i, i, '', { hour: value, minute: null, half: unit })
-      else if (unit === undefined && m[2] === undefined && (next === "o'clock" || next === 'o’clock' || halfOf(next) !== null)) add('time', 0, i, i, '', { hour: value, minute: null, half: halfOf(next) })
       // "5 thousand", "2 dozen": the digits open a number its words go on with.
       else if (unit === undefined && scales(next) && pieces.length === 1 && !CLOSED.test(raw[i])) { part = value; first = i; last = i }
       else if (unit === 'st' || unit === 'nd' || unit === 'rd' || unit === 'th') add('ordinal', value, i)
@@ -301,6 +347,12 @@ function read(text: string): Reading {
       if (!(first >= 0 && w === 'and' && numberWord(words[i + 1]) && !scales(words[i + 1]))) close()
       continue
     }
+    const time = first < 0 ? spoken(raw, words, i) : null
+    if (time !== null) {
+      add('time', 0, i, time.to, '', { hour: time.hour, minute: time.minute, half: null })
+      i = time.to
+      continue
+    }
     const run: number[][] = w.split('-').map((p) => (Object.hasOwn(UNITS, p) ? [UNITS[p], 0] : Object.hasOwn(TENS, p) ? [TENS[p], 0] : p === 'dozen' ? [12, 2] : [SCALES[p], 1]))
     // Units and tens add up; a hundred or a dozen multiplies what stands before it (one, if nothing does); a thousand
     // or more does the same and closes the group. A comma or a stop after the word ends the number.
@@ -314,7 +366,7 @@ function read(text: string): Reading {
     if (CLOSED.test(raw[i])) close()
   }
   close()
-  return { raw, words, figures }
+  return { raw, words, figures: figures.map((f) => onClock(f, raw, words)) }
 }
 
 /** The figures a text states, by kind and by value. */
@@ -355,16 +407,17 @@ export function settled(text: string): string {
   return cut < 0 ? text : text.slice(0, cut).trimEnd()
 }
 
-/** What a figure counts, as far as the words around it say: a fact of the list, or something the list does not hold. */
-type Counted = CityCount['key'] | 'speed' | 'frames' | 'other'
-/** The nouns a figure may count. */
+/** What a figure counts, as far as the words around it say: a fact of the list, the workplaces of her framing, or something else. */
+type Counted = CityCount['key'] | 'workplaces' | 'speed' | 'frames' | 'other'
+/** The nouns a figure may count. The people of the city are its agents (voice.ts FRAMING); a sub-agent is none of them. */
 const NOUNS: readonly (readonly [Counted, RegExp])[] = [
-  ['people', /^(?:people|persons?|pedestrians?|crowds?|citizens?|residents?|inhabitants?|population|folks?|individuals?|humans?|souls|ppl)$/],
+  ['people', /^(?:people|persons?|pedestrians?|crowds?|citizens?|residents?|inhabitants?|population|folks?|individuals?|humans?|souls|ppl|agents?)$/],
   ['vehicles', /^(?:vehicles?|cars?|automobiles?|traffic)$/],
   ['working', /^(?:workers?|employees?|staff)$/],
+  ['workplaces', /^(?:workplaces?|offices?)$/],
   ['frames', /^(?:frames?|fps|hz)$/],
   ['speed', /^(?:km\/h|kmh|kph|speed)$/],
-  ['other', /^(?:agents?|sub-agents?|robots?|taxis?|cabs?|bus|buses|trucks?|vans?|bikes?|drivers?|workplaces?|offices?|districts?|regions?|blocks?|streets?|avenues?|roads?|intersections?|crossings?|crosswalks?|buildings?|towers?|floors?|shops?|stores?|homes?|houses?|lamps?|lights?|trees?|signals?|tiers?|percent|seconds?|minutes?|hours?|days?|weeks?|months?|years?|met(?:er|re)s?|kilomet(?:er|re)s?|km|miles?|mph|degrees?|dollars?|times)$/],
+  ['other', /^(?:sub-agents?|robots?|taxis?|cabs?|bus|buses|trucks?|vans?|bikes?|drivers?|districts?|regions?|blocks?|streets?|avenues?|roads?|intersections?|crossings?|crosswalks?|buildings?|towers?|floors?|shops?|stores?|homes?|houses?|lamps?|lights?|trees?|signals?|tiers?|percent|seconds?|minutes?|hours?|days?|weeks?|months?|years?|met(?:er|re)s?|kilomet(?:er|re)s?|km|miles?|mph|degrees?|dollars?|times)$/],
 ]
 /** What singles out a part of the people, by what they do or where they are; the first that fits (one who waits to cross waits). */
 const PARTS: readonly (readonly [CityCount['key'], RegExp])[] = [
@@ -391,11 +444,31 @@ const nounsIn = (words: readonly string[]): readonly Counted[] => {
   const all = new Set(words.map(nounOf).filter((n) => n !== null))
   return all.size > 1 ? [...all].filter((n) => n !== 'other') : [...all]
 }
+/**
+ * The noun that the words after a number (or after a "how many") name, before anything is said of it ("27 of them",
+ * "hundreds of cars": an "of" leads to it). Nouns side by side are one, named by its last ("320 office workers"), but
+ * for the workplaces' own ("sixteen workplace locations").
+ */
+function nounNear(after: readonly string[]): Counted | null {
+  const from = after[0] === 'of' ? 1 : 0
+  const link = after.findIndex((w, i) => i >= from && LINKS.test(w))
+  const near = after.slice(from, link < 0 ? undefined : link).map(afterOf)
+  let at = near.findIndex((n) => n !== null)
+  if (at < 0) return null
+  const first = near[at]
+  while (near[at + 1]) at++
+  return near[at] === 'other' && first === 'workplaces' ? first : near[at]
+}
 
-/** The words of a figure's own clause after it (`step` 1) or before it (-1): to the next mark, joining word, list mark or figure. */
+/**
+ * The words of a figure's own clause after it (`step` 1) or before it (-1): to the next mark, joining word, list mark
+ * or figure. An ordinal is a name's ("3rd Ave") and ends nothing.
+ */
 function clause(r: Reading, k: number, step: 1 | -1): string[] {
   const f = r.figures[k]
-  const near = r.figures[k + step]
+  let j = k + step
+  while (r.figures[j]?.kind === 'ordinal') j += step
+  const near = r.figures[j]
   const out: string[] = []
   if (step > 0) {
     if (CLOSED.test(r.raw[f.to])) return out
@@ -416,45 +489,87 @@ function clause(r: Reading, k: number, step: 1 | -1): string[] {
   return out
 }
 
+/** Places that "a" or "the" is enough to single out. */
+const CORNERS = 'intersection|junction|corner|block|square|plaza|district|quarter|neighbou?rhood|spot|location'
+/**
+ * Words that put a count somewhere: at one place of the city's many, singled out ("this street", "your crosswalk", "the
+ * left light", "a busy intersection", "this part of the city"), or (the group) over the whole city. "The light" and "the
+ * street" single nothing out: people wait at the light all over the city.
+ */
+const PLACES = new RegExp(String.raw`\b(?:(?:this|that|your|our|my|one|each|every|another|same|next|nearest|nearby|left|right|single) (?:[\w'’-]+ )?(?:street|road|avenue|ave|lane|alley|boulevard|crossing|crosswalk|sidewalk|pavement|light|signal|park|area|part|side|section|sector|zone|building|tower|floor|shop|store|room|${CORNERS})|(?:an?|the) (?:[\w'’-]+ )?(?:${CORNERS})|downtown|uptown|midtown)\b(?: of (?:the|this|our) (?:city|town)\b)?|\b(city|town|map|total|all|altogether|overall)\b`, 'g')
+/** Near the person or in their sight, which no count of the whole city is. */
+const NEAR = /\b(?:ahead|nearby|visible|close by|next to|beside|in (?:front|view|sight)|(?:near|around|behind) (?:you|us|here|me))\b/
+/** How a street's name may end, written out or not. */
+const ENDINGS = '(?:st|street|ave|avenue|rd|road|ln|lane|dr|drive|blvd|boulevard|way|ct|court|pl|place|cres|crescent|pkwy|parkway)'
+
+/** The names in the place line, as a sentence may write them: the district or region it opens with, and each street of its crossing. Null where it names none. */
+function namesIn(place: string): RegExp | null {
+  const names = place.toLowerCase().split(/\s*[·&—]\s*/).map((part) => part.replace(/[^\p{L}\p{N}\s'’-]/gu, '').trim()).filter((part) => /\p{L}/u.test(part))
+  if (names.length === 0) return null
+  const forms = names.map((name) => {
+    const street = new RegExp(`^(.+?) ${ENDINGS}$`).exec(name)
+    // "3rd Ave" is the 3rd whatever follows it; any other street is its name with one of the endings.
+    return street === null ? name : /^\d/.test(street[1]) ? street[1] : `${street[1]} ${ENDINGS}`
+  })
+  return new RegExp(String.raw`(?:^|\s)(?:${forms.join('|')})(?:\s|['’]|$)`)
+}
+
+/**
+ * Whether the words around a count put it in one place, where the screen has no count to give: near the person, on a
+ * street of their crossing or in their district (`names`), or at one place of the city's many ("on your crosswalk",
+ * "this street is busy with 24 vehicles", "an intersection where 799 people..."). The words after the count say so
+ * before those in front of it, and the nearest first: "this street, in a city of 1,204 people" is about the city.
+ */
+function inOnePlace(after: readonly string[], before: readonly string[], names: RegExp | null): boolean {
+  const said = after.join(' ')
+  if (NEAR.test(said) || names?.test(said) === true) return true
+  const place = [...said.matchAll(PLACES)][0] ?? [...before.join(' ').matchAll(PLACES)].at(-1)
+  return place !== undefined && place[1] === undefined
+}
+
+/** Who else may be said to move at a speed: the one on the screen is the person's own car's. */
+const OTHERS = /^(?:traffic|cars|vehicles|automobiles|everyone|people|pedestrians|crowds?|agents)$/
+
 /**
  * What the `k`th figure of a reading counts: the noun after it, or before it where none follows ("a population of
  * 1,204"), and for people the part of them its clause singles out (waiting at lights, on crosswalks, at work). Null
  * when its words do not say. `sought` is what the question counted (soughtIn): it stands where the clause names
  * nothing, and where the question was narrower than the noun ("how many are at work?" "143 people"; "how many cars did
  * I pass?" "96 cars"), unless the clause says that the count is the whole city's and not what someone in it did.
+ * A count that its words put in one place (inOnePlace; `names` are the person's own, namesIn), and a speed said of
+ * anyone but the person, is something the list does not hold.
  */
-function countedBy(r: Reading, k: number, sought: readonly Counted[] | null): readonly Counted[] | null {
+function countedBy(r: Reading, k: number, sought: readonly Counted[] | null, names: RegExp | null): readonly Counted[] | null {
   const f = r.figures[k]
-  if (f.unit !== '') return [nounOf(f.unit) ?? 'other']
+  const before = clause(r, k, -1)
+  const speed = (): readonly Counted[] => (before.some((w) => OTHERS.test(w)) ? ['other'] : ['speed'])
+  if (f.unit !== '') return nounOf(f.unit) === 'speed' ? speed() : [nounOf(f.unit) ?? 'other']
   const ofWhole = (a: Figure | undefined, b: Figure | undefined): boolean =>
     a !== undefined && b !== undefined && /^(?:out )?of(?: (?:the|all|its|those|these|our))*$/.test(r.words.slice(a.to + 1, b.from).join(' '))
   // "320 of the 1,204 people are at work": the second is the whole, and what is said of its people is said of the first.
   if (ofWhole(r.figures[k - 1], f)) return ['people']
   const after = ofWhole(f, r.figures[k + 1]) ? clause(r, k + 1, 1).filter((w) => nounOf(w) !== 'people') : clause(r, k, 1)
-  const before = clause(r, k, -1)
-  if (/^kilomet(?:er|re)s? (?:per|an) hour/.test(after.join(' '))) return ['speed']
+  if (/^kilomet(?:er|re)s? (?:per|an) hour/.test(after.join(' ')) || (after[0] !== undefined && nounOf(after[0]) === 'speed')) return speed()
   if (/^times (?:per|a|every) second/.test(after.join(' '))) return ['frames']
-  // "Hundreds of cars", "27 of them": the "of" leads to the noun.
-  const from = after[0] === 'of' ? 1 : 0
-  const link = after.findIndex((w, i) => i >= from && LINKS.test(w))
-  const near = after.slice(from, link < 0 ? undefined : link).map(afterOf)
-  // Nouns side by side are one, named by its last ("320 office workers").
-  let at = near.findIndex((n) => n !== null)
-  while (at >= 0 && near[at + 1]) at++
-  const noun = at < 0 ? null : near[at]
+  const noun = nounNear(after)
   const unlisted = sought?.[0] === 'other' && before.some((w) => /^(?:you|i|we)$/.test(w))
-  const narrower = unlisted || !after.some((w) => WHOLE.test(w)) ? sought : null
+  const narrower = unlisted || ![...after, ...before].some((w) => WHOLE.test(w)) ? sought : null
+  const placed = (what: readonly Counted[]): readonly Counted[] => (inOnePlace(after, before, names) ? ['other'] : what)
   // The list's vehicles are all of them: a clause that singles some out counts something else.
-  if (noun === 'vehicles') return after.some((w) => /^(?:wait(?:ing)?|parked|stopped)$/.test(w)) || narrower?.[0] === 'other' ? ['other'] : ['vehicles']
-  if (noun !== null && noun !== 'people') return [noun]
-  const part = partIn(after)
-  if (part !== null) return [part]
+  if (noun === 'vehicles') return after.some((w) => /^(?:wait(?:ing)?|parked|stopped)$/.test(w)) || narrower?.[0] === 'other' ? ['other'] : placed(['vehicles'])
+  if (noun !== null && noun !== 'people') return noun === 'working' ? placed([noun]) : [noun]
   const [named] = noun === null ? nounsIn(before) : []
-  const partBefore = partIn(before)
-  if (named !== undefined && named !== 'people' && (named !== 'other' || partBefore === null)) return [named]
-  if (partBefore !== null) return [partBefore]
+  const part = partIn(after) ?? (named === undefined || named === 'people' || named === 'other' || named === 'workplaces' ? partIn(before) : null)
+  if (part !== null) {
+    // "The workplaces: 16", "the sixteen workplaces hold 320": either may be meant.
+    if (named === 'workplaces') return ['workplaces', part]
+    // "140 vehicles are out, and 310 are at the lights" says it of the vehicles: a part of the people needs people named.
+    const earlier = noun === null && named !== 'people' ? r.figures.slice(0, k).map((_, j) => nounNear(clause(r, j, 1))) : []
+    return earlier.includes('vehicles') && !earlier.includes('people') ? ['other'] : placed([part])
+  }
+  if (named !== undefined && named !== 'people') return [named]
   if (noun === null && named === undefined) return sought
-  return narrower !== null && narrower.every((c) => c === 'other' || PARTS.some(([key]) => key === c)) ? narrower : ['people']
+  return narrower !== null && narrower.every((c) => c === 'other' || PARTS.some(([key]) => key === c)) ? narrower : placed(['people'])
 }
 
 /**
@@ -465,23 +580,47 @@ function countedBy(r: Reading, k: number, sought: readonly Counted[] | null): re
 function soughtIn(question: string): readonly Counted[] | null {
   if (asksCount(question) && screenAsk(question) === null) return ['other']
   const { words } = read(question)
+  // What "how many" counts is the noun after it ("how many robots work here?"), where one follows.
+  const many = words.findIndex((w, i) => w === 'many' || (w === 'of' && /^(?:number|count|amount|total)$/.test(words[i - 1] ?? '')))
+  const noun = many < 0 ? null : nounNear(words.slice(many + 1))
+  if (noun !== null && noun !== 'people') return [noun]
   const nouns = nounsIn(words)
   const part = partIn(words)
-  if (part !== null && nouns.every((n) => n === 'people' || n === 'other')) return [part]
+  if (part !== null && nouns.every((n) => n === 'people' || n === 'other' || n === 'workplaces')) return [part]
   return nouns.length > 0 ? nouns : null
 }
 
 /** The words that make a sentence one about the city: what the block counts and what a reply might claim to count. */
-const CITY_NOUN = /\b(?:people|persons?|pedestrians?|crowds?|citizens?|residents?|inhabitants|population|agents?|workers?|vehicles?|cars?|taxis?|cabs?|buses|trucks?|vans?|drivers?|traffic|workplaces?|desks?|districts?|regions?|blocks?|streets?|avenues?|buildings?|towers?|floors?|shops?|stores?|homes?|houses?|lamps?|lights?|trees?|signals?|robots?|frames?|fps|km\/h|kmh|speed|percent|tiers?)\b|%/i
-/** Words that say a sentence is about what is in the city, whatever it counts there. */
-const IN_CITY = /\b(?:in|around|across|throughout) (?:the|this|our) (?:city|town)\b/i
+const CITY_NOUN = /\b(?:people|persons?|pedestrians?|crowds?|citizens?|residents?|inhabitants|population|agents?|workers?|vehicles?|cars?|taxis?|cabs?|buses|trucks?|vans?|drivers?|traffic|workplaces?|desks?|districts?|regions?|blocks?|streets?|avenues?|buildings?|towers?|floors?|shops?|stores?|homes?|houses?|lamps?|lights?|trees?|signals?|robots?|frames?|fps|km\/h|kmh|kph|mph|speed|percent|tiers?)\b|%/i
+/** Words that say a sentence is about the city, whatever it counts there. */
+const THE_CITY = /\b(?:the|this|our|your) (?:whole |entire )?(?:city|town)\b/i
 /** A question that asks for a figure outright: every number in its answer is a claim, however small. */
 const HOW_MANY = /\bhow\s+(?:many|much|fast|busy|crowded|full)\b|\b(?:number|count|amount|total)\s+of\b|\bwhat(?:'s|’s|\s+is)?\s+(?:the\s+|my\s+)?(?:speed|frame\s*rate|fps|population)\b/i
+/** One of them that is about the city though it names nothing of it ("how fast am I going?"). */
+const HOW_IT_IS = /\bhow\s+(?:fast|busy|crowded|full)\b/i
 /** A question about the clock: a bare number in its answer is an hour. */
 const WHAT_TIME = /\b(?:what\s+time|the\s+time|what\s+hour|o['’]clock|how\s+late|how\s+early)\b|\bclock\b/i
 
-/** The counts Sloane's own framing holds (voice.ts FRAMING: the sixteen workplaces), hers to say wherever she likes. */
-export const FRAMED_COUNTS: readonly number[] = Object.freeze([16])
+/** The workplaces of Sloane's own framing (voice.ts FRAMING), whose number is hers to say wherever she likes. */
+export const WORKPLACES = 16
+
+/** A sentence that offers, asks or supposes ("you can...", "shall I...?", "if you wish"), and one that says it is done, which offers nothing. */
+const OFFERS = /\b(?:can|could|may|might|shall|should|would|if|want|wish|like|ask|say|try|perhaps|maybe)\b|['’]d\b/i
+const DONE = /\b(?:i|we|you|they)(?:\s+have|['’]ve)\b|\b(?:has|have)\s+been\b|\balready\b/i
+/** What the city can be asked to do with its clock, its crowd, its traffic and its picture. */
+const CHANGES = /^(?:change|adjust|set|turn|switch|move|shift|bring|raise|lower|increase|decrease|reduce|cut|drop|limit|upgrade|push|make|go|skip|jump|reset|advance)$/
+/**
+ * Whether a figure is what something could be changed to ("you can set the clock to 20:00", "shall I turn it to 8:00 or
+ * 12:00?"): an offer, and no claim about the city. "Up to 5,000" is one, of how far it goes.
+ */
+function offered(r: Reading, k: number, sentence: string): boolean {
+  if (DONE.test(sentence)) return false
+  const f = r.figures[k]
+  if (k > 0 && r.words.slice(r.figures[k - 1].to + 1, f.from).join(' ') === 'or') return offered(r, k - 1, sentence)
+  const before = r.words.slice(0, f.from)
+  const verbs = before.some((w) => CHANGES.test(w)) && (OFFERS.test(sentence) || CHANGES.test(r.words.find((w) => w !== '') ?? ''))
+  return verbs && /(?<!\bup) to(?: (?:about|around|exactly|roughly))?$/.test(before.join(' '))
+}
 
 /** A count as it may be said: itself, or rounded to two figures or to one ("about 1,200", "over a thousand"). */
 function rounded(n: number): number[] {
@@ -490,12 +629,11 @@ function rounded(n: number): number[] {
   return [n, to(2), to(1)]
 }
 
-/** Whether a stated time is the clock's: the same minute where one is said, the hour (or, past the half, the next) where it is not, and the right half of the day where am or pm is said. */
+/** Whether a stated time is the clock's: the same minute where one is said, the hour (or, past the half, the next) where it is not, and the right half of the day where one is said. */
 function onTheClock(t: Time, hour: number, minute: number): boolean {
   const fits = (h: number): boolean => {
     const twelve = h % 12 === 0 ? 12 : h % 12
-    if (t.half !== null) return t.hour === twelve && (t.half === 'pm') === (h >= 12)
-    return t.hour === h || t.hour === twelve
+    return (t.hour === h || t.hour === twelve) && (t.half === null || (t.half === 'pm') === (h >= 12))
   }
   if (t.minute !== null) return t.minute === minute && fits(hour)
   return fits(hour) || (minute >= 30 && fits((hour + 1) % 24))
@@ -509,32 +647,33 @@ const sentences = (text: string): string[] => text.split(/(?<=[.!?…])\s+|\n+/)
  * none. `shown` is the conversation she was given (the turns, not her framing): a figure the person said, or one she
  * was let say before, is hers to repeat of the same thing. `asked` is the person's last turn: one that names something
  * of the city makes every sentence of the answer one about the city; one that also asks for a figure outright (how
- * many, how fast) holds every number to the block, however small; and a question about the time makes a bare number an
- * hour. A number whose clause says what it counts must be that thing's count (countedBy): the crowd's number said of
- * the cars is as wrong as one made up. Where the clause does not say, any count of the list's passes.
+ * many, how fast) holds every number to the block, however small; and a question about the time makes a number that
+ * counts nothing an hour. A number must say what it counts and be that thing's count (countedBy): the crowd's number
+ * said of the cars, of one street or of nothing at all is as wrong as one made up. A figure that something could be
+ * changed to is an offer, and claims nothing (offered).
  */
 export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''): string | null {
+  const names = namesIn(n.place)
   const given = sentences(shown).flatMap((sentence) => {
     const r = read(sentence)
-    return r.figures.map((f, k) => ({ f, what: f.kind === 'time' ? null : countedBy(r, k, null) }))
+    return r.figures.map((f, k) => ({ f, what: f.kind === 'time' ? null : countedBy(r, k, null, names) }))
   })
   const [hour, minute] = n.clock.split(':').map(Number)
   const clocked = Number.isFinite(hour) && Number.isFinite(minute)
   const holds: Partial<Record<Counted, number>> = { ...Object.fromEntries(cityCounts(n).map((c) => [c.key, c.count])), frames: n.fps, ...(n.onFoot ? {} : { speed: n.speedKmh }) }
-  /** The list's counts a figure may be: those of what it counts, or all of them where its words do not say. */
-  const counts = (what: readonly Counted[] | null): number[] => (what === null ? Object.values(holds) : what.flatMap((c) => holds[c] ?? []))
-  // The place's own numbers (3rd Ave & 5th St) and her framing's are hers to say as they stand, but not of what the list counts.
+  const counts = (what: readonly Counted[]): number[] => what.flatMap((c) => holds[c] ?? [])
+  // The place's own numbers (3rd Ave & 5th St) are hers to say as they stand, where they count nothing.
   const placed = figuresIn(n.place)
-  const free = [...placed.numbers, ...placed.ordinals, ...FRAMED_COUNTS]
-  const about = CITY_NOUN.test(asked) || IN_CITY.test(asked)
+  const own = [...placed.numbers, ...placed.ordinals]
+  const about = CITY_NOUN.test(asked) || THE_CITY.test(asked) || HOW_IT_IS.test(asked)
   const outright = about && HOW_MANY.test(asked)
   const timed = WHAT_TIME.test(asked)
   const sought = outright ? soughtIn(asked) : null
-  const every = counts(null)
   for (const sentence of sentences(reply)) {
     const r = read(sentence)
-    const city = about || CITY_NOUN.test(sentence) || IN_CITY.test(sentence)
+    const city = about || CITY_NOUN.test(sentence) || THE_CITY.test(sentence)
     for (const [k, f] of r.figures.entries()) {
+      if (offered(r, k, sentence)) continue
       const v = f.value
       if (f.time !== null) {
         const t = f.time
@@ -542,21 +681,19 @@ export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''):
         if (given.some((g) => g.f.time !== null && g.f.time.hour === t.hour && (t.minute === null || g.f.time.minute === t.minute))) continue
         return `the time ${t.hour}${t.minute === null ? '' : `:${String(t.minute).padStart(2, '0')}`}${t.half ?? ''}`
       }
-      // Asked the time, a number that could be an hour is one: the clock's, or not said. A number that is exactly one
-      // of the screen's own counts ("12 on crosswalks") is that count.
-      if (f.kind === 'number' && timed && v <= 24 && Number.isInteger(v) && !(v > 0 && every.includes(v))) {
+      const what = f.kind === 'ordinal' ? null : countedBy(r, k, sought, names)
+      // Asked the time, a number that counts nothing and could be an hour is one: the clock's, or not said.
+      if (f.kind === 'number' && timed && what === null && v <= 24 && Number.isInteger(v)) {
         if (clocked && (onTheClock({ hour: v, minute: null, half: null }, hour, minute) || v === minute)) continue
         return `the hour ${v}`
       }
       if (!city || (f.kind !== 'loose' && !outright && v < 10)) continue
-      const what = f.kind === 'ordinal' ? null : countedBy(r, k, sought)
       if (given.some((g) => g.f.kind === f.kind && g.f.value === v && (what === null || g.what === null || what.some((c) => g.what?.includes(c))))) continue
       if (f.kind === 'loose') {
-        if (Math.max(0, ...counts(what)) >= 2 * v) continue
+        if (what !== null && Math.max(0, ...counts(what)) >= 2 * v) continue
         return `a count in the ${v === 12 ? 'dozens' : `${v.toLocaleString('en-US')}s`}`
       }
-      if ((what === null || what.includes('other')) && free.includes(v)) continue
-      if (f.kind === 'number' && counts(what).flatMap(rounded).includes(v)) continue
+      if (what === null ? own.includes(v) : counts(what).flatMap(rounded).includes(v) || (v === WORKPLACES && what.includes('workplaces'))) continue
       return `the number ${v}`
     }
   }
