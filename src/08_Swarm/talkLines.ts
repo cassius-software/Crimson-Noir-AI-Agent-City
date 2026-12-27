@@ -110,7 +110,7 @@ export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pi
  * What the player seems to want from one line: a greeting, who the person is, their work, help (to follow, to do
  * something for them, to be told where to go), a change to the city (Sloane's to make), thanks, goodbye, anything
  * else, `refused` when the 14A screen does not admit the words, one of the three asks about the person's nature
- * (their sign, their mind, what drives them: natureTalk.ts), or one of the eight things answered plainly whoever is
+ * (their sign, their mind, what drives them: natureTalk.ts), or one of the nine things answered plainly whoever is
  * asked (whether they are real, their age, the player's health: plainTalk.ts). The order is the index the variant
  * formula uses.
  */

@@ -38,7 +38,7 @@ test('the dials stand on the tab of one of the player\'s own agents, and nowhere
   const agent = fn('AgentEditor')
   assert.match(agent, /<NatureEditor name=\{id\.name\} nature=\{natureOfIdentity\(id\)\} own=\{id\.nature !== null\} onChange=\{lean\} /, 'the nature in force, and whether the player set it')
   assert.doesNotMatch(fn('LookEditor'), /nature/i, 'the player has no nature to set')
-  assert.match(CARD, /\{current && roster\n\s+\? <AgentEditor key=\{current\.name\} /, 'only an agent\'s tab draws that editor, one of its own for each agent')
+  assert.match(CARD, /: current && roster\n\s+\? <AgentEditor key=\{current\.name\} /, 'only an agent\'s tab draws that editor, one of its own for each agent')
 })
 
 test('a press goes to the roster, which validates and keeps it, and a refusal is shown', () => {

@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpeechClip, Utterance, Voice } from '../operator.ts'
-import type { VoiceProfile } from '../../08_Swarm/roster.ts'
+import { voiceProfile, type VoiceProfile } from '../../08_Swarm/roster.ts'
 import {
   CONCIERGE_DEFAULTS, CONCIERGE_KEY, ConciergeSpeaker, conciergeBridge, loadConciergeSettings, offlineVoices, personVoice, pickVoice, saveConciergeSettings, synthEnv, tierFor,
   type KeyStore, type PersonVoice, type SynthLike, type SynthVoice, type UtteranceLike,
@@ -275,6 +275,71 @@ test('preview: the card\'s Hear button; a profile shapes the browser\'s voice, a
   sound = false
   assert.equal(await s.preview('Quiet.', 'deep'), 'silent')
   assert.equal(synth.spoken.length, 1)
+})
+
+test('the profile Sloane is heard in is read at every line: the city\'s own until the player picks another, and again when a name is unknown; the console names it', async () => {
+  const synth = fakeSynth()
+  let profile = 'velvet'
+  const s = new ConciergeSpeaker({ env: synth.env, sound: () => true, store: memoryStore(), profile: () => profile })
+  const heard = async (): Promise<readonly [number, number]> => {
+    const said = s.speak('Good evening.')
+    const u = synth.spoken.at(-1)!
+    synth.end()
+    await said
+    return [u.pitch, u.rate]
+  }
+  const own = await heard()
+  assert.deepEqual(own, [voiceProfile('velvet')!.pitch, voiceProfile('velvet')!.rate])
+  profile = 'deep'
+  assert.deepEqual(await heard(), [voiceProfile('deep')!.pitch, voiceProfile('deep')!.rate], 'the next line has it')
+  assert.equal(conciergeBridge(s).status().at(-1), `profile   deep: ${voiceProfile('deep')!.blurb}`)
+  profile = 'nobody'
+  assert.deepEqual(await heard(), own)
+  assert.equal(s.profile().name, 'velvet')
+})
+
+test('a line the player asked to hear is said with Sloane\'s switch off, never with the city\'s sound off, and a provider that fails it still hands it to the browser', async () => {
+  const synth = fakeSynth()
+  let sound = true
+  const failing = fakeProvider({ fail: true })
+  let source: { voice: Voice; out: typeof failing.out } | null = null
+  const s = new ConciergeSpeaker({ env: synth.env, sound: () => sound, source: () => source, store: memoryStore() })
+  s.setOn(false)
+  assert.equal(await s.speak('Nobody asked.'), 'silent')
+  assert.deepEqual([s.tier(), s.tier(true)], ['silent', 'browser'])
+  const asked = s.speak('You asked.', undefined, true)
+  assert.equal(synth.spoken.at(-1)?.text, 'You asked.')
+  synth.end()
+  assert.equal(await asked, 'browser')
+  source = { voice: failing.voice, out: failing.out }
+  const over = s.speak('Again.', undefined, true)
+  await new Promise((r) => setTimeout(r, 0))
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(synth.spoken.at(-1)?.text, 'Again.')
+  synth.end()
+  assert.equal(await over, 'browser')
+  sound = false
+  assert.equal(await s.speak('Quiet.', undefined, true), 'silent')
+  assert.equal(s.settings().on, false, 'the switch is left as it was')
+})
+
+test('a passer-by whose own profile is the one Sloane is heard in now takes the one the city gave Sloane, so the two never sound alike', async () => {
+  const f = fakeSynth(PHONE)
+  let profile = 'velvet'
+  const s = new ConciergeSpeaker({ env: f.env, sound: () => true, store: memoryStore(), profile: () => profile })
+  const theirs = voiceProfile('deep')!
+  const say = async (): Promise<number> => {
+    const said = s.person('Evening.', walker({ profile: theirs }))
+    const { pitch } = f.spoken.at(-1)!
+    f.end()
+    await said
+    return pitch
+  }
+  assert.equal(await say(), theirs.pitch)
+  profile = 'deep'
+  assert.equal(await say(), voiceProfile('velvet')!.pitch)
+  profile = 'bright'
+  assert.equal(await say(), theirs.pitch)
 })
 
 test('speaking: on from the first sound of a line to its end, once across a cut to the next line, off after an abort; told to onSpeaking at each edge', async () => {

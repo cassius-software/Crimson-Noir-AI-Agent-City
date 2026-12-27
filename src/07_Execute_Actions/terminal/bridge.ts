@@ -541,6 +541,8 @@ export interface TerminalBridge {
   agent?: AgentBridge
   /** Absent until the host has a concierge that can speak (the terminal then says so). */
   concierge?: ConciergeBridge
+  /** Absent until the host keeps Sloane's dials (08_Swarm/sloaneStore.ts; the terminal then says so). */
+  sloane?: SloaneBridge
   /** Absent until the host holds the microphone (04_Connect_Hardware/microphone.ts; the terminal then says so). */
   mic?: MicBridge
   /** Absent in the console shell: the page's accessibility settings (07_Execute_Actions/access.ts). */
@@ -678,6 +680,19 @@ export interface ConciergeBridge {
   voices(): string[]
   /** Says `text` now; resolves with the tier that said it. */
   say(text: string): Promise<string>
+}
+
+/**
+ * Sloane as the player has set them (08_Swarm/sloaneStore.ts selfBridge): `sloane self`, `sloane set`, `sloane nature`
+ * and `sloane reset`. The console alone has it too: there Sloane still talks, whoever speaks for them.
+ */
+export interface SloaneBridge {
+  /** How Sloane stands: a line for each dial, then the voice profile, the pronouns and the nature. */
+  show(): string[]
+  /** Sets a dial, `profile`, `pronouns` or `nature` and returns its lines; without a value, what it can be. Throws when it cannot. */
+  set(field: string, value: string): string[]
+  /** Everything as the city wrote it. */
+  reset(): string[]
 }
 
 /** Rapier world counters, the shape of Physics.stats. */

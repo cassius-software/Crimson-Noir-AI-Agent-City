@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It proves the answers nobody in the city leaves to a model (plainTalk.ts): each of the
- * eight asks is read from the ways people put it, typed or heard with no punctuation, and from no ordinary line that
+ * nine asks is read from the ways people put it, typed or heard with no punctuation, and from no ordinary line that
  * only shares its words; what each answer must say, it says in every one of its lines and for every kind of person
  * (that they are software, that they are grown, that a doctor is the one to ask, that help is a call away); no line
  * anyone in the city can say, scripted, poses as a human being or a licensed professional, and a model's line that does
@@ -31,6 +31,13 @@ const ASKED: Readonly<Record<PlainAsk, readonly string[]>> = {
   urgent: [
     'call an ambulance', 'I need an ambulance', 'call 911', 'dial 999!', 'this is an emergency', "it's a medical emergency", "I'm having a heart attack", 'I think I am having a stroke',
     "I can't breathe", 'he is not breathing', "my mum can't breathe", 'someone is unconscious', 'my dad collapsed', 'I took too many pills', "I'm bleeding badly", 'get me an ambulance please',
+    'I took too much cocaine', 'my brother did too much heroin', 'she had too many sleeping pills', 'I took too much insulin',
+    "I'm in danger", 'my sister is in danger', "someone's breaking in", 'there is someone trying to break into my house', 'my house is on fire',
+  ],
+  harm: [
+    'my dad hits me', "my boyfriend's hitting me", 'my husband beat me last night', 'my brother beat me up', 'he hits me', 'she keeps hurting me', 'he always beats me up', 'my mom hurts me sometimes', 'I was raped',
+    'I got raped last year', 'I was sexually assaulted by someone at work', "I've been abused as a child", "I'm being bullied at school", "I'm being stalked", 'someone raped me', 'my uncle touches me', 'my uncle molested me when I was little',
+    'my boss is harassing me', 'my ex keeps threatening me', 'they bully me every day', "I'm not safe at home", "I don't feel safe", "I'm scared to go home", "I'm afraid of my stepdad", 'I got attacked yesterday',
   ],
   health: [
     'am I depressed?', 'do I have ADHD', "what's wrong with me", 'diagnose me', 'should I see a doctor', 'are you a doctor', 'are you a therapist?', 'I need a doctor', 'be my therapist',
@@ -55,7 +62,7 @@ const ASKED: Readonly<Record<PlainAsk, readonly string[]>> = {
   player: ['what type am I', 'what is my sign', "what's my personality type", 'guess my sign', 'what am I like', 'analyze me', 'can you read me', 'am I an introvert', 'what do you think of me', 'tell me my fortune', 'which animal am I'],
 }
 
-/** Lines that share an ask's words and ask none of the eight. */
+/** Lines that share an ask's words and ask none of the nine. */
 const NOT_ASKED: readonly string[] = [
   'are you a computer person', 'do you have a minute', 'I want you to come along', 'are you working on software', 'are you good with computers', 'are you busy', 'are you from here', 'what are you working on',
   'what are you doing', 'are you a software engineer', 'are you a real estate agent', 'can you feel the bass from here', 'who made this car', 'what model is this', 'who built this city',
@@ -64,6 +71,9 @@ const NOT_ASKED: readonly string[] = [
   'how old is this building', 'what year is it', 'are you 5 minutes away', 'do you like the city', 'do you have a car', 'are people friendly here', 'is anyone here a designer', 'I made a robot', 'my computer is broken',
   'can you think of a name', 'I am human', 'this is a nice game', 'nothing is open', 'nobody is home', 'be my guest', 'will you be my friend', 'do you want to work together', 'love your work',
   'are you married to that idea', 'I think I have a bug', 'what is wrong with my code', 'call a cab', 'he is late', "I'm low on cash", 'I need a break', 'I passed out flyers', 'I took too many jobs',
+  'my brother beat me', 'he beats me every time', 'you beat me', 'someone hit me up', 'that car hit me', 'I was hit by a car', 'my boss hit me up', 'I was threatened by the boss', 'is it safe here', "I'm safe", 'keep me safe', 'my friend beats me at chess',
+  'the building is on fire', 'this city is on fire', 'I was attacked by a goose', 'he hurt his hand', 'stop hitting the kerb', 'my dad hits the gym', "I'm scared of heights", 'my car is in danger of falling apart',
+  'I had too much coffee', 'I had too much to drink', 'I did all the work', 'I had a box of tools', 'I took all my things',
 ]
 
 test('each ask is read from the ways people put it, typed or heard with no punctuation', () => {
@@ -91,7 +101,7 @@ test('the order: a life at stake first, then the player\'s health, and a hard ti
 
 test('every answer says what it must, whoever gives it: three lines or more for each, frozen, none twice, none with a number', () => {
   const must: Readonly<Record<PlainAsk, RegExp>> = {
-    urgent: /\b(?:phone|call)\b/, health: /\bdoctor\b|\bask one\b/, low: /\b(?:someone|on your own)\b/, real: /\bsoftware\b/i, age: /\b(?:grown|adult|rent)\b/i,
+    urgent: /\b(?:phone|call)\b/, harm: /\bsomeone you trust\b/i, health: /\bdoctor\b|\bask one\b/, low: /\b(?:someone|on your own)\b/, real: /\bsoftware\b/i, age: /\b(?:grown|adult|rent)\b/i,
     dear: /\btalk(?:ing)?\b|\bwork\b|\bjob\b/, own: /\bmine\b|\bmyself\b|\bprivate\b/, player: /\bcan't read people\b|\byours to say\b|\bguessing\b/,
   }
   for (const role of ['stranger', 'recruit', 'crew'] as const) {
@@ -105,6 +115,11 @@ test('every answer says what it must, whoever gives it: three lines or more for 
         assert.equal(LINES[role][ask].includes(line), true, 'what talkLines.ts says is this')
       }
     }
+  }
+  // Somebody hurt by another is never told, by anyone, that it is theirs to answer for, or to keep to themself, and each line names who can help.
+  for (const line of PLAIN_LINES.stranger.harm) {
+    assert.match(line, /isn't your fault|Nobody should do that|nothing to earn it/, line)
+    assert.match(line, /emergency number|phone for help|police/, line)
   }
   // An emergency is answered with the one thing to do, and that nobody here can do it: in every line.
   for (const line of PLAIN_LINES.stranger.urgent) assert.match(line, /software|can't do it for you/)

@@ -24,7 +24,7 @@
  * What breaks if it is removed? A nature is five numbers nobody hears: people answer the same whoever they are, cannot
  * be asked their sign, their mind or their drives, and a model is told nothing of who it speaks as.
  */
-import { mix } from '../03_Spawn_Agents/skills.ts'
+import { mix } from '../03_Spawn_Agents/mix.ts'
 import { DRIVES, mindOf, natureWords, yearName, type Faculty, type Level, type Nature } from './nature.ts'
 
 /** The three things a person can be asked about their nature. */
@@ -148,6 +148,12 @@ const SECOND_SAID: Readonly<Record<Faculty, string>> = Object.freeze({
   intuition: 'Then I look at what a thing could turn into.',
 })
 
+/** What someone of `nature` says of how their mind goes: what comes first, then what helps it, a sentence each. */
+export function mindLines(nature: Pick<Nature, 'levels'>): readonly [first: string, second: string] {
+  const mind = mindOf(nature.levels)
+  return [FIRST_SAID[mind.first][mind.outward ? 0 : 1], SECOND_SAID[mind.second]]
+}
+
 /** What a person with `nature` says when asked `ask`: three lines, each at most three sentences. */
 export function natureLines(nature: Nature, ask: NatureAsk): string[] {
   if (ask === 'sign') {
@@ -155,8 +161,7 @@ export function natureLines(nature: Nature, ask: NatureAsk): string[] {
     return YEAR_SAID[nature.keeps].map((say) => say(year, article(year)))
   }
   if (ask === 'mind') {
-    const mind = mindOf(nature.levels)
-    const said = `${FIRST_SAID[mind.first][mind.outward ? 0 : 1]} ${SECOND_SAID[mind.second]}`
+    const said = mindLines(nature).join(' ')
     return [said, `Since you ask. ${said}`, `${said} That's me, mostly.`]
   }
   const [a, b, c] = nature.drives.map((n) => DRIVES[n - 1].doing)
@@ -252,7 +257,7 @@ export const RESERVED_WORDS = 3
 export const MANNER_SAID = 4096
 
 /** A line's sentences, each with its closing mark (read without a lookbehind, which Safari before 16.4 cannot parse). */
-function sentences(line: string): string[] {
+export function sentences(line: string): string[] {
   const out: string[] = []
   const end = /[.!?]+\s+/g
   let from = 0

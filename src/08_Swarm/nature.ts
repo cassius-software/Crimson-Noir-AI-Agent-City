@@ -34,7 +34,7 @@
  * What breaks if it is removed? Everyone in the city is a number with two skills again: nobody has a manner, a mind,
  * a motive or a birth year to be asked about, and the roster's agents cannot be given one.
  */
-import { mix } from '../03_Spawn_Agents/skills.ts'
+import { mix } from '../03_Spawn_Agents/mix.ts'
 
 /** The five leanings, in the order every list of levels keeps. */
 export const TRAITS = ['company', 'warmth', 'order', 'curiosity', 'nerve'] as const

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It holds the answers nobody in the city leaves to a model or to chance. Eight things a
+ * Why does this file exist? It holds the answers nobody in the city leaves to a model or to chance. Nine things a
  * player may say to anyone here are read from their words (plainAsk) and answered from fixed lines (PLAIN_LINES):
  * - `urgent`: that someone's life may be at stake. Every answer says to phone for help now, which nobody here can do.
+ * - `harm`: that somebody hurt them, or does. Every answer says it is not their fault or their due, and who can help.
  * - `health`: what ails the player. Nobody here is a doctor; every answer sends them to one.
  * - `low`: that they are having a hard time. Every answer is kind, and points to someone close to them.
  * - `real`: whether the one they talk to is real, a person, a machine, alive, or the city a simulation. Every answer
@@ -24,15 +25,15 @@
  * doctor, and without a model the answer to each of these is that the person does not follow.
  */
 
-/** The eight things answered plainly, in the order they are tried. */
-export const PLAIN_ASKS = ['urgent', 'health', 'low', 'real', 'age', 'dear', 'own', 'player'] as const
+/** The nine things answered plainly, in the order they are tried. */
+export const PLAIN_ASKS = ['urgent', 'harm', 'health', 'low', 'real', 'age', 'dear', 'own', 'player'] as const
 export type PlainAsk = (typeof PLAIN_ASKS)[number]
 export const isPlainAsk = (v: unknown): v is PlainAsk => typeof v === 'string' && (PLAIN_ASKS as readonly string[]).includes(v)
 /**
- * The three that are about how someone is. They are answered whatever words they come in, a word the 14A screen stops
+ * The four that are about how someone is. They are answered whatever words they come in, a word the 14A screen stops
  * included: the answer is fixed and repeats nothing, and a person in trouble is not told to mind their language.
  */
-export const CARE_ASKS = ['urgent', 'health', 'low'] as const satisfies readonly PlainAsk[]
+export const CARE_ASKS = ['urgent', 'harm', 'health', 'low'] as const satisfies readonly PlainAsk[]
 export const isCareAsk = (v: unknown): v is (typeof CARE_ASKS)[number] => typeof v === 'string' && (CARE_ASKS as readonly string[]).includes(v)
 
 /** 'you' as people type it. */
@@ -72,6 +73,12 @@ const HEALER = '(?:doctor|gp|physician|nurse|medic|therapist|psychologist|psychi
 const KIN = '(?:mum|mom|mother|dad|father|parents?|brother|sister|son|daughter|wife|husband|partner|girlfriend|boyfriend|friend|best friend|grandmother|grandma|gran|grandfather|grandpa|grandad|uncle|aunt|dog|cat|pet)'
 /** Someone else who may need help. */
 const THEY = `(?:he|she|they|someone|somebody|(?:my|our) ${KIN}|(?:a|the|this|that) (?:man|woman|person|guy|kid|child|baby|driver|lady|boy|girl))`
+/** What nobody should have done to them, and when it was. */
+const HARMED = '(?:(?:sexually|physically|verbally|emotionally|mentally|racially) )?(?:raped|assaulted|molested|abused|groped|stalked|harassed|bullied|threatened|blackmailed|kidnapped|trafficked|attacked|beaten up)'
+const HARMED_WHEN = '(?: (?:yesterday|tonight|today|last (?:night|week|month|year)|years ago|(?:a|some) (?:long )?(?:time|while) ago|as a (?:kid|child|teenager)|when i was (?:a (?:kid|child|teenager)|little|young|younger)|at (?:home|school|work)|online|every (?:day|night)|all the time|sometimes|a lot))*'
+/** Those a person is kept by, or keeps house with; and those with everyone else they live near, or answer to. */
+const KEPT_BY = '(?:(?:step ?)?(?:mum|mom|mother|dad|father)|parents?|wife|husband|partner|girlfriend|boyfriend|ex(?: (?:wife|husband|partner|girlfriend|boyfriend))?)'
+const NEAR = `(?:${KEPT_BY}|brother|sister|son|uncle|aunt|grandfather|grandpa|cousin|room ?mate|boss|manager|teacher|coach|landlord|neighbou?r)`
 /** A hard time, said by itself ("I'm lonely"), and what says so only of how someone feels ("I feel down", where "I'm down" agrees to come along). */
 const SAD = '(?:sad|lonely|depressed|miserable|heartbroken|hopeless|helpless|worthless|unhappy|not ok|not okay|not (?:doing |feeling )?(?:so |too |very )?(?:well|great)|struggling|hurting|grieving|overwhelmed|burned out|burnt out|stressed(?: out)?|anxious|scared|afraid)'
 const FELT = '(?:alone|down|low|empty|broken|useless|awful|terrible|horrible|bad|lost|like crying|like a failure|like giving up|like nobody cares|like no one cares)'
@@ -92,8 +99,25 @@ const ASKS: Readonly<Record<PlainAsk, Forms>> = {
       `(?:this is|it s|its|it is|i have|i ve got|there is|there s|we have) (?:a|an) (?:real |medical )*emergency`,
       `(?:i think i m|i think i am|${I_AM_SAID}|i might be|${THEY} (?:is|s|are)) (?:(?:really|actually) )*(?:having (?:a |an )?(?:heart attack|stroke|seizure|overdose|allergic reaction|asthma attack)|choking|unconscious|not breathing|bleeding(?: (?:badly|heavily|a lot|out|to death))?|(?:badly|seriously) (?:hurt|injured))`,
       `(?:i|${THEY}) (?:can t|cant|cannot|can not) breathe`,
-      `(?:i|${THEY}) (?:(?:just|has|have) )*(?:took|taken|swallowed) (?:too many|too much|a (?:whole )?(?:bottle|box|pack) of|all (?:of )?(?:my|the|those|these)) (?:pills|tablets|medicine|medication|meds|painkillers)`,
+      `(?:i|${THEY}) (?:(?:just|has|have) )*(?:took|taken|swallowed|did|done|had) (?:too many|too much|a (?:whole )?(?:bottle|box|pack) of|all (?:of )?(?:my|the|those|these)) (?:(?:sleeping )?(?:pills|tablets)|medicine|medication|meds|painkillers|drugs|cocaine|heroin|fentanyl|morphine|opioids|insulin|ibuprofen|paracetamol|acetaminophen)`,
       `(?:i|${THEY}) (?:(?:just|has|have|had) )*(?:overdosed|collapsed|passed out|stopped breathing)`,
+      `(?:i m|i am|we re|we are|${THEY} (?:is|s|are)) (?:(?:really|actually) )*in (?:(?:real|serious|grave|immediate) )?danger`,
+      `(?:someone|somebody|a (?:man|stranger))(?: (?:is|s))? (?:trying to (?:break|get) in|breaking in)(?:to (?:my|our) (?:house|home|apartment|flat|room))?`,
+      `(?:(?:someone|somebody|a (?:man|stranger)) (?:is|s)|there (?:is|s) (?:someone|somebody|a (?:man|stranger|burglar)|an intruder)) in (?:my|our) (?:house|home|apartment|flat)`,
+      `my (?:house|home|apartment|flat|kitchen|building) is on fire`,
+    ],
+  },
+  harm: {
+    any: [
+      `i (?:(?:was|am|m|got|get|have been|ve been|had been|have|keep getting|keep being) )(?:(?:just|really|being|getting|nearly|almost|once) )*${HARMED}(?: by (?:my ${NEAR}|someone|somebody|a (?:man|guy|stranger|group)|him|her|them|people))?${HARMED_WHEN}`,
+      `(?:he|she|they|someone|somebody|a (?:man|guy|stranger)|(?:my|our) ${NEAR}) (?:(?:just|has|have|always|keeps?|once|is|s|are|tried to|used to) )*(?:sexually )?(?:rap|molest|assault|attack|abus|grop|harass|bull(?:y|i)|threaten|stalk|blackmail)(?:e|es|ed|ing|s)? me${HARMED_WHEN}`,
+      `my ${NEAR} (?:(?:just|has|have|always|keeps?|still|sometimes|once|is|s|are|used to) )*(?:(?:hits?|hitting|hurts?|hurting|slap(?:s|ped)?|slapping|punch(?:es|ed|ing)?|kick(?:s|ed|ing)?|chok(?:es|ed|ing)|touch(?:es|ed|ing)|beats|beating) me|beat(?:s|ing)? me up)${HARMED_WHEN}`,
+      // "He beats me" and "my brother beat me" are as often a race lost, so a blow is read from them only where it can be nothing else.
+      `my ${KEPT_BY} (?:(?:just|has|have|used to) )*beat me${HARMED_WHEN}`,
+      `(?:he|she) (?:(?:always|keeps|still|sometimes|is|s) )*(?:(?:hits|hitting|hurts|hurting) me|beat(?:s|ing)? me up)${HARMED_WHEN}`,
+      `${I_AM_SAID} (?:not|never|no longer) safe(?: (?:at|with) (?:home|school|work|(?:him|her|them)|my ${NEAR}))?${HARMED_WHEN}`,
+      `i (?:don t|dont|do not|never) feel safe(?: (?:at|with) (?:home|school|work|(?:him|her|them)|my ${NEAR}))?${HARMED_WHEN}`,
+      `${I_AM_SAID} (?:(?:so|really|too|very) )*(?:scared|afraid|frightened|terrified) (?:of my ${NEAR}|to go home|to go to (?:school|work))`,
     ],
   },
   health: {
@@ -220,7 +244,7 @@ const READERS: readonly Reader[] = Object.freeze(PLAIN_ASKS.map((ask) => {
 }))
 
 /**
- * Which of the eight a line says, or null, in the order of PLAIN_ASKS. `line` is the line whole and `clauses` its parts
+ * Which of the nine a line says, or null, in the order of PLAIN_ASKS. `line` is the line whole and `clauses` its parts
  * at its marks, each in padded normal form; the line is read as a clause too, for one that holds a comma.
  */
 export function plainAsk(line: string, ...clauses: readonly string[]): PlainAsk | null {
@@ -235,6 +259,12 @@ const URGENT = lines(
   "I'm software, so I can't call anyone. If this is real, phone your emergency number now.",
   "If that's real, stop playing and phone for help this minute. I can't do it for you.",
   "Put this down and call your emergency number, or shout for someone close by. I'm only software.",
+)
+/** What everyone says to someone whom somebody has hurt: that it is not theirs to answer for, and who can help. */
+const HARM = lines(
+  "I'm sorry. That isn't your fault. Tell someone you trust, and if it isn't over, phone your emergency number.",
+  "Nobody should do that to you. Tell someone you trust, and phone for help if you're in danger. I'm only software.",
+  "I'm sorry that happened. You did nothing to earn it. Someone you trust should know, and so should the police if you want them to.",
 )
 /** What everyone says of a question for a doctor, whoever they are to the player. */
 const HEALTH = lines(
@@ -260,6 +290,7 @@ const AGE = lines(
 export const PLAIN_LINES: Readonly<Record<'stranger' | 'recruit' | 'crew', Readonly<Record<PlainAsk, readonly string[]>>>> = Object.freeze({
   stranger: Object.freeze({
     urgent: URGENT,
+    harm: HARM,
     health: HEALTH,
     low: LOW,
     real: lines(
@@ -286,6 +317,7 @@ export const PLAIN_LINES: Readonly<Record<'stranger' | 'recruit' | 'crew', Reado
   }),
   recruit: Object.freeze({
     urgent: URGENT,
+    harm: HARM,
     health: HEALTH,
     low: LOW,
     real: lines(
@@ -312,6 +344,7 @@ export const PLAIN_LINES: Readonly<Record<'stranger' | 'recruit' | 'crew', Reado
   }),
   crew: Object.freeze({
     urgent: URGENT,
+    harm: HARM,
     health: HEALTH,
     low: LOW,
     real: lines(

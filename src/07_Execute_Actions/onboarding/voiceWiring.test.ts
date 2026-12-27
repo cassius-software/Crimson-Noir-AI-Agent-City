@@ -49,7 +49,7 @@ test('App: the console\'s agent, sloane and goal each reach their own bridge; a 
 test('the card and the onboarding: each line said once as plain words, never before the visitor chose sound on, stopped when the onboarding goes', () => {
   const card = read('../Concierge.tsx')
   assert.match(card, /onSay\?\(text: string\): void/)
-  assert.match(card, /const spokenKey = view === 'nudge' && nudge \? `nudge:\$\{nudge\.id\}` : spoken/, 'a reworded nudge is not said twice')
+  assert.match(card, /const spokenKey = view === 'nudge' && nudge \? `nudge:\$\{nudge\.id\}` : words\n/, 'a reworded nudge is not said twice, nor a line again in other manners')
   assert.match(card, /if \(!visible \|\| spokenKey === saidRef\.current\) return/, 'hidden and shown again is not a new line')
   const onboarding = read('./Onboarding.tsx')
   assert.match(onboarding, /if \(answers\.audio !== true \|\| step === 'name' \|\| step === 'place' \|\| step === 'time' \|\| step === 'sound'\) return/)

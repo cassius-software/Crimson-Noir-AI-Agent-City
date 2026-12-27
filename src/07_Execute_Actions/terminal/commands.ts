@@ -36,7 +36,7 @@
  */
 import type {
   AccessBridge, ActEnd, ActEvent, ActsBridge, AgentBridge, AskResult, ConciergeBridge, EliteWrites, ExecResult, GateTether, GoalPlan, HalDevice, HardwareReport, HarnessReport, LangBridge, LanesBridge, LookBridge, LookChange, MemoryBridge, MicBridge, MindStatus, ModelBridge,
-  NetBridge, NetReport, OperatorBridge, PendingAct, Piece, PingKind, PingPick, ProgressBridge, RecordBridge, RecruitBridge, Ring0Stats, RobotConsole, RobotRow, RunResult, SayResult, TerminalBridge, TopicBridge, VoiceStatus,
+  NetBridge, NetReport, OperatorBridge, PendingAct, Piece, PingKind, PingPick, ProgressBridge, RecordBridge, RecruitBridge, Ring0Stats, RobotConsole, RobotRow, RunResult, SayResult, SloaneBridge, TerminalBridge, TopicBridge, VoiceStatus,
 } from './bridge.ts'
 import { offlineBridge } from './bridge.ts'
 import type { QualityState, RecordingState } from '../../05_Observe_Environment/telemetry.ts'
@@ -50,6 +50,8 @@ import { LESSONS, finishedFrom, finishedText, lessonAfter, lessonHint, lessonLis
 
 /** The roster's pronoun choices, as its usage line names them (08_Swarm/roster.ts PRONOUNS; roster.test.ts pins the two). */
 export const PRONOUN_WORDS = 'they/them|she/her|he/him|any'
+/** What `sloane set` takes (08_Swarm/sloaneStore.ts; sloaneStore.test.ts pins the two). */
+export const SLOANE_FIELDS = ['tone', 'manners', 'humour', 'length', 'first', 'profile', 'pronouns', 'nature'] as const
 /** A goal is at most this long (06_Make_Decisions/intent.ts GOAL_MAX; intent.test.ts pins the two). */
 export const GOAL_CHARS = 160
 
@@ -118,7 +120,7 @@ const CORE = [
   { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, hair, curl, headwear, facial hair, hearing devices, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
   { name: 'car', usage: 'car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]', summary: "your car builds from the workshop: paint, wheels, stance, body kit, lights and vinyl for the car at the wheel (or the body style car style names); a part is bought once and fits every car that can take it" },
   { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name|nature <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice, look and nature; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
-  { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
+  { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>|self|set [<dial> [<value>]]|nature [<words...>|none]|reset]', summary: "the concierge's spoken voice (the speech provider's at your own head when say has one, else the browser's offline voice), and how Sloane talks: self shows the dials, set turns one, nature is who they are, reset gives back the city's own" },
   { name: 'mic', usage: 'mic [on|off]', summary: "the microphone: the HUD's pill, the on-device voice detector and barge-in over Sloane; on a first visit, in a browser or an app, it opens as the city starts; after that it opens at the start if you left it on, and mute releases the device (V, the right stick's click, the pill, the touch Menu)" },
   { name: 'access', usage: 'access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|fade on|off|glass auto|on|off|reset]', summary: 'accessibility: high contrast for every card, a colour-vision filter over the frame (protan, deutan, tritan), the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad layout, the screen reader\'s lines, the on-screen keys, the interface resting while nothing needs it, the glass blurred or solid; kept between visits (?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade= ?glass= for one visit)' },
   { name: 'lang', usage: 'lang [list|auto|<tag>]', summary: "the language of the page's words: the device's own by default, or one you pick (kept between visits; ?lang= for one visit); list shows each with how much of it is translated" },
@@ -1065,7 +1067,8 @@ const ARGS: Record<string, readonly string[]> = {
   'car style': ['auto', ...CAR_STYLE_ARGS].sort(),
   'car preset': [...CAR_PRESET_ARGS].sort(),
   agent: ['dismiss', 'forget', 'hire', 'new', 'voices'],
-  sloane: ['off', 'on', 'say', 'voice', 'voices'],
+  sloane: ['nature', 'off', 'on', 'reset', 'say', 'self', 'set', 'voice', 'voices'],
+  'sloane set': [...SLOANE_FIELDS].sort(),
   mic: ['off', 'on'],
   access: ['announce', 'captions', 'contrast', 'dwell', 'fade', 'glass', 'keys', 'pad', 'reset', 'scan', 'text', 'vision'],
   'access dwell': ['off', 'on'],
@@ -1298,6 +1301,12 @@ function rosterOf(b: TerminalBridge): AgentBridge {
   const a = b.agent
   if (!a) throw new Error('the roster is not available on this bridge')
   return a
+}
+
+function selfOf(b: TerminalBridge): SloaneBridge {
+  const s = b.sloane
+  if (!s) throw new Error('how Sloane talks cannot be set on this bridge')
+  return s
 }
 
 function conciergeOf(b: TerminalBridge): ConciergeBridge {
@@ -2121,11 +2130,29 @@ const HANDLERS: Record<Name, Handler> = {
     }
   },
 
-  /** Sloane's spoken voice (onboarding/speaker.ts). A raw line: a voice name or a line to say keeps its spaces. */
+  /**
+   * Sloane: how they talk (08_Swarm/sloaneStore.ts: self, set, nature, reset) and their spoken voice
+   * (onboarding/speaker.ts: the rest), each over its own bridge, since the console alone has the first and no city to
+   * speak in. A raw line: a nature's words, a voice name or a line to say keeps its spaces.
+   */
   sloane(args, b) {
-    const c = conciergeOf(b)
     const rest = (args[0] ?? '').trim()
-    if (!rest) return { lines: c.status().map(out) }
+    const own = /^(self|set|nature|reset)(?:\s+([\s\S]*))?$/.exec(rest)
+    if (own || (!rest && !b.concierge && b.sloane)) {
+      const value = (own?.[2] ?? '').trim()
+      try {
+        const s = selfOf(b)
+        if (own?.[1] === 'nature') return { lines: s.set('nature', value).map(out) }
+        const [, field, words = ''] = /^(\S+)(?:\s+([\s\S]*))?$/.exec(value) ?? []
+        if (own?.[1] === 'set' && field !== undefined) return { lines: s.set(field, words).map(out) }
+        if (field !== undefined) return fail(usage('sloane'))
+        return { lines: (own?.[1] === 'reset' ? s.reset() : s.show()).map(out) }
+      } catch (e) {
+        return fail(`sloane: ${message(e)}`)
+      }
+    }
+    const c = conciergeOf(b)
+    if (!rest) return { lines: [...c.status(), ...(b.sloane ? ['talk      sloane self shows how Sloane talks; sloane set changes it'] : [])].map(out) }
     if (rest === 'on' || rest === 'off') return { lines: [out(`sloane: ${c.on(rest === 'on')}`)] }
     if (rest === 'voices') return { lines: c.voices().map(out) }
     const m = /^(voice|say)(?:\s+([\s\S]*))?$/.exec(rest)
@@ -2601,10 +2628,10 @@ const HANDLERS: Record<Name, Handler> = {
       return {
         lines: [
           out('Ring-0 operator tier unlocked.'),
-          out('Granted: ask <words> of Sloane, answered through the model on this machine or in this app, as her card'),
+          out('Granted: ask <words> of Sloane, answered through the model on this machine or in this app, as the card'),
           out('         answers in the city; ask alone shows which model that is; ask stop stops an answer.'),
           out("         A line that starts with a setting's name and one value it takes is that setting; ask -- <words>"),
-          out('         is always hers. ask file load|unload|forget|log act on the model file already kept in this page.'),
+          out('         goes to Sloane. ask file load|unload|forget|log act on the model file already kept in this page.'),
           out('Choosing a file (ask file), ask gpu and everything else that needs the city (run, say, get/set,'),
           out('harness, the crowd) say engine not running here.'),
           sys("Type 'boot gui' for the city, 'operator lock' to close the tier."),

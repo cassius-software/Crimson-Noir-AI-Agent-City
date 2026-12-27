@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It is the dials for an agent's nature on the wardrobe card's Agents tab (Customizer.tsx):
- * who one of the player's own agents is, apart from what they are for (08_Swarm/nature.ts). It shows what the nature
- * reads as (the two strongest leanings, the mind, the drives, the birth year, and a line the agent would say of
- * themselves). "Set it yourself" opens the dials under that: five rows of six stops for the leanings; the mind in
+ * Why does this file exist? It is the dials for a nature on the wardrobe card (Customizer.tsx): who one of the player's
+ * own agents is, apart from what they are for (08_Swarm/nature.ts), and Sloane too, on their own tab (SloaneEditor.tsx;
+ * `given` and `says` are what differs there). It shows what the nature reads as (the two strongest leanings, the mind,
+ * the drives, the birth year, and a line the agent would say of themselves). "Set it yourself" opens the dials under
+ * that: five rows of six stops for the leanings; the mind in
  * three small groups, which way it turns, the faculty that comes first and the one that helps it; the nine drives by
  * centre with which centre leads; and the year by phase and animal with how keenly it is kept. They are shut until
  * asked for, because the look is below them and a keyboard and switch scanning step through every button.
@@ -33,6 +34,10 @@ export interface NatureEditorProps {
   own: boolean
   /** A whole nature to keep, or null for the name's own again. */
   onChange(next: Nature | null): void
+  /** Optional: the words of the button that gives the first nature back, where it is not a name's own (Sloane's). */
+  given?: { readonly label: string; readonly title: string }
+  /** Optional: the line under "Says", where it is not an agent's (Sloane's own answer). */
+  says?: string
   /** The card's classes for a pill, a muted line and a rule (Customizer.tsx Theme). */
   pill: string
   muted: string
@@ -69,7 +74,7 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 /** As the card sets its words: the apostrophe the lines are written with, curled. */
 const typeset = (s: string): string => s.replaceAll("'", '’')
 
-export function NatureEditor({ name, nature, own, onChange, pill, muted, rule, label }: NatureEditorProps) {
+export function NatureEditor({ name, nature, own, onChange, given, says, pill, muted, rule, label }: NatureEditorProps) {
   const [open, setOpen] = useState(false)
   const dials = useId()
   const mind = mindOf(nature.levels)
@@ -90,7 +95,7 @@ export function NatureEditor({ name, nature, own, onChange, pill, muted, rule, l
       <div className="flex flex-col gap-1 @min-[14rem]:flex-row @min-[14rem]:items-start @min-[14rem]:gap-3">
         <div className={label}>Nature</div>
         <div className={row}>
-          <button type="button" onClick={() => onChange(null)} aria-pressed={!own} className={chip} data-action="nature-name" title={`The nature the name ${name} gives`}>As their name gives</button>
+          <button type="button" onClick={() => onChange(null)} aria-pressed={!own} className={chip} data-action="nature-name" title={given?.title ?? `The nature the name ${name} gives`}>{given?.label ?? 'As their name gives'}</button>
           <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={dials} className={`${chip} ${own ? 'is-active' : ''}`} data-action="nature-dials">Set it yourself</button>
         </div>
       </div>
@@ -99,7 +104,7 @@ export function NatureEditor({ name, nature, own, onChange, pill, muted, rule, l
         <dt className={muted}>Mind</dt><dd data-nature-mind-line>{cap(mindLine(mind))}</dd>
         <dt className={muted}>Drives</dt><dd data-nature-drives-line>{typeset(cap(drivesLine(nature.drives).split(': ')[1] ?? ''))}</dd>
         <dt className={muted}>Year</dt><dd data-nature-year-line>{yearName(nature.year)} · {KEEPS_WORDS[nature.keeps]}</dd>
-        <dt className={muted}>Says</dt><dd data-nature-says>“{typeset(natureLines(nature, 'mind')[0])}”</dd>
+        <dt className={muted}>Says</dt><dd data-nature-says>“{typeset(says ?? natureLines(nature, 'mind')[0])}”</dd>
       </dl>
       <div id={dials} hidden={!open} data-nature-dials>
         {open && (

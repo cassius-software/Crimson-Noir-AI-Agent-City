@@ -24,7 +24,7 @@ import {
 import {
   offlineBridge, ring0Stats, type ActEnd, type ActEvent, type ActsBridge, type AskResult, type GatedAsk, type GatedRun, type GatedSay, type CarBridge, type CarChange, type HalDevice, type HardwareReport, type LookBridge, type LookChange,
   type MemoryBridge, type ModelBridge, type NetBridge, type NetReport, type OperatorBridge, type PendingAct, type Piece, type PingBridge, type PingPick, type PingPoint, type RecordBridge,
-  type RecruitBridge, type Ring0Stats, type RobotConsole, type RobotRow, type SayResult, type TerminalBridge, type TopicBridge, type AgentBridge, type ConciergeBridge, type MicBridge, type AccessBridge, type FeaturesBridge, type EliteBridge,
+  type RecruitBridge, type Ring0Stats, type RobotConsole, type RobotRow, type SayResult, type TerminalBridge, type TopicBridge, type AgentBridge, type ConciergeBridge, type SloaneBridge, type MicBridge, type AccessBridge, type FeaturesBridge, type EliteBridge,
 } from './bridge.ts'
 import { SKILLS } from '../../03_Spawn_Agents/skills.ts'
 import { VEHICLE_KINDS } from '../car.ts'
@@ -3343,6 +3343,40 @@ test('say with ElevenLabs: the provider and the masked key are shown, and the ch
   assert.deepEqual(shown.slice(-2), ['voices    Adam (pNInz6obpgDQGcFmaJgB)', '          Sarah (EXAVITQu4vr4xnSDxMaL)  (chosen)'])
   b.operator.sayStatus = () => Promise.resolve({ server: 'http://localhost:8090', model: null, voice: 'EXAVITQu4vr4xnSDxMaL', auto: false, provider: 'elevenlabs' as const, key: null, voices: ['Sarah (EXAVITQu4vr4xnSDxMaL)'], speaking: false })
   assert.equal((await run('say', b, []).pending)!.at(-1)!.text, 'voices    Sarah (EXAVITQu4vr4xnSDxMaL)  (chosen)')
+})
+
+test('sloane self, set, nature and reset change how Sloane talks, over a bridge of their own that the console alone has too', () => {
+  const b = fake()
+  for (const line of ['sloane self', 'sloane set', 'sloane set tone warm', 'sloane nature', 'sloane reset']) assert.deepEqual(texts(run(line, b, [])), ['sloane: how Sloane talks cannot be set on this bridge'], line)
+  const calls: string[] = []
+  const sloane: SloaneBridge = {
+    show: () => { calls.push('show'); return ['tone      own  (warm, plain, brisk)'] },
+    set: (field, value) => { calls.push(`set ${field}|${value}`); if (value === 'loud') throw new Error('tone is one of own, warm, plain, brisk'); return [`${field.padEnd(9)} ${value || '...'}`] },
+    reset: () => { calls.push('reset'); return ['tone      own  (warm, plain, brisk)'] },
+  }
+  // The console alone: no voice to speak of, so the bare word is the page of dials.
+  const alone = { ...b, sloane }
+  assert.deepEqual(texts(run('sloane', alone, [])), ['tone      own  (warm, plain, brisk)'])
+  assert.deepEqual(texts(run('sloane off', alone, [])), ['sloane: the concierge is not available on this bridge'])
+  assert.deepEqual(texts(run('sloane self', alone, [])), ['tone      own  (warm, plain, brisk)'])
+  assert.deepEqual(texts(run('sloane set', alone, [])), ['tone      own  (warm, plain, brisk)'], 'with nothing named, the page of dials')
+  assert.deepEqual(texts(run('sloane set tone', alone, [])), ['tone      ...'], 'with no value, what it can be')
+  assert.deepEqual(texts(run('sloane set   tone   warm ', alone, [])), ['tone      warm'])
+  assert.deepEqual(run('sloane set tone loud', alone, []).lines, [{ kind: 'err', text: 'sloane: tone is one of own, warm, plain, brisk' }])
+  assert.deepEqual(texts(run('sloane set nature very reserved, frank', alone, [])), ['nature    very reserved, frank'], 'as typed, commas and all')
+  assert.deepEqual(texts(run('sloane nature very reserved, frank', alone, [])), ['nature    very reserved, frank'])
+  assert.deepEqual(texts(run('sloane nature', alone, [])), ['nature    ...'])
+  assert.deepEqual(texts(run('sloane reset', alone, [])), ['tone      own  (warm, plain, brisk)'])
+  assert.deepEqual(calls, ['show', 'show', 'show', 'set tone|', 'set tone|warm', 'set tone|loud', 'set nature|very reserved, frank', 'set nature|very reserved, frank', 'set nature|', 'reset'])
+  // A word too many is no way to lose a setting.
+  calls.length = 0
+  for (const line of ['sloane self tone', 'sloane reset tone', 'sloane selfish', 'sloane sets tone warm']) assert.match(texts(run(line, alone, []))[0], line.startsWith('sloane se') && !/^sloane self tone/.test(line) ? /concierge is not available/ : /^usage: sloane \[on\|off\|/, line)
+  assert.deepEqual(calls, [])
+  // With the voice there, the bare word is the voice's, and says where the rest is.
+  const both = { ...alone, concierge: { status: () => ['switch    on  (sloane on|off)'], on: () => '', voice: () => '', voices: () => [], say: () => Promise.resolve('') } satisfies ConciergeBridge }
+  assert.deepEqual(texts(run('sloane', both, [])), ['switch    on  (sloane on|off)', 'talk      sloane self shows how Sloane talks; sloane set changes it'])
+  assert.deepEqual(complete('sloane s'), ['sloane say', 'sloane self', 'sloane set'])
+  assert.deepEqual(complete('sloane set '), ['first', 'humour', 'length', 'manners', 'nature', 'profile', 'pronouns', 'tone'].map((f) => `sloane set ${f}`))
 })
 
 test('agent, sloane and goal: the roster, the concierge\'s voice and a goal in plain words, each over its own bridge; raw lines keep their spaces; absent bridges say so', async () => {

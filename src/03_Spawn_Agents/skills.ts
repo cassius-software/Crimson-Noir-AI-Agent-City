@@ -11,6 +11,9 @@
  * What breaks if it is removed? Nobody has a skill, and the two realms could disagree about who was asked.
  */
 import { CITY, inLot } from '../01_Initialize_World/city.ts'
+import { mix } from './mix.ts'
+
+export { mix }
 
 /**
  * The skills the city's people have: programming languages and crafts, named only so the operator can ask for
@@ -155,13 +158,6 @@ export class OperatorTrail {
 export const ACTIVITY = { routine: 0, waiting: 1, crossing: 2, steppingBack: 3, coming: 4, interviewing: 5, working: 6, commuting: 7 } as const
 /** Samples along a recruit's straight path to the operator when checking it stays off the road, m. */
 const PATH_STEP = 0.25
-
-/** A 32-bit integer mix (lowbias32): the same index always gives the same skills. */
-export function mix(x: number): number {
-  x = Math.imul(x ^ (x >>> 16), 0x7feb352d)
-  x = Math.imul(x ^ (x >>> 15), 0x846ca68b)
-  return (x ^ (x >>> 16)) >>> 0
-}
 
 /** Pedestrian `agent`'s two skills (agent 0 is the player's own body: none). */
 export function skillsOf(agent: number): Skill[] {

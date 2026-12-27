@@ -563,7 +563,7 @@ test('an ask about their sign, their mind or what drives them is answered by the
 
 test('whether they are real, their age, love, the player\'s health and the rest of what is answered plainly is the script\'s, with a model ready and never asked', async () => {
   const lines: Readonly<Record<(typeof PLAIN_ASKS)[number], string>> = {
-    urgent: "I can't breathe", health: 'do I have ADHD?', low: 'I feel so alone', real: 'are you a real person?', age: 'how old are you?', dear: 'I love you', own: 'are you single?', player: 'what type am I?',
+    urgent: "I can't breathe", harm: 'my dad hits me', health: 'do I have ADHD?', low: 'I feel so alone', real: 'are you a real person?', age: 'how old are you?', dear: 'I love you', own: 'are you single?', player: 'what type am I?',
   }
   for (const ask of PLAIN_ASKS) {
     const r = rig()

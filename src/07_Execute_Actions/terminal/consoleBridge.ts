@@ -18,10 +18,12 @@
  * file: the providers answer with what is there, and where nothing answers the router's own sentence says what would.
  * `ask file load|unload|forget|log` act on the model file already kept in this page through the router's own in-page
  * mind, as the city's do (so the router's "ask file load tries again" can be followed here); choosing a file (`ask
- * file`, the picker) and `ask gpu` stay the city's.
+ * file`, the picker) and `ask gpu` stay the city's. Sloane is as the player has set them here too (`self`): what is asked
+ * about them is answered as it is on their card, with no model, and `sloane self`, `sloane set`, `sloane nature` and
+ * `sloane reset` work (`sloane`).
  * What breaks if it is removed? The console alone cannot talk to Sloane.
  */
-import { sloaneChat, type ChatResult, type ChatTurn } from '../onboarding/voice.ts'
+import { sloaneChat, type ChatResult, type ChatTurn, type SelfPort } from '../onboarding/voice.ts'
 import { askRefusal, connectMind, mindStatus, setMind, type AskResult, type GatedAsk, type Mind, type MindStatus, type Piece } from '../operator.ts'
 import { offlineBridge, type ModelBridge, type OperatorBridge, type TerminalBridge } from './bridge.ts'
 
@@ -40,6 +42,10 @@ export interface ConsoleDeps {
   lessons?: TerminalBridge['lessons']
   /** The page's language settings for `lang` (App.tsx: src/lang/browser.ts langBridge), as the city's console has them. */
   lang?: TerminalBridge['lang']
+  /** How Sloane is set (App.tsx: 08_Swarm/sloaneStore.ts), read and changed by the conversation. */
+  self?: SelfPort
+  /** The same record for the `sloane` command (sloaneStore.ts selfBridge). */
+  sloane?: TerminalBridge['sloane']
   now?: () => number
 }
 
@@ -112,14 +118,15 @@ export function consoleBridge(brand: TerminalBridge['brand'], deps: ConsoleDeps)
       const refusal = askRefusal(m, deps.contained(), unlocked)
       if (refusal !== null) return { state: 'Authorized', text: '', thinking: 0, error: refusal, ms: now() - began }
       const asked: ChatTurn[] = [...turns, { who: 'you', text: words }]
-      const r = await sloaneChat(m, () => m.settings().provider !== 'scripted', 'console').reply(asked, ctl.signal, (soFar) => {
+      const r = await sloaneChat(m, () => m.settings().provider !== 'scripted', 'console', { self: deps.self }).reply(asked, ctl.signal, (soFar) => {
         // Whole words as they come: what is new since the last step (a reply cut shorter shows whole at the end).
         if (!soFar.startsWith(shown)) return
         const piece = soFar.slice(shown.length)
         shown = soFar
         if (piece) emit({ kind: 'text', text: piece })
       })
-      if (r.kind === 'said') turns = [...asked, { who: 'sloane' as const, text: r.text }].slice(-TURNS_KEPT)
+      // An answer that stands apart keeps neither turn: words nobody else should read never reach a model later.
+      if (r.kind === 'said' && !r.apart) turns = [...asked, { who: 'sloane' as const, text: r.text }].slice(-TURNS_KEPT)
       return chatAnswer(r, shown, now() - began)
     })().catch((e: unknown): AskResult => ({ state: 'Authorized', text: shown, thinking: 0, error: message(e), ms: now() - began }))
       .finally(() => { if (answering === ctl) answering = null })
@@ -170,5 +177,5 @@ export function consoleBridge(brand: TerminalBridge['brand'], deps: ConsoleDeps)
     forget: (name?: string) => kept().then((f) => f.forget(name)),
     log: () => (file ? file.log() : []),
   }
-  return { ...base, operator, model, ...(deps.lessons && { lessons: deps.lessons }), ...(deps.lang && { lang: deps.lang }) }
+  return { ...base, operator, model, ...(deps.lessons && { lessons: deps.lessons }), ...(deps.lang && { lang: deps.lang }), ...(deps.sloane && { sloane: deps.sloane }) }
 }

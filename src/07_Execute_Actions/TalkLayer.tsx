@@ -541,9 +541,11 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
             {shown.number && ' '}
             {shown.number && <span className={`ms-1.5 text-[11px] font-normal tracking-normal ${muted}`} data-talk="number">{shown.number}</span>}
           </bdi>
-          <span className={`block truncate text-[11px] ${muted}`}>
+          {/* Never cut short: what it ends with says plainly that whoever speaks here is software. */}
+          <span className={`block text-[11px] leading-snug ${muted}`}>
             {shown.line}
             {far && <> · <span aria-hidden>{far.arrow} </span>{far.metres} m<span className="sr-only"> {far.word}</span></>}
+            {' · '}<span data-talk="software">software character</span>
           </span>
         </div>
         {/* The microphone's badge, shown while the panel lies over the minimap or the pill (Hud.tsx MicBadge): no box of

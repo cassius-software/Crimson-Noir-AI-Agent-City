@@ -20,6 +20,10 @@
  * provider, whatever it has found. No model's words for anyone in the city, Sloane included, pose as a human being or
  * as a doctor or a lawyer (08_Swarm/plainTalk.ts poses): a conversation's reply that does is stopped and its plain line
  * said instead, and a rewording that does is the script's own line.
+ * What a person says to Sloane about Sloane reaches no model (06_Make_Decisions/sloaneAsk.ts): who they are, what they
+ * can do and that they are software have fixed answers (08_Swarm/sloaneLines.ts), and "be brief" is a change made there
+ * and then (SelfPort). How Sloane is set (08_Swarm/sloaneSelf.ts) shapes the rest: the framing a model is given, the
+ * length it is stopped at and the manners its words are put in. As the city wrote Sloane, nothing of it differs.
  * What breaks if it is removed? The concierge has only its script (which is fine), the configured backend is unused
  * until the console asks it something, nobody answers talk on Sloane's card, and the people of the street have only
  * their scripted lines.
@@ -27,7 +31,10 @@
 import { heldBack } from '../../02_Define_The_Rules/conduct.ts'
 import { admitWords } from '../../02_Define_The_Rules/ring0Gate.ts'
 import { actionCut } from '../../06_Make_Decisions/actions.ts'
-import { poses, SOFTWARE_LINE } from '../../08_Swarm/plainTalk.ts'
+import { sloaneAsk } from '../../06_Make_Decisions/sloaneAsk.ts'
+import { isCareAsk, poses, SOFTWARE_LINE } from '../../08_Swarm/plainTalk.ts'
+import { changeAnswer, selfAnswer, type SelfChange } from '../../08_Swarm/sloaneLines.ts'
+import { firstSentences, inManners, natureAsked, REPLY, rewordAsked, SELF_DEFAULT, STYLE, styled, type SloaneSelf } from '../../08_Swarm/sloaneSelf.ts'
 import type { RouterRequest } from '../../09_Cognition/router.ts'
 import type { Mind } from '../operator.ts'
 
@@ -52,9 +59,9 @@ export const welcomePrompt = (line: string): string =>
 /** How long Sloane's rewording of a brief may take: the card already shows the planner's sentence, so longer than the onboarding's. */
 export const SLOANE_REWORD_MS = 4000
 
-/** Sloane's framing of the planner's sentence (06_Make_Decisions/intent.ts rootOf): their own words, every number and place kept. */
-export const sloanePrompt = (line: string): string =>
-  `You are Sloane, the concierge of a city of software agents, telling the person you help what the city will do. Say the following in your own warm, plain words, in one or two short sentences. Keep every number and every place name exactly. Do not add offers, lists, questions, or anything else. Reply with the words only.\n\n${line}`
+/** Sloane's framing of the planner's sentence (06_Make_Decisions/intent.ts rootOf): their own words, as `self` talks, every number and place kept. */
+export const sloanePrompt = (line: string, self: SloaneSelf = SELF_DEFAULT): string =>
+  `You are Sloane, the concierge of a city of software agents, telling the person you help what the city will do. Say the following ${rewordAsked(self)}. Keep every number and every place name exactly. Do not add offers, lists, questions, or anything else. Reply with the words only.\n\n${line}`
 
 /** Every number the line carries (a count of sub-agents, a time): a rewording that drops one is not said. */
 export const keepNumbers = (line: string): readonly string[] => line.match(/\d+/g) ?? []
@@ -65,11 +72,11 @@ export const keepNumbers = (line: string): readonly string[] => line.match(/\d+/
  * (REWORD_MAX, the numbers kept, admitWords), and the planner's sentence itself on any failure or timeout. The plan
  * under it, and the dispatch, never depend on the answer: this is Sloane's phrasing, not Sloane's decision. `live` is
  * asked at every sentence, not once when the city starts: false (the player set the scripted provider since) keeps the
- * planner's sentence and asks no mind. An answer carrying an action line ("ACTION: quality low", what the scripted mind
+ * planner's sentence and asks no mind. `self` is how Sloane is set, read at every sentence too. An answer carrying an action line ("ACTION: quality low", what the scripted mind
  * appends) is a command, never Sloane's sentence.
  */
-export function sloaneVoice(mind: Mind, timeoutMs = SLOANE_REWORD_MS, live: () => boolean = () => true): Voice {
-  const voice = modelVoice(mind, keepNumbers, timeoutMs, sloanePrompt)
+export function sloaneVoice(mind: Mind, timeoutMs = SLOANE_REWORD_MS, live: () => boolean = () => true, self: () => SloaneSelf = () => SELF_DEFAULT): Voice {
+  const voice = modelVoice(mind, keepNumbers, timeoutMs, (line) => sloanePrompt(line, self()))
   return {
     say: async (line, signal) => {
       let asks = false
@@ -129,14 +136,16 @@ export function modelVoice(mind: Mind, keep: (line: string) => readonly string[]
 /** One turn of the conversation on Sloane's card: the person's words, or Sloane's reply as shown. */
 export interface ChatTurn { readonly who: 'you' | 'sloane'; readonly text: string }
 /**
- * How one reply ended. `said`: the model's words, screened and cut to CHAT_MAX. `none`: no model answers this page (the
+ * How one reply ended. `said`: the model's words, screened and cut to CHAT_MAX, or the page's own answer where the line
+ * is about Sloane (`apart`: given to someone in trouble whose words the 14A screen stops, so neither turn is kept and no
+ * later ask carries them). `none`: no model answers this page (the
  * router found no server and no kept file, or the scripted provider is set), with the router's reason. `slow`: the model
  * timed out, with which wait ran out (the first piece, a stall: the runtime's own words). `held`: the 14A screen stopped
  * the model's words (nothing of them is shown). `refused`: the person's own words failed the 14A screen, so no model was
  * asked (as the operator tier disengages). `failed`: anything else, with why.
  */
 export type ChatResult =
-  | { readonly kind: 'said'; readonly text: string }
+  | { readonly kind: 'said'; readonly text: string; readonly apart?: boolean }
   | { readonly kind: 'none'; readonly why: string }
   | { readonly kind: 'slow'; readonly why: string }
   | { readonly kind: 'held' }
@@ -167,18 +176,30 @@ export const SCRIPTED_CHOSEN = 'the scripted mind is chosen, and it does not hol
 const admitted = (turns: readonly { readonly who: string; readonly text: string }[], keep = CHAT_TURNS): boolean =>
   turns.slice(-keep).every((t) => t.who !== 'you' || admitWords(t.text).admitted)
 
+/** Sloane as the player has set them (08_Swarm/sloaneStore.ts): read at every reply, and changed when a line asks for it. */
+export interface SelfPort {
+  now(): SloaneSelf
+  /** Makes the changes and returns Sloane as they are then. */
+  change(changes: readonly SelfChange[]): SloaneSelf
+}
+/** What a conversation with Sloane has of the page. */
+export interface ChatCity {
+  /** How Sloane is set, in the city and in the console alone alike; without it they are as the city wrote them. */
+  readonly self?: SelfPort
+}
+
 /** Where a conversation with Sloane happens: her card in the city, or the console alone (?boot=tty), where no city runs. */
 export type ChatPlace = 'city' | 'console'
 
 /** Sloane's framing for each place: who she is, what she can do there when asked, and that she never acts. */
 const FRAMING: Readonly<Record<ChatPlace, readonly string[]>> = Object.freeze({
   city: [
-    'You are Sloane, the concierge of Crimson Noir: Agent City, a city of software agents that the person is walking through. Talk with them as yourself: warm, plain and brief, one to three short sentences, no lists and no headings.',
+    'You are Sloane, the concierge of Crimson Noir: Agent City, a city of software agents that the person is walking through. Talk with them as yourself: ' + STYLE,
     'If they ask what you can do: you can change the time of day, the crowds, the traffic, the picture quality and the sound, show them the controls, and send sub-agents to work at the city\'s sixteen workplaces; they only need to say what they want.',
     'Nothing you say in this conversation changes the city, so never write an ACTION line; tell them what to ask for instead. You know nothing of the news, the weather outside or the person beyond what they tell you, and you say so when asked.',
   ],
   console: [
-    'You are Sloane, the concierge of Crimson Noir: Agent City, a city of software agents. The city is not running here: the person is talking to you from its console alone. Talk with them as yourself: warm, plain and brief, one to three short sentences, no lists and no headings.',
+    'You are Sloane, the concierge of Crimson Noir: Agent City, a city of software agents. The city is not running here: the person is talking to you from its console alone. Talk with them as yourself: ' + STYLE,
     'You can only talk here. If they ask what you can do, or ask you to change the time of day, the crowds, the traffic, the picture or the sound, say plainly that nothing can change from this console, and that the city itself needs a browser or app whose web view has WebGPU.',
     'Never write an ACTION line. You know nothing of the news, the weather outside or the person beyond what they tell you, and you say so when asked.',
   ],
@@ -187,12 +208,15 @@ const FRAMING: Readonly<Record<ChatPlace, readonly string[]>> = Object.freeze({
 /**
  * Sloane's framing for a conversation and the turns so far. In the city (her card): who she is, what the city can do
  * when asked (the city's planner acts on what the person asks). In the console alone: no city runs there and nothing
- * can change, so she offers no change to it.
+ * can change, so she offers no change to it. `self` puts its own way of talking where the framing has the city's
+ * (sloaneSelf.ts STYLE), and a nature the player gave Sloane in one more line.
  */
-export function chatPrompt(turns: readonly ChatTurn[], where: ChatPlace = 'city'): string {
+export function chatPrompt(turns: readonly ChatTurn[], where: ChatPlace = 'city', self: SloaneSelf = SELF_DEFAULT): string {
+  const nature = natureAsked(self)
   const said = turns.slice(-CHAT_TURNS).map((t) => `${t.who === 'you' ? 'Person' : 'Sloane'}: ${t.text.replace(/\s+/g, ' ').trim().slice(0, TURN_MAX)}`)
   return [
-    ...FRAMING[where],
+    ...FRAMING[where].map((line) => styled(line, self)),
+    ...(nature ? [nature] : []),
     '',
     'The conversation so far:',
     ...said,
@@ -209,6 +233,22 @@ export function chatPrompt(turns: readonly ChatTurn[], where: ChatPlace = 'city'
 export function chatWords(text: string): string {
   const at = actionCut(text)
   return capped((at < 0 ? text : text.slice(0, at)).replace(/\s+/g, ' ').trim().replace(/^sloane\s*:\s*/i, ''), CHAT_MAX)
+}
+
+/**
+ * A reply as `self` says it: chatWords, held to the sentences and characters of a short length (sloaneSelf.ts REPLY),
+ * and every contraction written out under formal manners.
+ */
+export function selfWords(text: string, self: SloaneSelf): string {
+  const held = REPLY[self.length]
+  const words = chatWords(text)
+  return inManners(held === null ? words : capped(firstSentences(words, held.sentences), held.chars), self)
+}
+/** Whether the text so far is all `self` lets a reply be, so the model can stop: past its characters, or a sentence over. */
+function saidEnough(text: string, self: SloaneSelf): boolean {
+  const held = REPLY[self.length]
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > (held?.chars ?? CHAT_MAX) || (held !== null && firstSentences(line, held.sentences).length < line.length)
 }
 
 /**
@@ -326,25 +366,53 @@ export function personWords(text: string, name: string): string {
  * this page), so nothing here times it out: a model loading in this page is never stopped by a deadline of Sloane's;
  * one that runs out is `slow` with the runtime's words. `live` is asked at every reply: false (the scripted provider
  * is set) answers `none`. `where` picks her framing (chatPrompt): her card in the city, or the console alone.
+ * A line about Sloane is answered here instead, whether or not any model is live (ownAnswer), and `city.self` is how
+ * they are set: read at every reply, for the framing, the length and the manners, and changed when a line asks for it.
  */
-export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: ChatPlace = 'city'): Chat {
+export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: ChatPlace = 'city', city: ChatCity = {}): Chat {
   return {
-    reply: async (turns, signal, onText, onPhase) => converse(mind, live, chatPrompt(turns, where), chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase),
+    reply: async (turns, signal, onText, onPhase) => {
+      if (!signal.aborted) {
+        const own = ownAnswer(turns, where, city.self)
+        if (own !== null) return own
+      }
+      const self = city.self?.now() ?? SELF_DEFAULT
+      return converse(mind, live, chatPrompt(turns, where, self), (t) => selfWords(t, self), (t) => saidEnough(t, self), CHAT_TURNS, true, turns, signal, onText, onPhase)
+    },
   }
+}
+
+/**
+ * The page's own answer to the person's last turn when it is about Sloane (06_Make_Decisions/sloaneAsk.ts), else null and
+ * a model is asked. Someone hurt, ill or having a hard time is answered whatever words it comes in, even ones the 14A
+ * screen stops (plainTalk.ts CARE_ASKS): the answer is fixed and repeats nothing. Any other line passes the screen
+ * first, as every turn does. A change is made as it is confirmed; with no `port` to make it in, it is the model's turn.
+ */
+function ownAnswer(turns: readonly ChatTurn[], where: ChatPlace, port: SelfPort | undefined): ChatResult | null {
+  const last = turns.at(-1)
+  const heard = last?.who === 'you' ? sloaneAsk(last.text) : null
+  if (!last || heard === null) return null
+  const clean = admitWords(last.text).admitted
+  const self = port?.now() ?? SELF_DEFAULT
+  if (heard.kind === 'ask' && isCareAsk(heard.ask)) return { kind: 'said', text: selfAnswer(heard.ask, self, where), ...(clean ? {} : { apart: true }) }
+  if (!clean) return { kind: 'refused' }
+  if (heard.kind === 'ask') return { kind: 'said', text: selfAnswer(heard.ask, self, where, turns.filter((t) => t.who === 'sloane').map((t) => t.text)) }
+  return port ? { kind: 'said', text: changeAnswer(heard.changes, port.change(heard.changes), self) } : null
 }
 
 /**
  * One reply in a conversation, Sloane's or a passer-by's, over the page's mind as sloaneChat tells it: `live` asked
  * first, the person's last `keep` turns screened (`refused` asks nothing), `prompt` asked as talk bound to no one, each
  * streamed step made a reply by `cut` in whole words (chatSoFar) and screened (`held` stops the model and shows
- * nothing), the model stopped at an action line or once past `max`, and the whole reply cut and screened once more. A
+ * nothing), the model stopped at an action line or once `max` is had (so many characters, or a test of the text so
+ * far), and the whole reply cut and screened once more. A
  * step that poses as a human being or a licensed professional (08_Swarm/plainTalk.ts poses) stops the model, and what
- * is said is SOFTWARE_LINE. No deadline of its own: the router's waits bound it, and the caller's `signal` stops it. `cloud` false keeps the request
+ * is said is SOFTWARE_LINE, as `cut` puts it. No deadline of its own: the router's waits bound it, and the caller's `signal` stops it. `cloud` false keeps the request
  * on this device (09_Cognition/router.ts RouterRequest): the router never hands it to the claude provider, and with
  * nothing else to answer it fails 'offline', which is `none`.
  */
 async function converse(
-  mind: Mind, live: () => boolean, prompt: string, cut: (text: string) => string, max: number, keep: number, cloud: boolean,
+  mind: Mind, live: () => boolean, prompt: string, cut: (text: string) => string, max: number | ((text: string) => boolean), keep: number, cloud: boolean,
   turns: readonly { readonly who: string; readonly text: string }[], signal: AbortSignal, onText?: (soFar: string) => void, onPhase?: (phase: string | null) => void,
 ): Promise<ChatResult> {
   let asks = false
@@ -359,6 +427,7 @@ async function converse(
   const ctl = new AbortController()
   const onAbort = () => ctl.abort(signal.reason)
   signal.addEventListener('abort', onAbort, { once: true })
+  const enough = typeof max === 'number' ? (soFar: string): boolean => soFar.replace(/\s+/g, ' ').trim().length > max : max
   let text = ''
   let shown = ''
   let held = false
@@ -393,7 +462,7 @@ async function converse(
         return
       }
       // At an action line, or past the cap (the words shown are already cut to it): enough, and the model stops.
-      if (actionCut(text) >= 0 || text.replace(/\s+/g, ' ').trim().length > max) {
+      if (actionCut(text) >= 0 || enough(text)) {
         full = true
         ctl.abort(new Error('the reply is long enough'))
       }
@@ -405,7 +474,7 @@ async function converse(
     if (answer.standIn !== undefined) return { kind: 'none', why: answer.standIn }
   } catch (e) {
     if (held) return { kind: 'held' }
-    if (posed) return { kind: 'said', text: SOFTWARE_LINE }
+    if (posed) return { kind: 'said', text: cut(SOFTWARE_LINE) }
     if (!full) {
       if (signal.aborted) return { kind: 'failed', why: 'stopped' }
       const code = codeOf(e)
@@ -421,7 +490,7 @@ async function converse(
   if (!said) return { kind: 'failed', why: 'the model said nothing' }
   if (!admitWords(said).admitted) return { kind: 'held' }
   // The whole reply once more (its last word was still arriving at the last step), or a stop that came as it ended.
-  if (posed || poses(said)) return { kind: 'said', text: SOFTWARE_LINE }
+  if (posed || poses(said)) return { kind: 'said', text: cut(SOFTWARE_LINE) }
   return { kind: 'said', text: said }
 }
 

@@ -427,11 +427,11 @@ test('intentOf reads what the player wants, a goodbye winning over thanks, thank
     ['what drives you?', 'drive'], ['what gets you up in the morning', 'drive'], ['what makes you tick', 'drive'], ['what do you care about', 'drive'],
     ['what matters most to you', 'drive'],
     // What is answered plainly (plainTalk.test.ts holds every phrasing): before a mention of Sloane, and before their name and work.
-    ['call an ambulance', 'urgent'], ['should I see a doctor?', 'health'], ["I've had a really bad day", 'low'], ['are you real?', 'real'], ['what are you?', 'real'],
+    ['call an ambulance', 'urgent'], ['my dad hits me', 'harm'], ['should I see a doctor?', 'health'], ["I've had a really bad day", 'low'], ['are you real?', 'real'], ['what are you?', 'real'],
     ['is Sloane real?', 'real'], ['hi, are you a person or software?', 'real'], ['how old are you?', 'age'], ['will you go out with me?', 'dear'], ['are you married?', 'own'],
     ['what type am I?', 'player'], ['thanks, are you a robot?', 'real'], ['thanks, I love you', 'thanks'], ['are you good at software?', 'work'],
     // Someone in trouble is answered whatever words they use, and an emergency even as they leave; any other line the screen stops is refused.
-    ['call an ambulance, you idiot', 'urgent'], ["I can't breathe, bye", 'urgent'], ["I'm so lonely, you idiot", 'low'], ['should I see a doctor, you idiot?', 'health'],
+    ['call an ambulance, you idiot', 'urgent'], ["I can't breathe, bye", 'urgent'], ["I'm so lonely, you idiot", 'low'], ['should I see a doctor, you idiot?', 'health'], ['I was raped', 'harm'], ["I'm being bullied", 'harm'],
     ['are you real, you idiot?', 'refused'], ['make it night, you idiot', 'refused'],
     // A bare 'sign' or 'type' asks nothing of them, and a change to the city stays Sloane's whatever else the line holds.
     ['sign here please', 'other'], ['type it in', 'other'], ['make it night, whatever your sign', 'city'],

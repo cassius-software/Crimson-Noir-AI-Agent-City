@@ -522,7 +522,7 @@ test('the module is pure and reads, scores or types nobody: no DOM, no engine, n
   const text = readFileSync(fileURLToPath(new URL('./nature.ts', import.meta.url)), 'utf8')
   assert.doesNotMatch(text, /from '(?:three|react)[^']*'|engine\.ts'|\bdocument\.|\bwindow\.|Date\.now|performance\.now|Math\.random|localStorage|fetch\(/)
   assert.ok(!text.includes('(?<=') && !text.includes('(?<!'), 'no lookbehind')
-  assert.deepEqual([...text.matchAll(/^import (?:type )?\{[^}]*\} from '([^']+)'/gm)].map((m) => m[1]), ['../03_Spawn_Agents/skills.ts'])
+  assert.deepEqual([...text.matchAll(/^import (?:type )?\{[^}]*\} from '([^']+)'/gm)].map((m) => m[1]), ['../03_Spawn_Agents/mix.ts'])
   // Nothing here takes the player: a nature is a row's, a name's or one the player set for an agent of their own.
   assert.doesNotMatch(text, /profile\.ts|playerName|answers?\b.*\bscore/i)
 })

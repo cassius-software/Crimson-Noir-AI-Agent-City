@@ -288,5 +288,5 @@ test('the module is pure: no DOM, no engine, no clock, no randomness, no lookbeh
   const text = readFileSync(fileURLToPath(new URL('./natureTalk.ts', import.meta.url)), 'utf8')
   assert.doesNotMatch(text, /from '(?:three|react)[^']*'|engine\.ts'|\bdocument\.|\bwindow\.|Date\.now|performance\.now|Math\.random|localStorage|fetch\(/)
   assert.ok(!text.includes('(?<=') && !text.includes('(?<!'), 'no lookbehind')
-  assert.deepEqual([...text.matchAll(/^import (?:type )?\{[^}]*\} from '([^']+)'/gm)].map((m) => m[1]), ['../03_Spawn_Agents/skills.ts', './nature.ts'])
+  assert.deepEqual([...text.matchAll(/^import (?:type )?\{[^}]*\} from '([^']+)'/gm)].map((m) => m[1]), ['../03_Spawn_Agents/mix.ts', './nature.ts'])
 })

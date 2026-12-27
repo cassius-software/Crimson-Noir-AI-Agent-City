@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It is the wardrobe's card (Track A of the character customizer), in two tabs. "You": the
+ * Why does this file exist? It is the wardrobe's card (Track A of the character customizer), in three kinds of tab. "You": the
  * player's own look, slot by slot, out of the crowd's closed business-casual catalogue (03_Spawn_Agents/look.ts).
  * The eight body sliders (height in metres, mass, muscle, shoulders, hips, legs, posture, head) are range inputs
  * over a silhouette, front and side, drawn from the very rings the GPU lofts the body from (humanoid.ts), with the
@@ -21,7 +21,8 @@
  * the player's words, a voice (one of the twelve profiles, or a voice the speech provider knows), their nature
  * (NatureEditor.tsx: the leanings, the mind, the drives and the birth year of 08_Swarm/nature.ts), and the same
  * wardrobe for their look, worn by the pedestrian hired as them the moment it changes; hiring itself is the
- * console's (agent hire <name> <skill>), so the card never reaches the swarm. There is no mirror by design: the
+ * console's (agent hire <name> <skill>), so the card never reaches the swarm. "Sloane": how the concierge talks, sounds
+ * and leans (SloaneEditor.tsx), where the host hands their record in (`sloane`). There is no mirror by design: the
  * first-person eye never sees its own body, so the card previews with the silhouette and swatches alone; the
  * shadow, the body the cull draws and every other viewer see the look. Sloane's chip opens it; Esc, the close button
  * or Done puts it away.
@@ -39,10 +40,13 @@ import {
 import { TATTOO_BY_FAMILY, TATTOO_FAMILIES, TATTOO_MOTIFS, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { seedFromName } from '../05_Observe_Environment/profile.ts'
 import type { Nature } from '../08_Swarm/nature.ts'
+import type { SloaneStore } from '../08_Swarm/sloaneStore.ts'
 import { natureOfIdentity, PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity, type Roster } from '../08_Swarm/roster.ts'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
 import { fitLook, heldBy, heldWords, lockWords, wornFromShops, type Owns } from './lookLock.ts'
 import { NatureEditor } from './NatureEditor.tsx'
+import { CONCIERGE_NAME } from './onboarding/script.ts'
+import { SloaneEditor } from './SloaneEditor.tsx'
 import { credits, type StoreItem } from './storeCatalog.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
 
@@ -65,6 +69,12 @@ export interface CustomizerProps {
   onAgentLook?(name: string, look: Look | null): void
   /** Optional: say a line in an agent's voice (a profile or a provider voice), for the Hear button. */
   onHear?(voice: string, line: string): void
+  /** Optional: how Sloane is set (08_Swarm/sloaneStore.ts): with it the card has their tab. */
+  sloane?: SloaneStore
+  /** Optional: say a line as Sloane is set now, for the Hear button on their tab. */
+  onHearSloane?(line: string): void
+  /** Optional: how often Sloane's own card has asked for their tab: each new count stands the card there. */
+  sloaneAsks?: number
   /**
    * Optional: the one shopkeeper. With it, what a shop sells is locked on the player's own look until it is bought
    * (lookLock.ts), and a purchase redraws the card; agents' looks stay free.
@@ -920,15 +930,24 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
   )
 }
 
-export function Customizer({ visible, look, seed, onChange, onClose, dark = false, agents = [], roster, onAgentLook, onHear, keeper }: CustomizerProps) {
+/** Sloane's tab: no agent can have this name (a kept name is trimmed), one called Sloane included. */
+const SLOANE_TAB = ' sloane'
+
+export function Customizer({ visible, look, seed, onChange, onClose, dark = false, agents = [], roster, onAgentLook, onHear, sloane, onHearSloane, sloaneAsks = 0, keeper }: CustomizerProps) {
   const cardRef = useRef<HTMLElement>(null)
   // The shopkeeper's every change (a purchase) redraws the card, so a line just bought opens at once.
   const [, setBought] = useState(0)
   useEffect(() => keeper?.onChange(() => setBought((v) => v + 1)), [keeper])
   /** Whether the player owns a catalogue line, or null without a shopkeeper (then nothing is locked). */
   const owns = useMemo<Owns | null>(() => (keeper ? (line: StoreItem) => keeper.owns(line.id) : null), [keeper])
-  /** Which tab: the player ('you'), or an agent by name. */
+  /** Which tab: the player ('you'), Sloane (SLOANE_TAB), or an agent by name. */
   const [tab, setTab] = useState<string>('you')
+  // Adjusted while rendering: their own card's link to their tab stands the card there, each time it is pressed.
+  const [seenAsks, setSeenAsks] = useState(0)
+  if (sloaneAsks !== seenAsks) {
+    setSeenAsks(sloaneAsks)
+    setTab(SLOANE_TAB)
+  }
   const [newName, setNewName] = useState('')
   const [newRefused, setNewRefused] = useState<string | null>(null)
 
@@ -948,7 +967,8 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
   const body = worn.body as LookBody
   const t = themeOf(dark)
   const current = tab === 'you' ? null : agents.find((a) => a.name === tab) ?? null
-  const showing = current ? 'agent' : 'you'
+  const theirs = tab === SLOANE_TAB && sloane !== undefined
+  const showing = theirs ? 'sloane' : current ? 'agent' : 'you'
   const addAgent = (e: FormEvent) => {
     e.preventDefault()
     if (!roster) return
@@ -978,16 +998,18 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
         tabIndex={-1}
         role="dialog"
         aria-modal="false"
-        aria-label={current ? `${current.name}'s look` : 'Your look'}
+        aria-label={theirs ? `How ${CONCIERGE_NAME} talks` : current ? `${current.name}'s look` : 'Your look'}
         data-customizer={body}
         data-customizer-tab={showing}
         className="pointer-events-auto flex max-h-full w-[min(36rem,100%)] flex-col rounded-noir-panel noir-glass-card outline-none"
       >
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">
-            <div className="text-base font-semibold leading-tight">{current ? current.name : 'Your look'}</div>
+            <div className="text-base font-semibold leading-tight">{theirs ? CONCIERGE_NAME : current ? current.name : 'Your look'}</div>
             <p className={`mt-1 text-[12px] leading-snug ${t.muted}`}>
-              {current
+              {theirs
+                ? `The concierge of your city, and software like everyone in it. This changes how ${CONCIERGE_NAME} talks, never what ${CONCIERGE_NAME} can do.`
+                : current
                 ? 'One of your own agents. Everything here is what the city already wears; their look is worn the moment they are hired.'
                 : 'Everything here is what the city already wears. Each change is worn at once: your eye never sees itself, but your shadow and everyone else do.'}
             </p>
@@ -995,15 +1017,18 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
           <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] ${t.pill}`}>×</button>
         </div>
 
-        {roster && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 px-5" role="tablist" aria-label="Who to dress" data-row="tabs">
+        {(roster || sloane) && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 px-5" role="tablist" aria-label="Who to change" data-row="tabs">
             <button type="button" role="tab" aria-selected={tab === 'you'} onClick={() => setTab('you')} className={`rounded-full px-2.5 py-0.5 text-[12px] ${tab === 'you' ? t.pillOn : t.pill}`}>You</button>
+            {sloane && (
+              <button type="button" role="tab" aria-selected={theirs} aria-label={`${CONCIERGE_NAME}, the concierge`} onClick={() => setTab(SLOANE_TAB)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${theirs ? t.pillOn : t.pill}`} data-sloane-tab>{CONCIERGE_NAME}</button>
+            )}
             {agents.map((a) => (
               <button key={a.name} type="button" role="tab" aria-selected={tab === a.name} onClick={() => setTab(a.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${tab === a.name ? t.pillOn : t.pill}`} data-agent-tab={a.name}>
                 {a.name}
               </button>
             ))}
-            {agents.length < ROSTER_MAX && (
+            {roster && agents.length < ROSTER_MAX && (
               <form onSubmit={addAgent} className="flex items-center gap-1.5">
                 <input
                   value={newName}
@@ -1023,7 +1048,9 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
         {newRefused && <p className={`mt-1 px-5 text-[11px] ${t.refused}`} role="alert">{newRefused}</p>}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-2">
-          {current && roster
+          {theirs
+            ? <SloaneEditor store={sloane} onHear={onHearSloane} pill={t.pill} muted={t.muted} rule={t.rule} label={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`} />
+            : current && roster
             ? <AgentEditor key={current.name} id={current} roster={roster} onAgentLook={onAgentLook} onHear={onHear} onForget={() => forget(current.name)} t={t} />
             : <LookEditor worn={worn} seed={seed} onChange={onChange} owns={owns} t={t} />}
         </div>

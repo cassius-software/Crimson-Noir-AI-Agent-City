@@ -105,7 +105,7 @@ const SITE: SiteFacts = Object.freeze({ from: 'site', file: 'site-model.gguf', t
  */
 const settle = (): Promise<void> => new Promise((res) => setTimeout(res, 20))
 /** The line under auto before a look stands (none yet, or `ask model auto` or a look stopped part way set one aside). */
-const NOT_LOOKED = 'Sloane has found no model yet: her next answer looks on this machine'
+const NOT_LOOKED = 'Sloane has found no model yet: the next answer looks on this machine'
 
 /** Reads the readout `n` times through every path (read, subscribe, the accessor); returns the last. */
 function readMany(store: ReturnType<typeof createBrainReadout>, n = 20): BrainReadout {
@@ -125,7 +125,7 @@ function readMany(store: ReturnType<typeof createBrainReadout>, n = 20): BrainRe
 
 test('before anything is bound the accessor says nothing is known yet, and binding and unbinding tell its readers', () => {
   assert.equal(readBrain(), BRAIN_UNKNOWN)
-  assert.deepEqual({ ...BRAIN_UNKNOWN }, { provider: null, settled: false, brain: null, local: false, gateway: false, server: null, model: null, where: "Sloane's brain is not known yet: the page has not built her mind", downloading: null, default: null })
+  assert.deepEqual({ ...BRAIN_UNKNOWN }, { provider: null, settled: false, brain: null, local: false, gateway: false, server: null, model: null, where: "Sloane's brain is not known yet: the page has not built it", downloading: null, default: null })
   assert.ok(Object.isFrozen(BRAIN_UNKNOWN))
   const { router } = rig({})
   let heard = 0
@@ -269,7 +269,7 @@ test('a model chosen by name that the page already knows cannot run here is the 
   // Under auto, a model found at the last look that cannot run now: the next answer looks again (not settled).
   const found = line({ look: { looked: true, looking: false, found: 'inpage' }, model: null, pageEmpty: true })
   assert.deepEqual([found.settled, found.brain], [false, null])
-  assert.equal(found.where, 'Sloane looks for a model on this machine again at her next answer: the model kept in this page, found at the last look, cannot run here now (no model file is kept in this page)')
+  assert.equal(found.where, 'Sloane looks for a model on this machine again at the next answer: the model kept in this page, found at the last look, cannot run here now (no model file is kept in this page)')
   // Facts that say nothing against it change nothing: a runner not asked yet, a page whose files are not listed yet.
   assert.equal(line({ provider: 'native' }).brain, 'app')
   assert.equal(line({ provider: 'inpage' }).brain, 'page')
@@ -316,7 +316,7 @@ test('the default model follows the site job: each job change tells a subscriber
   const heard: BrainReadout[] = []
   const off = store.subscribe(() => heard.push(store.read()))
   assert.equal(store.read().default?.state, 'waiting')
-  assert.equal(store.read().where, `${NOT_LOOKED}; her default model (Site Model) is not decided yet: the page decides once the city is on screen`)
+  assert.equal(store.read().where, `${NOT_LOOKED}; the default model (Site Model) is not decided yet: the page decides once the city is on screen`)
   // The page's own start (the test, never the readout) starts the job.
   const end = job.start('auto')
   assert.equal(heard.length, 1)
@@ -325,17 +325,17 @@ test('the default model follows the site job: each job change tells a subscriber
   progress({ step: 'download', done: 200, total: 400 })
   assert.equal(heard.length, 3, 'each job change, once')
   assert.deepEqual(heard.map((h) => h.downloading?.done), [0, 100, 200], 'done rises')
-  assert.equal(heard[2].where, `${NOT_LOOKED}; her default model (Site Model) is downloading from this site, 50%`)
+  assert.equal(heard[2].where, `${NOT_LOOKED}; the default model (Site Model) is downloading from this site, 50%`)
   progress({ step: 'keep', done: 0, total: 400 })
   assert.deepEqual([heard.length, heard[3].default?.step, heard[3].downloading], [4, 'keep', { done: 0, total: 400 }])
-  assert.match(heard[3].where, /her default model \(Site Model\) is being kept in this page, 0%$/)
+  assert.match(heard[3].where, /the default model \(Site Model\) is being kept in this page, 0%$/)
   // The keep chose the file: the page's facts now say it is kept.
   facts = { ...facts, kept: true }
   finish('site-model.gguf is kept in this page')
   await end
   assert.equal(heard.length, 5)
   assert.deepEqual([heard[4].default?.state, heard[4].downloading], ['kept', null])
-  assert.match(heard[4].where, /her default model \(Site Model\) is kept in this page$/)
+  assert.match(heard[4].where, /the default model \(Site Model\) is kept in this page$/)
   off()
   progress({ step: 'download', done: 300, total: 400 })
   assert.equal(heard.length, 5, 'a job that ended reports nothing, and an unsubscribed reader hears nothing')
@@ -357,7 +357,7 @@ test('a stopped or failed job holds the default back and says why', async () => 
   const failed = createBrainReadout({ router: r.router, site: siteOf(() => ({ ...SITE, offered: true }), failing, calls) })
   await failing.start('auto')
   assert.deepEqual([failed.read().default?.state, failed.read().default?.why], ['held', 'its SHA-256 differs from the one this page was built with'])
-  assert.match(failed.read().where, /; her default model \(Site Model\) waits: its SHA-256 differs from the one this page was built with$/)
+  assert.match(failed.read().where, /; the default model \(Site Model\) waits: its SHA-256 differs from the one this page was built with$/)
   await settle()
   assert.deepEqual(calls, [])
 })
@@ -393,13 +393,13 @@ test('buildBrain: every default state, the app runner first, and the line once',
   assert.deepEqual([d({ native: { file: 'x.gguf', bytes: 5, status: { state: 'failed', reason: 'this processor lacks AVX2', refused: true } } })?.state, d({ native: { file: 'x.gguf', bytes: 5, status: { state: 'failed', reason: 'this processor lacks AVX2', refused: true } } })?.why], ['held', 'this processor lacks AVX2'])
 
   const line = (o: Partial<BrainFacts>) => buildBrain(facts(o)).where
-  assert.equal(line({ site: SITE, job: running(1, 4, 'download'), provider: 'scripted' }), 'Sloane answers from the scripted planner, as chosen: no model is asked; her default model (Site Model) is downloading from this site, 25%')
-  assert.match(line({ site: { ...SITE, from: 'app' }, job: running(1, 2) }), /her default model \(Site Model\) is being copied from the app, 50%$/)
-  assert.match(line({ site: { ...SITE, from: 'launcher' }, job: running(0, 0) }), /her default model \(Site Model\) is being copied from the launcher, 0%$/)
-  assert.match(line({ native: { file: 'x.gguf', bytes: 5, status: { state: 'preparing', done: 1, total: 3 } } }), /; the app is checking her default model \(x\.gguf\), 33%$/)
+  assert.equal(line({ site: SITE, job: running(1, 4, 'download'), provider: 'scripted' }), 'Sloane answers from the scripted planner, as chosen: no model is asked; the default model (Site Model) is downloading from this site, 25%')
+  assert.match(line({ site: { ...SITE, from: 'app' }, job: running(1, 2) }), /the default model \(Site Model\) is being copied from the app, 50%$/)
+  assert.match(line({ site: { ...SITE, from: 'launcher' }, job: running(0, 0) }), /the default model \(Site Model\) is being copied from the launcher, 0%$/)
+  assert.match(line({ native: { file: 'x.gguf', bytes: 5, status: { state: 'preparing', done: 1, total: 3 } } }), /; the app is checking the default model \(x\.gguf\), 33%$/)
   assert.equal(line({ provider: 'inpage', model: 'site-model.gguf', site: { ...SITE, kept: true } }), 'Sloane answers with the model kept in this page (site-model.gguf), run on this device', 'the kept default answering is said once')
   assert.equal(line({ provider: 'native', native: { file: 'x.gguf', bytes: 5, status: { state: 'ready' } } }), 'Sloane answers with the model this app carries (x.gguf), run by the app on this device')
-  assert.match(line({ provider: 'ollama', native: { file: 'x.gguf', bytes: 5, status: { state: 'ready' } } }), /a model server on this machine; her default model \(x\.gguf\) is ready in the app$/)
+  assert.match(line({ provider: 'ollama', native: { file: 'x.gguf', bytes: 5, status: { state: 'ready' } } }), /a model server on this machine; the default model \(x\.gguf\) is ready in the app$/)
   assert.equal(line({ site: { ...SITE, served: false } }), NOT_LOOKED, 'none adds nothing')
   assert.equal(line({ site: { ...SITE, served: false, refusal: 'this page was opened from a file' } }), NOT_LOOKED, 'a page served none never says a default waits')
   assert.equal(line({ look: { looked: true, looking: true, found: 'ollama' } }), 'Sloane is looking for a model on this machine', 'a look under way is not settled, whatever the last found')
@@ -421,7 +421,7 @@ test('the app model as last heard: a look counts, a read asks the shell nothing,
   await settle()
   assert.deepEqual(r.calls, [])
   assert.deepEqual([got.brain, got.default?.state, got.default?.done, got.default?.total], ['app', 'checking', 10, 986])
-  assert.match(got.where, /^Sloane answers with the model this app carries \(app-model\.gguf\), run by the app on this device; the app is checking her default model \(app-model\.gguf\), 1%$/)
+  assert.match(got.where, /^Sloane answers with the model this app carries \(app-model\.gguf\), run by the app on this device; the app is checking the default model \(app-model\.gguf\), 1%$/)
 })
 
 test('brainReadout.ts imports types only, and calls no fetch, list, answer, start or offer', () => {
@@ -493,7 +493,7 @@ test('a forget through the console is told to the readout: the default got this 
   assert.equal(after.default?.state, 'held')
   assert.equal(after.default?.why, "it is no longer kept in this page, and the button on Sloane's card gets it again")
   assert.deepEqual([after.brain, after.local, after.model], ['scripted', false, null], 'nothing kept answers')
-  assert.equal(after.where, "Sloane is set to the model kept in this page, but it cannot run here (no model file is kept in this page): the scripted planner answers; her default model (Site Model) waits: it is no longer kept in this page, and the button on Sloane's card gets it again")
+  assert.equal(after.where, "Sloane is set to the model kept in this page, but it cannot run here (no model file is kept in this page): the scripted planner answers; the default model (Site Model) waits: it is no longer kept in this page, and the button on Sloane's card gets it again")
   off()
   await settle()
   assert.deepEqual(calls, [])
@@ -514,14 +514,14 @@ test('the app model as it changes: the check done is heard at the next question,
   const { router } = rig({})
   const store = createBrainReadout({ router, native: app })
   assert.deepEqual([store.read().default?.state, store.read().default?.done], ['checking', 0])
-  assert.match(store.read().where, /; the app is checking her default model \(app-model\.gguf\), 0%$/)
+  assert.match(store.read().where, /; the app is checking the default model \(app-model\.gguf\), 0%$/)
   let heard = 0
   const off = store.subscribe(() => { heard++ })
   // App.tsx follows the check from memory (followCheck): its next question hears it ready.
   await app.installed()
   assert.equal(heard, 1, 'the readout is told, with no read and no router change')
   assert.equal(store.read().default?.state, 'kept')
-  assert.match(store.read().where, /; her default model \(app-model\.gguf\) is ready in the app$/)
+  assert.match(store.read().where, /; the default model \(app-model\.gguf\) is ready in the app$/)
   off()
   store.dispose()
 
@@ -579,7 +579,7 @@ test('auto after a look that found nothing: once the page has kept its default m
   await end
   const got = store.read()
   assert.deepEqual([got.provider, got.settled, got.brain, got.local], ['auto', false, null, false])
-  assert.equal(got.where, 'Sloane looks for a model on this machine again at her next answer: none answered at the last look; her default model (Site Model) is kept in this page')
+  assert.equal(got.where, 'Sloane looks for a model on this machine again at the next answer: none answered at the last look; the default model (Site Model) is kept in this page')
   assert.equal(r.router.settings().auto, 'nothing found yet: the next ask looks on this machine', "the router's own found row says the same")
   // And that look finds it.
   await r.router.installed().catch(() => [])

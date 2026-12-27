@@ -116,8 +116,8 @@ export function sloaneOf(b: BrainReadout): SloaneRow {
   const d = b.default
   const text = b.brain === 'page' || b.brain === 'app' ? 'Thinking on this device'
     : b.brain === 'server' ? (b.gateway ? 'Thinking off this machine' : 'Thinking with a model on this machine')
-      : d?.state === 'getting' ? `${d.step === 'keep' ? 'Keeping' : 'Getting'} her model, ${percent(d.done, d.total)}%`
-        : d?.state === 'checking' ? `The app checks her model, ${percent(d.done, d.total)}%`
+      : d?.state === 'getting' ? `${d.step === 'keep' ? 'Keeping' : 'Getting'} a model, ${percent(d.done, d.total)}%`
+        : d?.state === 'checking' ? `The app checks the model, ${percent(d.done, d.total)}%`
           : 'Ready to plan'
   return Object.freeze({ text, detail: b.where })
 }

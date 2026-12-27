@@ -14,12 +14,14 @@
  *   field taking the keyboard even from a focused button, T's repeats typing nothing there, its panel clear of Sloane's
  *   chip, "hi" typed and sent with Enter answered in the transcript by the scripted provider chosen on purpose, Esc
  *   then closing it, and Done closing it again, no error event reaching the window through the conversation's steps (a
- *   ResizeObserver loop is reported only so), and a car entered, driven and left; and the software adapter left as
- *   every device that is not a Peak candidate is: its range stops at Ultra, three writes no GPU timestamps, and there
- *   is no Peak rule; nor is it a multisampling candidate: one sample a pixel everywhere (FXAA alone); its ambient
- *   occlusion built and drawn once at boot (its two pipelines), then skipped below Ultra; and the sound, turned on
- *   at the console, heard: it runs, and what reaches the output is loud enough (soundHeard: the page's own meter,
- *   not the word "running");
+ *   ResizeObserver loop is reported only so); an agent's nature set at the console and by its dials on the wardrobe
+ *   card, and Sloane's own tab beside it: each dial changing what the sample says at the press, "who are you?" on
+ *   Sloane's card answered in the words the tab showed, "be yourself again" undoing it and the console agreeing; and a
+ *   car entered, driven and left; and the software adapter left as every device that is not a Peak candidate is: its
+ *   range stops at Ultra, three writes no GPU timestamps, and there is no Peak rule; nor is it a multisampling
+ *   candidate: one sample a pixel everywhere (FXAA alone); its ambient occlusion built and drawn once at boot (its two
+ *   pipelines), then skipped below Ultra; and the sound, turned on at the console, heard: it runs, and what reaches the
+ *   output is loud enough (soundHeard: the page's own meter, not the word "running");
  * - phone: an iPhone's user agent, screen and touch (no mouse, no keyboard): the virtual stick walking, a drag on the
  *   right half turning the head, both thumbs at once, the Run and Ping buttons, and the menu that reaches what a
  *   keyboard reaches (the console, the clock, ghost view, rain mode, hiding the HUD), also with a thumb on the stick;
@@ -83,8 +85,9 @@
  *   (2,048, no splash) with no error, and none once it is off. SwiftShader still draws
  *   it: this proves the path from the profile to the boot, not a Mali's speed. A model file picked from the Menu's
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
- *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
- *   console the Menu opens has its prompt served by the on-screen keys, the phone's own keyboard kept down; the
+ *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; an agent's
+ *   nature and Sloane's tab on the wardrobe card by touch at 360 px across and at 200 % text, every button whole and as
+ *   tall as a finger needs; the console the Menu opens has its prompt served by the on-screen keys, the phone's own keyboard kept down; the
  *   sound heard as on the desktop, voiced for a small speaker;
  * - inpage: the model kept in this page (09_Cognition/inPage.ts over wllama), cross-origin isolated and asked for two
  *   threads, with the tiny model tools/browser/tinyGguf.mjs writes (it answers "aaaa…" until its token limit):
@@ -2172,7 +2175,7 @@ const SCENARIOS = {
       const reads = await p.eval(`(() => { const all = []; for (let i = 0; i < 20; i++) all.push(window.__SIM__.brain()); return { same: all.every((b) => b === all[0]), b: all[0] } })()`)
       await new Promise((r) => setTimeout(r, 500))
       const asked = brainWatch.requests.filter((r) => !/^(blob|data):/.test(r.url))
-      check(reads.same && reads.b.provider === 'auto' && reads.b.settled === false && reads.b.brain === null && /^Sloane has found no model yet: her next answer looks on this machine/.test(reads.b.where) && asked.length === 0,
+      check(reads.same && reads.b.provider === 'auto' && reads.b.settled === false && reads.b.brain === null && /^Sloane has found no model yet: the next answer looks on this machine/.test(reads.b.where) && asked.length === 0,
         'desktop: the brain readout, read twenty times, says auto has found no model yet and makes no request at all',
         `${asked.length ? `asked ${asked.slice(0, 3).map((r) => r.url.slice(0, 60)).join(', ')}; ` : ''}${brainWatch.requests.length} requests in all; ${JSON.stringify(reads.b).slice(0, 300)}`)
 
@@ -2395,13 +2398,77 @@ const SCENARIOS = {
           const named = await reads()
           check(back && !!named && named.line !== set?.line, 'desktop: "As their name gives" hands the agent the nature of their name again', JSON.stringify(named).slice(0, 300))
         }
+        // Sloane's own tab (SloaneEditor.tsx, 08_Swarm/sloaneSelf.ts): as the city wrote them at first, with one stop
+        // chosen on each dial; then shorter, more formal, drier and brisker each change the sample's words at the press.
+        let told = null
+        if (opened) {
+          const them = `(() => { const n = document.querySelector('[data-sloane]'); if (!n) return null; const got = (q, a) => [...n.querySelectorAll(q + '[aria-checked="true"]')].map((b) => b.getAttribute(a)).join('+')
+            return { is: n.getAttribute('data-sloane'), asked: n.querySelector('[data-sloane-sample]')?.getAttribute('data-sloane-sample') ?? '', says: n.querySelector('[data-sloane-says]')?.textContent ?? '',
+              on: [...n.querySelectorAll('[data-sloane-dial]')].map((d) => d.getAttribute('data-sloane-dial') + ' ' + [...d.querySelectorAll('[aria-checked="true"]')].map((b) => b.getAttribute('data-sloane-stop')).join('+')).join(', '),
+              voice: got('[data-sloane-voice]', 'data-sloane-voice'), pronouns: got('[data-sloane-pronoun]', 'data-sloane-pronoun') } })()`
+          const theirs = !!(await clickOn(p, '[data-sloane-tab]', 10_000)) && await p.waitFor(`!!(${them})`, 10_000).then(() => true, () => false)
+          const own = theirs ? await p.eval(them) : null
+          check(own?.is === 'written' && own.asked === 'who' && /\bSloane\b.*\bsoftware\b/.test(own.says) && own.on === 'tone own, manners everyday, humour own, length usual, first yes' && own.voice === 'velvet' && own.pronouns === 'they/them',
+            'desktop: Sloane has a tab on the wardrobe card, as the city wrote them, with a sample that says they are software', JSON.stringify(own ?? { theirs }).slice(0, 400))
+          if (own) {
+            const missed = []
+            let was = own
+            /** Presses what `q` matches and waits until the tab reads as `test` says of it (`r`) and of how it stood before (`w`). */
+            const turn = async (what, q, test) => {
+              await p.eval(`document.querySelector(${JSON.stringify(q)})?.scrollIntoView({ block: 'center' })`)
+              const now = await clickOn(p, q, 10_000) ? await p.waitFor(`(() => { const r = ${them}, w = ${JSON.stringify(was)}; return r && (${test}) && r })()`, 10_000).catch(() => null) : null
+              if (now) was = now
+              else missed.push(what)
+            }
+            await turn('short answers', '[data-sloane-dial="length"] [data-sloane-stop="short"]', `r.is === 'set' && r.says.length < w.says.length && w.says.startsWith(r.says)`)
+            await turn('formal manners', '[data-sloane-dial="manners"] [data-sloane-stop="formal"]', `/’/.test(w.says) && !/[’']/.test(r.says)`)
+            await turn('dry humour', '[data-sloane-dial="humour"] [data-sloane-stop="dry"]', `r.says.length > w.says.length && r.says.startsWith(w.says)`)
+            await turn('a brisk tone', '[data-sloane-dial="tone"] [data-sloane-stop="brisk"]', `r.says.startsWith('Sloane, concierge. Software')`)
+            told = was.says
+            await turn('no tips', '[data-sloane-dial="first"] [data-sloane-stop="no"]', `/first no$/.test(r.on) && r.says === w.says`)
+            await turn('another voice', '[data-sloane-voice="deep"]', `r.voice === 'deep' && r.says === w.says`)
+            await turn('other pronouns', '[data-sloane-pronoun="she/her"]', `r.pronouns === 'she/her'`)
+            await turn('another question', '[data-action="sloane-ask"]', `r.asked !== w.asked && r.says !== w.says`)
+            await p.eval(`document.querySelector('[data-sloane-sample]')?.scrollIntoView({ block: 'start' })`)
+            await p.shot('desktop-sloane')
+            check(missed.length === 0, 'desktop: shorter answers, formal manners, dry humour and a brisk tone each change what the sample says at the press, and the voice, the pronouns and the next question take theirs',
+              missed.length ? `not changed: ${missed.join(', ')}; ${JSON.stringify(was).slice(0, 300)}` : `${told} | ${was.on} | ${was.voice} | ${was.pronouns}`)
+          }
+        }
         if (opened) {
           await p.eval(`document.querySelector('[data-customizer] [data-action="done"]')?.scrollIntoView({ block: 'center' })`)
           await clickOn(p, '[data-customizer] [data-action="done"]', 10_000)
           await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).catch(() => {})
         }
+        // On Sloane's own card: the word software and the pronouns set stand beside their name, "who are you?" is
+        // answered as the tab said it would be, with no model asked, and "be yourself again" puts the dials back.
+        if (told) {
+          const line = async (text, test) => {
+            await p.type(text)
+            await p.b.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' })
+            await p.b.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+            return p.waitFor(`(() => { const t = ${SLOANE_TALK}; return t.state === 'said' && (${test})(t.line.replaceAll("'", '’')) && t.line })()`, 15_000).catch(() => null)
+          }
+          const field = !!(await clickOn(p, '[data-concierge="chip"]', 20_000)) && await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your goal'`, 10_000).then(() => true, () => false)
+          const is = field ? await p.eval(`document.querySelector('[data-concierge-is]')?.textContent ?? ''`) : ''
+          const answer = field ? await line('who are you?', `(l) => l === ${JSON.stringify(told)}`) : null
+          await p.shot('desktop-sloane-says')
+          const back = answer ? await line('be yourself again', `(l) => l === 'Back to my usual self.'`) : null
+          check(is === 'Software concierge · she/her' && !!answer && !!back, 'desktop: Sloane\'s card says software concierge beside their name with the pronouns set, "who are you?" is answered as the tab said, and "be yourself again" puts the dials back',
+            JSON.stringify({ is, answer, back, card: await p.eval(SLOANE_TALK) }).slice(0, 400))
+          for (let i = 0; i < 3 && await p.eval(`!!document.querySelector('aside[data-concierge]')`); i++) {
+            await p.tap('Escape', 'Escape', 27)
+            await p.waitFor(`!document.querySelector('aside[data-concierge]')`, 5_000).catch(() => {})
+          }
+        }
         // The console agrees, and the agent is forgotten again so the rest of the visit has an empty roster.
         const again = await p.openConsole()
+        if (told) {
+          const kept = again ? await p.command('sloane self', /^\s*nature\s/m) : null
+          const reset = again ? await p.command('sloane reset', /^\s*profile\s+velvet/m) : null
+          check(/^\s*tone\s+own\b/m.test(kept ?? '') && /^\s*length\s+usual\b/m.test(kept ?? '') && /^\s*profile\s+deep\b/m.test(kept ?? '') && /^\s*pronouns\s+she\/her/m.test(kept ?? '') && /^\s*pronouns\s+they\/them/m.test(reset ?? ''),
+            'desktop: at the console sloane self shows the dials back and the voice and pronouns kept, and sloane reset gives back Sloane as the city wrote them', `${(kept ?? 'nothing printed').split('\n').map((l) => l.trim()).filter(Boolean).slice(-8).join(' | ').slice(0, 300)}`)
+        }
         const listed = again ? await p.command('agent', /their name gives/) : null
         const gone = again ? await p.command('agent forget Mira', /^\s*agent: Mira forgotten/m) : null
         const empty = again ? await p.command('agent', /no agents on the roster yet/) : null
@@ -3833,9 +3900,44 @@ const SCENARIOS = {
           await p.eval(`document.documentElement.style.setProperty('--ui-zoom', ${JSON.stringify(was)})`)
           await p.frames(2)
         }
+        // Sloane's own tab on the same phone: every button as tall as a finger needs, nothing cut, past the side or
+        // sliding sideways, at the usual text and at 200 %; and a dial takes a tap in both.
+        const theirs = opened && await tapOn('[data-sloane-tab]') && await there('[data-sloane]')
+        const lies = () => p.eval(`(() => { const n = document.querySelector('[data-sloane]'), side = n.getBoundingClientRect()
+          let box = n.parentElement; while (box && getComputedStyle(box).overflowY !== 'auto') box = box.parentElement
+          const all = [...n.querySelectorAll('button')], at = all.map((b) => b.getBoundingClientRect()), text = [...n.querySelectorAll('p')]
+          return { width: Math.round(side.width), buttons: all.length, tall: Math.round(Math.min(...at.map((r) => r.height))), cut: [...all, ...text].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.slice(0, 20)),
+            past: at.filter((r) => r.right > side.right + 1 || r.left < side.left - 1).length, sideways: box ? box.scrollWidth - box.clientWidth : null } })()`)
+        const chosen = (dial, stop) => p.waitFor(`document.querySelector('[data-sloane-dial="${dial}"] [data-sloane-stop="${stop}"]')?.getAttribute('aria-checked') === 'true'`, 10_000).then(() => true, () => false)
+        const small = theirs ? await lies() : null
+        const briefer = !!small && await tapOn('[data-sloane-dial="length"] [data-sloane-stop="short"]') && await chosen('length', 'short')
+        await p.eval(`document.querySelector('[data-sloane-sample]')?.scrollIntoView({ block: 'start' })`)
+        await p.shot('lite-sloane')
+        let large = null, drier = false
+        if (theirs) {
+          const was = await p.eval(`(() => { const s = document.documentElement.style, w = s.getPropertyValue('--ui-zoom'); s.setProperty('--ui-zoom', '2'); return w })()`)
+          await p.frames(2)
+          large = await lies()
+          drier = await tapOn('[data-sloane-dial="humour"] [data-sloane-stop="dry"]') && await chosen('humour', 'dry')
+          await p.shot('lite-sloane-200')
+          await p.eval(`document.documentElement.style.setProperty('--ui-zoom', ${JSON.stringify(was)})`)
+          await p.frames(2)
+        }
+        const lie = (v, tall) => !!v && v.tall >= tall && v.cut.length === 0 && v.past === 0 && v.sideways === 0
+        check(lie(small, 48) && lie(large, 96) && briefer && drier, 'lite: Sloane\'s tab lies whole on a phone 360 px wide at the usual text and at 200 %, every button as tall as a finger needs, and its dials take a tap', JSON.stringify({ theirs, small, briefer, large, drier }))
+        const written = theirs && await tapOn('[data-action="sloane-reset"]') && await there('[data-sloane="written"]')
+        if (added) await tapOn('[data-agent-tab="Mira"]')
         const forgot = added && await tapOn('[data-action="agent-forget"]') && await p.waitFor(`!document.querySelector('[data-agent-tab="Mira"]')`, 10_000).then(() => true, () => false)
         const shut = await tapOn('[data-customizer] [data-action="done"]') && await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).then(() => true, () => false)
         check(forgot && shut, 'lite: Forget takes the agent off the card and Done puts the card away', JSON.stringify({ forgot, shut }))
+        // Sloane's own card at that width: the words that say they are software are whole (a card too narrow cuts the
+        // pronouns after them), and its link opens the wardrobe card on their tab.
+        const list = shut && await tapOn('[data-concierge="chip-controls"]') && await there('[data-concierge-is]')
+        const says = list ? await p.eval(`(() => { const e = document.querySelector('[data-concierge-is]'), t = e.firstChild, r = document.createRange(), words = 'Software concierge'
+          r.setStart(t, 0); r.setEnd(t, words.length); return { words: r.toString(), whole: r.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1, seen: getComputedStyle(e).visibility === 'visible' } })()`) : null
+        const linked = list && await tapOn('aside[data-concierge] [data-action="self"]') && await there('[data-customizer-tab="sloane"] [data-sloane], [data-customizer] [data-sloane]')
+        const away = linked && await tapOn('[data-customizer] [data-action="done"]') && await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).then(() => true, () => false)
+        check(written && says?.words === 'Software concierge' && says.whole && says.seen && linked && away, 'lite: on that phone Sloane\'s card says software concierge whole, and its link opens the wardrobe card on their tab, as the city wrote them again', JSON.stringify({ written, list, says, linked, away }))
         await screen(ANDROID.width, ANDROID.height)
       }
       // The model in this page on the lite profile: picked from the Menu (the tap opens the picker), kept, loaded only
@@ -4730,7 +4832,7 @@ const SCENARIOS = {
       const machine = await p.eval(`document.querySelector('[data-walk-machine]')?.innerText ?? ''`)
       const brainRow = await p.waitFor(`(() => { const d = document.querySelector('[data-walk-machine] [data-walk-brain]'), b = window.__SIM__.brain(); return !!d && d.dataset.walkWhere === b.where && d.querySelector('[aria-hidden="true"]')?.title === b.where && d.dataset.walkBrain === (b.brain ?? 'unknown') && { brain: d.dataset.walkBrain, where: b.where } })()`, 5_000).catch(() => null)
       check(/Device/.test(machine) && /(?:A phone|A laptop or desktop|A workstation)/.test(machine) && /Picture/.test(machine)
-        && /(?:Ready to plan|Thinking (?:on this device|with a model on this machine|off this machine)|(?:Getting|Keeping) her model, \d+%|The app checks her model, \d+%)/.test(machine) && brainRow !== null,
+        && /(?:Ready to plan|Thinking (?:on this device|with a model on this machine|off this machine)|(?:Getting|Keeping) a model, \d+%|The app checks the model, \d+%)/.test(machine) && brainRow !== null,
         'walk: the first card reads the machine (device, picture, and Sloane as the brain readout has her)', `${machine.replace(/\s+/g, ' ').slice(0, 200)} | ${brainRow ? `${brainRow.brain}: ${brainRow.where.slice(0, 120)}` : 'the row is not the readout\'s'}`)
       // The card answers the five W's one at a time, in a five-year-old's words: its button names the next one (Who?
       // What? When? Where? Why?), each answer shows its W, and after Why the button is gone.

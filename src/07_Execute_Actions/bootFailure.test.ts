@@ -846,6 +846,6 @@ test('consoleTalks: the card says the console still talks to Sloane only where t
     assert.equal(keptLeavesApp(kept), s === 'auto' || s === 'native', `${p}: the router reads ${String(s)}`)
   }
   // One plain sentence that says how, true whichever provider auto finds first (it names the console, not the model).
-  assert.match(CONSOLE_TALKS_LINE, /^This app carries Sloane's model, and the console talks to her without the city: open it, type operator unlock, then ask and your question\.$/)
+  assert.match(CONSOLE_TALKS_LINE, /^This app carries Sloane's model, and you can talk with Sloane in the console, without the city: open it, type operator unlock, then ask and your question\.$/)
 })
 

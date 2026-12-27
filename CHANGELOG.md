@@ -41,27 +41,48 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   syllables and 240 characters. In the browser job the `desktop` scenario makes an agent at the console, sets a nature
   there, presses the dials with the mouse and reads back what the card says, and `lite` opens them by touch on a phone
   360 px wide, where each leaning stands on one row, and again with the text at 200 %, where each side of a leaning has
-  a row; the tab no longer slides sideways there (its voice row now wraps). Not yet: Sloane's wording and her answers
-  about herself, and any effect on what people do. Unverified: the dials on a real phone, the manners in a real voice,
-  and a small model holding to the line it is told.
+  a row; the tab no longer slides sideways there (its voice row now wraps). Not yet: any effect on what people do.
+  Unverified: the dials on a real phone, the manners in a real voice, and a small model holding to the line it is told.
 - **Everyone in the city says plainly that they are software.** Ask a person in the street whether they are real, a
   robot or alive, whether this is a simulation, or who made them, and the answer is a fixed line that says the word
-  software, whatever model is ready (`08_Swarm/plainTalk.ts`). Seven more things have fixed answers for the same reason,
+  software, whatever model is ready (`08_Swarm/plainTalk.ts`). Eight more things have fixed answers for the same reason,
   that a model may get them wrong: how old someone is (grown, as everyone who lives here is), romance (a kind no, every
   time), their love life, faith, vote or pay (theirs to keep), what type or sign the player is (nobody here guesses),
-  the player's health (ask a doctor), a hard time (a kind word, and someone close to turn to) and a life at stake (phone
-  for help now, which nobody here can do). The last three are answered whatever words they come in, one the 14A screen
-  stops included, and a line it stops still reaches no model. Every prompt, whichever provider answers, has a third
-  conduct line (`AGENT_SOFTWARE_LINE`: "You are software: say so if asked. You are no doctor or lawyer. Make no claims
-  about real people.") and tells the model that it plays a character, where two told it that it was a person; someone in
-  the street is also said to be a grown adult, since a birth year alone could be counted to a child's age. A reply in a
-  conversation, Sloane's included, that says it is a human being, a doctor, a therapist or a lawyer is stopped at those
-  words and a plain line is said in its place (`onboarding/voice.ts` converse). English alone is read. The people of the
-  street now speak of Sloane by name alone, without she or her, and the swarm's Legal/IP Verifier is called the Licence
-  Checker, since nobody here is a lawyer. Unit tests: about 130 ways of putting the eight, typed and as heard with no
-  punctuation, more than 60 ordinary lines that share their words, every line held to the rules of what people say, and
-  that no scripted line in the city poses as a human being. Unmeasured: what the new prompt line changes in a small
-  model.
+  the player's health (ask a doctor), a hard time (a kind word, and someone close to turn to), being hurt by somebody
+  (it is not your fault, and who can help) and a life at stake (phone for help now, which nobody here can do). The last
+  four are answered whatever words they come in, one the 14A screen stops included (until now someone who said that they
+  had been attacked was told to mind their words), and a line it stops still reaches no model. Every prompt, whichever
+  provider answers, has a third conduct line (`AGENT_SOFTWARE_LINE`: "You are software: say so if asked. You are no
+  doctor or lawyer. Make no claims about real people.") and tells the model that it plays a character, where two told it
+  that it was a person; someone in the street is also said to be a grown adult, since a birth year alone could be
+  counted to a child's age. A reply in a conversation, Sloane's included, that says it is a human being, a doctor, a
+  therapist or a lawyer is stopped at those words and a plain line is said in its place (`onboarding/voice.ts`
+  converse). English alone is read. The people of the street now speak of Sloane by name alone, without she or her, and
+  the swarm's Legal/IP Verifier is called the Licence Checker, since nobody here is a lawyer. Unit tests: about 160 ways
+  of putting the nine, typed and as heard with no punctuation, about 90 ordinary lines that share their words, every
+  line held to the rules of what people say, and that no scripted line in the city poses as a human being. Unmeasured:
+  what the new prompt line changes in a small model.
+- **Sloane is yours to set, and answers for themself.** The wardrobe card has a tab for Sloane (`SloaneEditor.tsx`,
+  `08_Swarm/sloaneSelf.ts`): their tone, manners, humour, length and whether they speak first, a voice profile, the
+  pronouns their card shows and a nature on the same dials as an agent's, all under a sample of what they answer now, to
+  read or to hear. The same can be said in so many words ("be brief", "be formal", "no jokes", "only speak when I ask",
+  "be yourself again"; `06_Make_Decisions/sloaneAsk.ts`), which until now was a goal nothing in the city answers and
+  sent two scouts to look for it, or typed at either console (`sloane self|set|nature|reset`). Every dial does something
+  whatever model answers, and when none does: formal manners write the contractions out in a model's reply too, a short
+  length stops one at two sentences, the tone and the humour choose among the answers written by hand, and speaking only
+  when asked puts away the first visit's tips. What Sloane says of themself is now written by hand and needs no model
+  (`08_Swarm/sloaneLines.ts`): who they are, what they can do, who wrote them, their pronouns, how to change them, their
+  nature, and the nine things anyone in the city answers plainly. Someone in trouble gets the same plain answer at every
+  setting, even while another reply is on its way. A model is told of the dials in one phrase, and at the city's own
+  settings its prompt is unchanged to the word. All of it is kept on this device only (`civic-simulation:sloane:v1`).
+  Every card somebody of the city speaks from now has the word software beside their name: Sloane's, the first visit's
+  and the panel in the street; and no line of the page calls Sloane her, since the pronouns are the player's to set (the
+  manual still does in places). Unit tests: about 120 ways of asking for a change and 110 of asking after Sloane, about
+  80 lines that are neither, every answer at every setting through the 14A screen, and that no setting touches the
+  answers to someone in trouble. In the browser job `desktop` turns the dials with the mouse and reads each change in
+  the sample, asks Sloane "who are you?" and gets the very line the tab showed, has it all undone in words and reads it
+  back at the console; `lite` holds the tab to buttons 48 px tall with nothing cut 360 px wide, and at 200 % text.
+  Unverified: how well a small model holds a tone it is asked for, and the profiles in a real device's voices.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it

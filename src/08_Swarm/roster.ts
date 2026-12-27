@@ -141,7 +141,8 @@ const NAME_RULE = (raw: unknown): string => `not a name the city can keep: '${St
 
 export interface KeyStore { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 
-function browserStore(): KeyStore | null {
+/** This browser's local storage, or null where there is none or it is refused. */
+export function browserStore(): KeyStore | null {
   try { return (globalThis as { localStorage?: KeyStore }).localStorage ?? null } catch { return null }
 }
 
