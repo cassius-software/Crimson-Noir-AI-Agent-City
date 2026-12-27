@@ -5294,8 +5294,9 @@ HRTF-panned sources:
   read once a block, or Chromium works the panner out again for every sample while anything moves, and the three that
   say which way a source faces had been left as they come (seven times the work of a panner that follows a head,
   seventeen of one that weighs left against right); the same goes for a filter's four; and a voice with no car now
-  leaves the graph instead of being silent in it. All of the sound takes 6 to 9 % now. Android starts with a `light`
-  grade of it, 2.5 to 5 %: three cars with a voice instead of five, two beds of the crowd instead of four, no echoes off
+  leaves the graph instead of being silent in it. All of the sound takes 6 to 9 % now in Chrome; in Firefox it takes
+  what it took, 13 to 17 %. Android starts with a `light`
+  grade of it, 3 to 5 %: three cars with a voice instead of five, two beds of the crowd instead of four, no echoes off
   the facades, a room's tail of 0.45 s at most in one channel, and on its own speaker sounds weighed left against
   right, since such a speaker cannot play what a head's filtering adds. Any other device starts with all of it, and
   one that turns out to lose sound is given less as it plays: every second the lost time is read (the browser's own
