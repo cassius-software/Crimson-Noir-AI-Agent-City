@@ -131,13 +131,15 @@ function useAfterPress(): (work: () => void) => void {
       for (const work of p.held.splice(0)) work()
     }
     // A press let go off the control it began on clicks nothing: its own end does the work, once a click would have come.
+    // So does the end of one that became a drag or opened a menu, which may never be let go as a press.
     const up = () => { window.setTimeout(landed, 0) }
+    const ends = ['mouseup', 'dragend', 'contextmenu'] as const
     window.addEventListener('mousedown', down, true)
-    window.addEventListener('mouseup', up, true)
+    for (const end of ends) window.addEventListener(end, up, true)
     window.addEventListener('click', landed, true)
     return () => {
       window.removeEventListener('mousedown', down, true)
-      window.removeEventListener('mouseup', up, true)
+      for (const end of ends) window.removeEventListener(end, up, true)
       window.removeEventListener('click', landed, true)
       landed()
     }

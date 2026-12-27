@@ -568,6 +568,7 @@ test('the card\'s undo and saved looks: every change of the look is a step, take
   assert.ok(card.includes("if (e.key === 'Enter' && e.repeat && e.target instanceof HTMLButtonElement && cardRef.current?.contains(e.target)) e.preventDefault()"))
   // A press that leaves a field lands before the field's own work can move the card under it; what the strip says has its room kept.
   assert.equal(card.match(/onBlur=\{\(\) => afterPress\(/g)?.length, 2, 'a kept look\'s name and an agent\'s role')
+  assert.ok(card.includes("const ends = ['mouseup', 'dragend', 'contextmenu'] as const"), 'a press that became a drag, or opened a menu, has ended too')
   assert.match(card, /className=\{`mt-2 min-h-4 [^`]*`\} data-said="strip"/)
   // The same words said again are new ones to a screen reader; an agent's steps go by the roster.
   assert.equal(card.match(/<span key=\{(?:said|note)\.n\}>/g)?.length, 4)
