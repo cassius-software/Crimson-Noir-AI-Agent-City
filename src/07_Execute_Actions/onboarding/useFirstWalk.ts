@@ -33,7 +33,7 @@ import { FirstWalk, STAGES, lineOf, type Beat, type ControlWords, type Stage, ty
 import { SOURCE } from '../../lang/locales.ts'
 import { tr } from '../../lang/store.ts'
 import { useLang } from '../../lang/useLang.ts'
-import { loadWalkSteps, saveFirstWalkPassed, saveWalkSteps } from './firstWalkStore.ts'
+import { loadWalkLeft, loadWalkSteps, saveFirstWalkPassed, saveWalkSteps } from './firstWalkStore.ts'
 import { familyOf } from './useMentor.ts'
 import { mustKeep, type Voice } from './voice.ts'
 
@@ -132,6 +132,11 @@ export interface SloaneRow {
 }
 
 /** A share in whole percent, 0 with nothing to count. */
+/** Whether the device asks for less motion (prefers-reduced-motion): the steps of moving lights are then left out. */
+function calm(): boolean {
+  try { return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false }
+}
+
 const percent = (done: number, total: number): number => (total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0)
 
 /**
@@ -247,6 +252,8 @@ export interface FirstWalkState {
   note(e: WalkEvent): void
   /** The host found it cannot show a step after all (ghost view refused, the Garage refused): it is passed over. */
   passOver(s: Stage): void
+  /** The visitor passes a step that fills the screen with moving lights (the card's own button; firstWalk.ts LEAVABLE). */
+  leave(s: Stage): void
   /** The host reports a console line run (the console open on the last stage ends the walk). */
   line(text: string): void
 }
@@ -292,9 +299,9 @@ export function useFirstWalk({ active, engine, hud, family, name, voice, termOpe
     setSteps((cur) => (same(cur, w.steps) ? cur : w.steps))
     setDone((cur) => (cur.length === w.done.size ? cur : STAGES.filter((x) => w.done.has(x))))
     // Each step kept as it is done, so a reload carries on from here (the pass, below, clears the record).
-    if (!w.passed && w.did.size !== keptSteps.current) {
-      keptSteps.current = w.did.size
-      saveWalkSteps(w.did)
+    if (!w.passed && w.did.size + w.left.size !== keptSteps.current) {
+      keptSteps.current = w.did.size + w.left.size
+      saveWalkSteps(w.did, undefined, w.left)
     }
     if (w.passed && !kept.current) {
       kept.current = true
@@ -327,20 +334,22 @@ export function useFirstWalk({ active, engine, hud, family, name, voice, termOpe
         // What this map and device have: cars, workplaces, shops (the city's five, Lakefront Metro's up to five, a
         // surveyed region's none), homes for sale (the city's seven, Lakefront Metro's up to seven, a surveyed
         // region's none), the Garage (not under a headset) and ghost view (it needs the post-processing chain). A step
-        // with nothing to do is passed over.
+        // with nothing to do is passed over. Rain mode and ghost view fill the screen with moving lights: where the
+        // device asks for less motion they are left out (firstWalk.ts LEAVABLE).
         city: {
           fleet: engine.simControls().vehicles.count() > 0, rooms: rooms.length > 0, stores: engine.shops.length > 0, homes: engine.homes.length > 0,
-          garage: engine.garageShows, ghost: engine.ghostShows,
+          garage: engine.garageShows, rain: !calm(), ghost: engine.ghostShows && !calm(),
         },
-        // The steps a reload kept: the walk carries on from the first one not done.
+        // The steps a reload kept: the walk carries on from the first one not done or passed.
         done: loadWalkSteps(),
+        left: loadWalkLeft(),
         place: () => { const s = latest.current.hud ?? h; return s ? nearestPlace(rooms, s.customer.x, s.customer.z) : null },
         ...(t?.assistMs !== undefined && { assistMs: t.assistMs }),
         ...(t?.hintMs !== undefined && { hintMs: t.hintMs }),
         ...(t?.stuckMs !== undefined && { stuckMs: t.stuckMs }),
         ...(t?.cooldownMs !== undefined && { cooldownMs: t.cooldownMs }),
       })
-      keptSteps.current = w.did.size
+      keptSteps.current = w.did.size + w.left.size
       w.start(now())
       walk.current = w
       // The first reading anchors the head and the odometer, taken now, before the card is on screen: a turn made
@@ -387,7 +396,8 @@ export function useFirstWalk({ active, engine, hud, family, name, voice, termOpe
   const note = useCallback((e: WalkEvent) => { walk.current?.note(e, now()); sync() }, [now, sync])
   const line = useCallback((_text: string) => { note('console') }, [note])
   const passOver = useCallback((s: Stage) => { walk.current?.passOver(s, now()); sync() }, [now, sync])
-  return { card, stage, beat, assisting, offering, steps, done, passed, note, line, passOver }
+  const leave = useCallback((s: Stage) => { walk.current?.leave(s, now()); sync() }, [now, sync])
+  return { card, stage, beat, assisting, offering, steps, done, passed, note, line, passOver, leave }
 }
 
 /** No steps (before the walk starts): one frozen list, so a render with none is no change. */

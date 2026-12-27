@@ -76,10 +76,10 @@ test('Sloane\'s row: the model she thinks with where one answers, else her defau
   // A model answering wins over her default model still on its way.
   assert.equal(sloaneOf(brain({ settled: true, brain: 'server', local: true, default: coming({}) })).text, 'Thinking with a model on this machine')
   // No model answering: her default model's progress while it comes, in whole percent.
-  assert.equal(sloaneOf(brain({ default: coming({}) })).text, 'Getting her model, 25%')
-  assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ step: 'keep', done: 399, total: 400 }) })).text, 'Keeping her model, 99%')
-  assert.equal(sloaneOf(brain({ default: coming({ done: 0, total: 0 }) })).text, 'Getting her model, 0%', 'nothing counted yet is 0, never NaN')
-  assert.equal(sloaneOf(brain({ default: coming({ from: 'native', state: 'checking', step: null, done: 3, total: 4 }) })).text, 'The app checks her model, 75%')
+  assert.equal(sloaneOf(brain({ default: coming({}) })).text, 'Getting Sloane’s model, 25%')
+  assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ step: 'keep', done: 399, total: 400 }) })).text, 'Keeping Sloane’s model, 99%')
+  assert.equal(sloaneOf(brain({ default: coming({ done: 0, total: 0 }) })).text, 'Getting Sloane’s model, 0%', 'nothing counted yet is 0, never NaN')
+  assert.equal(sloaneOf(brain({ default: coming({ from: 'native', state: 'checking', step: null, done: 3, total: 4 }) })).text, 'The app checks Sloane’s model, 75%')
   // Otherwise ready to plan, which is always true: the scripted planner answers, her model is kept, held or none.
   for (const state of ['kept', 'held', 'waiting', 'none'] as const) {
     assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ state, step: null }) })).text, 'Ready to plan', state)
@@ -114,7 +114,8 @@ test('the hook listens and never writes: readings from the snapshot, the engine 
   assert.doesNotMatch(src, /engine\.homes(?!\.length > 0)/, 'and of the homes, only whether there are any')
   assert.doesNotMatch(src, /engine\.(?!workplaces\b|simControls\b)[a-zA-Z]+\(/, 'nothing else of the engine is called')
   // The Garage and ghost view steps are passed over where the page cannot show them (a headset, a split screen).
-  assert.match(src, /garage: engine\.garageShows, ghost: engine\.ghostShows,/)
+  assert.match(src, /garage: engine\.garageShows, rain: !calm\(\), ghost: engine\.ghostShows && !calm\(\),/, 'the steps of moving lights left out where the device asks for less motion')
+  assert.match(src, /window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches/)
   assert.doesNotMatch(shown(src), /engine\.(?!workplaces\b|simControls\b|shops\.length\b|homes\.length\b|garageShows\b|ghostShows\b)[a-zA-Z]+/, 'nothing else of the engine is read')
   assert.doesNotMatch(src, /simControls\(\)\.(?!vehicles\.count\(\))/, 'and of the controls, only the car count')
   assert.match(src, /insideRoom\(r, x, z\)/)
@@ -123,7 +124,8 @@ test('the hook listens and never writes: readings from the snapshot, the engine 
   assert.match(src, /w\.read\(readingOf\(hud, engine, termOpen, hudShown\), now\(\)\)/)
   // Each step done is kept as it is done, so a reload carries on from it (and the first reading restores them).
   assert.match(src, /done: loadWalkSteps\(\)/)
-  assert.match(src, /saveWalkSteps\(w\.did\)/)
+  assert.match(src, /saveWalkSteps\(w\.did, undefined, w\.left\)/, 'the steps done and those passed by choice')
+  assert.match(src, /left: loadWalkLeft\(\),/)
   // The first reading is taken as the walk starts, before the card can be pressed: a turn made before the next snapshot
   // (Walk for me, pressed at once) is not the anchor itself.
   assert.match(src, /w\.start\(now\(\)\)\n\s+walk\.current = w\n(?:\s+\/\/[^\n]*\n)*\s+if \(h\) w\.read\(readingOf\(h, engine, latest\.current\.termOpen, latest\.current\.hudShown\), now\(\)\)\n\s+sync\(\)/)

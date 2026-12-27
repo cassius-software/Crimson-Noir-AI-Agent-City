@@ -4593,7 +4593,7 @@ const SCENARIOS = {
       const machine = await p.eval(`document.querySelector('[data-walk-machine]')?.innerText ?? ''`)
       const brainRow = await p.waitFor(`(() => { const d = document.querySelector('[data-walk-machine] [data-walk-brain]'), b = window.__SIM__.brain(); return !!d && d.dataset.walkWhere === b.where && d.querySelector('[aria-hidden="true"]')?.title === b.where && d.dataset.walkBrain === (b.brain ?? 'unknown') && { brain: d.dataset.walkBrain, where: b.where } })()`, 5_000).catch(() => null)
       check(/Device/.test(machine) && /(?:A phone|A laptop or desktop|A workstation)/.test(machine) && /Picture/.test(machine)
-        && /(?:Ready to plan|Thinking (?:on this device|with a model on this machine|off this machine)|(?:Getting|Keeping) her model, \d+%|The app checks her model, \d+%)/.test(machine) && brainRow !== null,
+        && /(?:Ready to plan|Thinking (?:on this device|with a model on this machine|off this machine)|(?:Getting|Keeping) Sloane’s model, \d+%|The app checks Sloane’s model, \d+%)/.test(machine) && brainRow !== null,
         'walk: the first card reads the machine (device, picture, and Sloane as the brain readout has her)', `${machine.replace(/\s+/g, ' ').slice(0, 200)} | ${brainRow ? `${brainRow.brain}: ${brainRow.where.slice(0, 120)}` : 'the row is not the readout\'s'}`)
       // The card answers the five W's one at a time, in a five-year-old's words: its button names the next one (Who?
       // What? When? Where? Why?), each answer shows its W, and after Why the button is gone.
@@ -4783,6 +4783,9 @@ const SCENARIOS = {
       if (await p.waitFor(`!document.querySelector('.boot-veil') && document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) {
         await p.tap('Escape', 'Escape', 27)
       }
+      // Her card, still open on how to get around, put away with its Close: in a window this short it stands over
+      // the bottom-centre chips, and a visitor who went on walking would have closed it.
+      await p.eval(`document.querySelector('aside[data-concierge] button[aria-label="Close"]')?.click()`)
       await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).catch(() => {})
       const at = await p.waitFor(`window.__SIM__.walk() === 'shop' && document.querySelector('[data-walk]')?.getAttribute('data-walk') === 'shop'`, 30_000).then(() => true, () => false)
       const said = await p.eval(`document.querySelector('[data-walk]')?.innerText ?? ''`)
@@ -4832,6 +4835,9 @@ const SCENARIOS = {
       if (await p.waitFor(`!document.querySelector('.boot-veil') && document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) {
         await p.tap('Escape', 'Escape', 27)
       }
+      // Her card, still open on how to get around, put away with its Close: in a window this short it stands over
+      // the bottom-centre chips, and a visitor who went on walking would have closed it.
+      await p.eval(`document.querySelector('aside[data-concierge] button[aria-label="Close"]')?.click()`)
       await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).catch(() => {})
       const at = await p.waitFor(`window.__SIM__.walk() === 'home' && document.querySelector('[data-walk]')?.getAttribute('data-walk') === 'home'`, 30_000).then(() => true, () => false)
       const said = await p.eval(`document.querySelector('[data-walk]')?.innerText ?? ''`)
@@ -4866,10 +4872,24 @@ const SCENARIOS = {
       await p.waitFor(`!!document.querySelector('[data-customizer] [data-action="done"]')`, 10_000).catch(() => {})
       await p.eval(`document.querySelector('[data-customizer] [data-action="done"]')?.click()`)
       check(await past('style', 10_000), 'walkhome: the wardrobe opened and put away passes its step', `stage ${await stage()}`)
-      // The views by the keys their cards name: each on (or hidden), seen so, then back.
+      // Rain mode fills the screen with moving lights: its card says so before anything moves and offers to pass it,
+      // and passing it is said in the next step's first line (the walk's one step that can be passed, for safety).
       const views = []
+      if ((await stage()) === 'rain') {
+        const warn = await p.eval(`document.querySelector('[data-walk-lights]')?.textContent.trim() ?? ''`)
+        const leave = await p.eval(`(() => { const b = document.querySelector('[data-walk-leave]'); if (!b) return null; const t = b.textContent.trim(); b.click(); return t })()`)
+        const gone = await past('rain', 10_000)
+        const line = await p.eval(`document.querySelector('[data-walk-line]')?.textContent.trim() ?? ''`)
+        const kept = await p.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(FIRST_WALK_STEPS_KEY)}) ?? 'null')?.left ?? null`)
+        const lit = await p.eval(`window.__SIM__.snapshot().output.matrix === true`)
+        views.push(`rain ${gone ? 'passed by choice' : 'not passed'}`)
+        check(warn === 'This one fills the screen with moving lights.' && leave === 'Pass this one' && gone && !lit && /Passed “Rain mode”, as you asked\./.test(line) && JSON.stringify(kept) === '["rain"]',
+          'walkhome: rain mode\'s card warns of moving lights and "Pass this one" passes it untouched, said and kept', `warn "${warn}", button ${leave}, stage ${await stage()}, rain on ${lit}, kept ${JSON.stringify(kept)}; ${line.slice(0, 120)}`)
+        const none = await p.eval(`!document.querySelector('[data-walk-lights]') && !document.querySelector('[data-walk-leave]')`)
+        check(none, 'walkhome: the HUD\'s step has no warning and nothing to pass it')
+      }
+      // The other views by the keys their cards name: each on (or hidden), seen so, then back.
       for (const [s, code, key, kc, on] of [
-        ['rain', 'KeyM', 'm', 77, 'window.__SIM__.snapshot().output.matrix === true'],
         ['hud', 'KeyH', 'h', 72, `!document.querySelector('[data-fade="status"]')`],
         ['ghost', 'KeyG', 'g', 71, 'window.__SIM__.snapshot().output.ghost === true'],
       ]) {

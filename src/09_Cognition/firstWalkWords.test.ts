@@ -181,7 +181,7 @@ function oldAnswersOf(s: OldStage, shops: boolean): readonly string[] {
       'Because everything else in the city is somewhere, and you have to get there first.',
     ]
     case 'voice': return [
-      'Me, Sloane, the city’s concierge. That is a grown-up word for a helper who looks after visitors like you.',
+      'Me, Sloane, the city’s concierge. It means a helper who looks after the city’s visitors.',
       'A goal, in your own words, like “make it night”. I may ask you a few questions to be sure what you mean, then I change what I can, like the time of day, the picture or the sound, and write the rest down for you.',
       'Whenever you want me. I am on my chip during this walk, and after it too.',
       'On my chip: the small card with my name on it. Open it and tell me there.',

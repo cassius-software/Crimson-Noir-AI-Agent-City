@@ -1661,8 +1661,13 @@ that record.
   car steps on a map with no cars, the workplace on a surveyed map, a shop or a home on a map with none, the Garage in
   a headset, ghost view in a headset, in split screen or with the post chain off. A step on the card that turns out
   not to work once it is tried (its button pressed in a headset, say) is left out on the spot, and the next step's
-  first line says so before what to do ("“The Garage” doesn't work on this device, so I've left it out."). Doing a
-  later step early counts,
+  first line says so before what to do ("“The Garage” doesn't work on this device, so I've left it out."). Rain mode
+  and ghost view fill the screen with moving lights, and their effect on someone who gets seizures or migraines from
+  moving light has not been measured, so they are the walk's one exception to "every step is required", for safety:
+  their cards say "This one fills the screen with moving lights." before anything moves, with a **Pass this one**
+  button beside the step's own (and on a pad, in the pad's menu), and the next step's first line says it was passed
+  as asked; a device that asks for less motion (the system's reduce-motion setting) leaves both out from the start.
+  A step passed this way is kept with the steps done, so a reload does not ask again. Doing a later step early counts,
   and Sloane says so in a short line beside the card ("Ahead of me: that's … done too"), at most once in eight
   seconds and never over a step she is still asking for. A reload on the step that gets out of the car, on foot,
   counts as already out. Opening the console before the last step passes nothing: Sloane says once, kindly, that it
@@ -1682,7 +1687,7 @@ that record.
 - **The card** (`FirstWalk.tsx`) names the walk, the chapter and the step (7 of 17), with a bar of one segment a step,
   grouped by chapter, the steps done in white and the one you are on in crimson. Beside the step's title it draws the
   controls the step asks for, as your device shows them (the keys, the pad's buttons by their layout, the touch
-  controls). It says the one thing to do in your device's own words, what it is in words a five-year-old follows, and
+  controls). It says the one thing to do in your device's own words, what it is in plain, short words, and
   answers the **five W's** one at a time: its button names the next one (**Who?**, then **What?**, **When?**,
   **Where?** and **Why?**), each answer plain and true of the city as it runs. When a step is done a small **Done**
   stamp with its title shows for a moment as the next one comes. **All the steps** opens the whole list by chapter

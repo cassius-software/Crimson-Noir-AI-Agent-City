@@ -142,6 +142,8 @@ export interface FirstWalkOptions {
   place?: () => WalkPlace | null
   /** Steps the visitor already did (a reload mid-walk: the page keeps them, firstWalkStore.ts); the console is never one. */
   done?: readonly string[]
+  /** Steps the visitor chose to pass (a reload mid-walk): only those in `LEAVABLE` are taken. */
+  left?: readonly string[]
   assistMs?: number
   hintMs?: number
   stuckMs?: number
@@ -186,6 +188,9 @@ export interface WalkReading {
  */
 export type WalkEvent = 'goal' | 'mic' | 'captions' | 'vehicle' | 'inside' | 'garage' | 'wardrobe' | 'store' | 'home' | 'console' | 'seal' | 'swarm' | 'unlock'
 
+/** A step left out just before the one now on the card: the device could not show it, or the visitor asked to pass it. */
+export interface LeftOut { readonly stage: Stage; readonly asked: boolean }
+
 /** Why Sloane spoke up between steps: a later step done ahead of its turn, or the console opened before the last step. */
 export type AsideWhy = 'early' | 'console'
 
@@ -207,10 +212,11 @@ export interface Beat {
   /** Why an aside was said (null for every other line). */
   readonly why: AsideWhy | null
   /**
-   * The step this device turned out unable to show, left out just before this step began (a step's first line only;
-   * null otherwise): the line says so before what to do next, so nobody wonders where that step went.
+   * The step left out just before this step began, because this device turned out unable to show it or because the
+   * visitor asked to pass it (a step's first line only; null otherwise): the line says so before what to do next, so
+   * nobody wonders where that step went.
    */
-  readonly over: Stage | null
+  readonly over: LeftOut | null
   /**
    * The line as the card shows it in the page's language where that is not English (`lineOf`, set by the page:
    * onboarding/useFirstWalk.ts); null in English, where the card shows `text`, which stays the English that is
@@ -220,6 +226,16 @@ export interface Beat {
 }
 
 /** What the card shows for a step. */
+/**
+ * The steps that fill the screen with moving lights (rain mode, ghost view). Their effect on someone who gets seizures
+ * or migraines from moving light has not been measured, so they are the walk's one exception to "every step is
+ * required": the card says what they do before they start and offers to pass them (`FirstWalk.leave`), and a device
+ * that asks for less motion leaves them out (the page sets `city.rain` and `city.ghost` false there).
+ */
+export const LEAVABLE: readonly Stage[] = Object.freeze(['rain', 'ghost'] as const)
+/** Whether a step fills the screen with moving lights, so the card warns and offers to pass it. */
+export const leavable = (s: Stage): boolean => LEAVABLE.includes(s)
+
 export interface StageCard {
   readonly stage: Stage
   /** 1-based, of `count`: the steps this map and device have. */
@@ -595,7 +611,7 @@ export function passedBanner(name?: string, family: InputFamily = 'keyboard'): r
  * walk is passed. The walk says its lines in English (they are spoken, and a model rewords English only); the card
  * shows them this way in the page's language.
  */
-export function lineOf(b: Pick<Beat, 'stage' | 'kind' | 'place'> & { readonly why?: AsideWhy | null; readonly over?: Stage | null }, o: FirstWalkOptions, say: Say = tr): string {
+export function lineOf(b: Pick<Beat, 'stage' | 'kind' | 'place'> & { readonly why?: AsideWhy | null; readonly over?: LeftOut | null }, o: FirstWalkOptions, say: Say = tr): string {
   switch (b.kind) {
     case 'passed': return passedLine(o.name, say)
     case 'hint': return hintFor(b.stage, { ...o, place: () => b.place }, say).text
@@ -606,13 +622,13 @@ export function lineOf(b: Pick<Beat, 'stage' | 'kind' | 'place'> & { readonly wh
 }
 
 /**
- * A step's first line: what to do, after a word on the step just left out where the device turned out unable to show
- * it (`over`), so the step does not vanish from the card unexplained.
+ * A step's first line: what to do, after a word on the step just left out (`over`: the device turned out unable to
+ * show it, or the visitor passed it), so the step does not vanish from the card unexplained.
  */
-export function firstLineOf(s: Stage, over: Stage | null, o: FirstWalkOptions, say: Say = tr): { text: string; keep: readonly string[] } {
+export function firstLineOf(s: Stage, over: LeftOut | null, o: FirstWalkOptions, say: Say = tr): { text: string; keep: readonly string[] } {
   const ask = askFor(s, o, say)
   if (over === null) return ask
-  return { text: say('walk.leftOut', { title: titleOf(over, say), ask: ask.text }), keep: ask.keep }
+  return { text: say('walk.leftOut', { title: titleOf(over.stage, say), asked: over.asked ? 'yes' : 'no', ask: ask.text }), keep: ask.keep }
 }
 
 /** The views the walk turns on and off (seen on, then off again, is the step done). */
@@ -625,7 +641,7 @@ function viewOf(r: WalkReading, v: View): boolean | undefined {
 }
 
 /** A line waiting for the next tick, made into a Beat (numbered) only when it is said. */
-interface Pending { kind: Beat['kind']; stage: Stage; line: { text: string; keep: readonly string[] }; place: WalkPlace | null; why: AsideWhy | null; over: Stage | null }
+interface Pending { kind: Beat['kind']; stage: Stage; line: { text: string; keep: readonly string[] }; place: WalkPlace | null; why: AsideWhy | null; over: LeftOut | null }
 
 /**
  * The walk: told when the visitor is in (`start`), fed readings (`read`) and events (`note`), and asked a few times a
@@ -640,8 +656,10 @@ export class FirstWalk {
   readonly #did = new Set<Stage>()
   /** Steps the page found it cannot show after all (`passOver`): not counted on the card. */
   readonly #over = new Set<Stage>()
+  /** Steps the visitor chose to pass (`leave`): kept for a reload, like `did`. */
+  readonly #left = new Set<Stage>()
   /** The step on the card just left out, waiting to be said in the next step's first line. */
-  #leftOut: Stage | null = null
+  #leftOut: LeftOut | null = null
   #started = Number.NaN
   /** When the step on the card began, or last moved forward (the clock of the hand, the hint and the offer). */
   #since = Number.NaN
@@ -676,6 +694,13 @@ export class FirstWalk {
       if (st === undefined || st === 'console') continue
       this.#done.add(st)
       this.#did.add(st)
+    }
+    for (const s of options.left ?? []) {
+      const st = LEAVABLE.find((x) => x === s)
+      if (st === undefined || this.#did.has(st)) continue
+      this.#done.add(st)
+      this.#over.add(st)
+      this.#left.add(st)
     }
     for (const s of STAGES) if (!available(s, options.city) && s !== 'console') this.#done.add(s)
   }
@@ -712,7 +737,12 @@ export class FirstWalk {
     return this.#did
   }
 
-  /** The steps this walk has, in order: the map's and the device's, less any the page passed over. */
+  /** The steps the visitor chose to pass (rain mode, ghost view), as the page keeps them for a reload. */
+  get left(): ReadonlySet<Stage> {
+    return this.#left
+  }
+
+  /** The steps this walk has, in order: the map's and the device's, less any passed over or passed by choice. */
   get steps(): readonly Stage[] {
     return STAGES.filter((s) => available(s, this.options.city) && !this.#over.has(s))
   }
@@ -768,6 +798,17 @@ export class FirstWalk {
   passOver(s: Stage, now: number): void {
     if (!this.started || this.#passed) return
     this.#finish(s, now, false)
+  }
+
+  /**
+   * The visitor chose to pass a step that fills the screen with moving lights (the card's own button, offered only on
+   * those, `LEAVABLE`, and only while it is on the card): it is left out like a step the device cannot show, kept so
+   * a reload does not ask again, and the next step's first line says it was passed as asked. Any other: nothing.
+   */
+  leave(s: Stage, now: number): void {
+    if (!this.started || this.#passed || !leavable(s) || s !== this.stage) return
+    this.#left.add(s)
+    this.#finish(s, now, false, true)
   }
 
   /** A reading of the page: some readings finish a step, some move the one on the card forward. */
@@ -885,7 +926,7 @@ export class FirstWalk {
    * A step is done (`did`) or passed over: the next one starts, and Sloane says it (the console is finished only by
    * `#pass`). A later step done early is kept, and Sloane says so aside.
    */
-  #finish(s: Stage, now: number, did = true): void {
+  #finish(s: Stage, now: number, did = true, asked = false): void {
     if (s === 'console' || this.#done.has(s)) return
     const before = this.stage
     this.#done.add(s)
@@ -897,7 +938,7 @@ export class FirstWalk {
       return
     }
     // The step on the card left out (the device cannot show it): the next step's first line says so.
-    if (!did && s === before) this.#leftOut = s
+    if (!did && s === before) this.#leftOut = Object.freeze({ stage: s, asked })
     this.#since = now
     this.#assisting = false
     this.#offering = false

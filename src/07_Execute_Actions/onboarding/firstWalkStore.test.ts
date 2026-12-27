@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRST_WALK_DEFAULT, FIRST_WALK_KEY, FIRST_WALK_STEPS_KEY, clearFirstWalk, clearWalkSteps, loadFirstWalk, loadWalkSteps, needsFirstWalk, saveFirstWalkPassed, saveWalkSteps } from './firstWalkStore.ts'
+import { FIRST_WALK_DEFAULT, FIRST_WALK_KEY, FIRST_WALK_STEPS_KEY, clearFirstWalk, clearWalkSteps, loadFirstWalk, loadWalkLeft, loadWalkSteps, needsFirstWalk, saveFirstWalkPassed, saveWalkSteps } from './firstWalkStore.ts'
 import type { KeyStore } from './script.ts'
 
 function memory(): KeyStore & { map: Map<string, string> } {
@@ -74,6 +74,21 @@ test('the steps done so far are kept for a reload, read back in order, cleared b
   assert.deepEqual([...loadWalkSteps(s)], ['move', 'run', 'ping', 'voice'])
   saveWalkSteps([], s)
   assert.equal(s.map.has(FIRST_WALK_STEPS_KEY), false, 'nothing done: no record')
+  // The steps passed by choice (rain mode, ghost view) ride in the same record, only when there are some.
+  saveWalkSteps(['move', 'run'], s, ['rain'])
+  assert.deepEqual(JSON.parse(s.map.get(FIRST_WALK_STEPS_KEY)!), { v: 1, done: ['move', 'run'], left: ['rain'] })
+  assert.deepEqual([...loadWalkLeft(s)], ['rain'])
+  assert.deepEqual([...loadWalkSteps(s)], ['move', 'run'])
+  saveWalkSteps([], s, ['rain'])
+  assert.deepEqual([...loadWalkLeft(s)], ['rain'], 'a pass alone is still kept')
+  saveWalkSteps(['move'], s)
+  assert.deepEqual([...loadWalkLeft(s)], [], 'none passed: none read back')
+  s.map.set(FIRST_WALK_STEPS_KEY, JSON.stringify({ v: 1, done: [], left: ['rain', 'Ghost', 9, 'rain'] }))
+  assert.deepEqual([...loadWalkLeft(s)], ['rain'])
+  s.map.set(FIRST_WALK_STEPS_KEY, JSON.stringify({ v: 1, left: ['rain'] }))
+  assert.deepEqual([...loadWalkLeft(s)], [], 'not a record of ours without its done list')
+  assert.deepEqual([...loadWalkLeft(null)], [])
+  saveWalkSteps([], s)
   // The pass keeps the pass and drops the steps; clearing the pass clears both.
   saveWalkSteps(['move'], s)
   saveFirstWalkPassed(5, s)

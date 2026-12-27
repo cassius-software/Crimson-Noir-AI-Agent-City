@@ -21,7 +21,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   (`09_Cognition/firstWalk.ts`): look and walk, run, ping; talk to Sloane, turn the clock; get into a car, drive 25
   metres, the Garage, get out; a workplace, a shop, a home; the wardrobe; rain mode, the HUD, ghost view; then the
   console. Each finishes only on what the city sees (a reading, or a card put away), never on a press of the card,
-  and a step the map or the device cannot show is passed over (no shops, a headset, a split screen). Nothing before
+  and a step the map or the device cannot show is passed over (no shops, a headset, a split screen); one that turns
+  out not to work once tried is left out and the next step's line says so. Rain mode and ghost view fill the screen
+  with moving lights, untested on people who get seizures or migraines from them, so they are the one exception, for
+  safety: their cards warn before anything moves and offer **Pass this one**, and a device set to reduce motion leaves
+  them out. Nothing before
   the last step opens the city: the exit program's `unlock_city` names the step and opens nothing until then. Each
   step is kept as it is done (`civic-simulation:first-walk:steps:v1`), so a reload carries on. A stalled step gets the
   lent hand at 8 s (the card's button and the control on screen ringed: Run, Ping, Exit car, the HUD's Garage,

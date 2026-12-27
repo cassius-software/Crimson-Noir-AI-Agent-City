@@ -256,8 +256,12 @@ export const walk = {
   asideEarly: 'Ahead of me: that’s “{title}” done too.',
   /** Said when the console opens before the last step: {title} is the step the newcomer is on. */
   asideConsole: 'That’s the console, the last stop of this walk. {family, select, keyboard {Esc puts it away for now;} touch {Close puts it away for now;} other {Put it away for now, and}} let’s finish “{title}” first.',
-  /** A step's first line when the step before it turned out not to work on this device and was left out: why it went, then what to do now ({ask}, the step's own line). */
-  leftOut: '“{title}” doesn’t work on this device, so I’ve left it out. {ask}',
+  /** A step's first line when the step before it was left out (it turned out not to work on this device, or the newcomer passed it): why it went, then what to do now ({ask}, the step's own line). */
+  leftOut: '{asked, select, yes {Passed “{title}”, as you asked.} other {“{title}” doesn’t work on this device, so I’ve left it out.}} {ask}',
+  /** On the card of a step that fills the screen with moving lights (rain mode, ghost view), before it starts. */
+  lights: 'This one fills the screen with moving lights.',
+  /** The button beside it that passes that step. */
+  passLights: 'Pass this one',
   /** The five W's as the card's buttons and its answers' heads show them, each a question on its own. */
   w: '{w, select, who {Who?} what {What?} when {When?} where {Where?} other {Why?}}',
   /** The list of answers, as a screen reader names it. */
@@ -273,7 +277,7 @@ export const walk = {
   /** The first stage: why? */
   moveWhy: 'Because everything else in the city is somewhere, and you have to get there first.',
   /** The second stage: who? A concierge looks after a building's visitors. */
-  voiceWho: 'Me, Sloane, the city’s concierge. That is a grown-up word for a helper who looks after visitors like you.',
+  voiceWho: 'Me, Sloane, the city’s concierge. It means a helper who looks after the city’s visitors.',
   /** The second stage: what? Keep “make it night” in English. */
   voiceWhat: 'A goal, in your own words, like “make it night”. I may ask you a few questions to be sure what you mean, then I change what I can, like the time of day, the picture or the sound, and write the rest down for you.',
   /** The second stage: when? */
@@ -353,7 +357,7 @@ export const walk = {
   /** Its graphics, after a comma (a phone's, built into the computer, or a graphics card of its own); not said when not known. */
   machineGraphics: '{gpu, select, mobile {phone graphics} integrated {built-in graphics} other {its own graphics card}}',
   /** Sloane's row in the machine reading: where Sloane thinks (on this device, off it, with a model here), Sloane's own model arriving or checked, with how much has come, or ready. */
-  brain: '{state, select, device {Thinking on this device} off {Thinking off this machine} server {Thinking with a model on this machine} getting {Getting her model, {pct, number, percent}} keeping {Keeping her model, {pct, number, percent}} checking {The app checks her model, {pct, number, percent}} other {Ready to plan}}',
+  brain: '{state, select, device {Thinking on this device} off {Thinking off this machine} server {Thinking with a model on this machine} getting {Getting Sloane’s model, {pct, number, percent}} keeping {Keeping Sloane’s model, {pct, number, percent}} checking {The app checks Sloane’s model, {pct, number, percent}} other {Ready to plan}}',
   /** Beside the keys while the card lends a hand: what each does. */
   control: '{control, select, look {Look} move {Walk} interact {Get in} leave {Get out} run {Run} ping {Ping} clock {Clock} throttle {Go} hud {HUD} ghost {Ghost view} other {Console}}',
   /** The button that shows the rest of a folded card. */

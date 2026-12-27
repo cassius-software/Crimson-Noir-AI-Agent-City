@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
-import { CHAPTERS, FirstWalk, PROGRAM, STAGES, SWARM_ROLE, SWARM_SIZE, WALK, askFor, assistControlsOf, assistLine, assistTargetOf, available, cardFor, chapterOf, eli5Of, FIVE_WS, fiveWsOf, hintFor, inWords, lineOf, passedBanner, passedLine, stepsOf, stuckFor, type FirstWalkOptions, type Stage, type WalkReading } from './firstWalk.ts'
+import { CHAPTERS, FirstWalk, PROGRAM, STAGES, SWARM_ROLE, SWARM_SIZE, WALK, askFor, assistControlsOf, assistLine, assistTargetOf, available, cardFor, chapterOf, eli5Of, FIVE_WS, fiveWsOf, hintFor, inWords, LEAVABLE, lineOf, passedBanner, passedLine, stepsOf, stuckFor, type FirstWalkOptions, type Stage, type WalkReading } from './firstWalk.ts'
 
 const S = 1000
 const KEYS: FirstWalkOptions = { family: 'keyboard', words: { move: 'W A S D', look: 'Mouse', interact: 'E', console: '~', run: 'Shift', ping: 'Q', throttle: 'W', brake: 'S' }, city: { fleet: true, rooms: true } }
@@ -366,7 +366,7 @@ test('a step the page finds it cannot show after all is passed over on the spot,
   const next = w.tick(1 * S)!
   assert.equal(next.stage, 'console')
   assert.equal(next.kind, 'ask')
-  assert.equal(next.over, 'ghost')
+  assert.deepEqual(next.over, { stage: 'ghost', asked: false })
   assert.equal(next.text, `“Ghost view” doesn’t work on this device, so I’ve left it out. ${askFor('console', KEYS).text}`, 'the next line says why the step went, then what to do')
   assert.deepEqual(next.keep, askFor('console', KEYS).keep)
   assert.equal(lineOf(next, w.options), next.text, 'said again the same way on the card')
@@ -398,10 +398,42 @@ test('only the step on the card is said to be left out, once, and the get-out st
   b.passOver('garage', 1 * S)
   assert.equal(b.stage, 'work')
   const work = b.tick(1 * S)!
-  assert.equal(work.over, 'garage')
+  assert.deepEqual(work.over, { stage: 'garage', asked: false })
   assert.match(work.text, /^“The Garage” doesn’t work on this device, so I’ve left it out\. /)
   // A hint later on the same step is plain again.
   assert.equal(b.tick(1 * S + WALK.hintMs)?.over ?? null, null)
+})
+
+test('rain mode and ghost view can be passed by choice, said as asked, kept for a reload; no other step can', () => {
+  const o = everything(KEYS)
+  assert.deepEqual([...LEAVABLE], ['rain', 'ghost'])
+  const w = new FirstWalk({ ...o, done: before('rain') })
+  w.start(0)
+  w.read(still(), 0)
+  w.tick(0)
+  w.leave('hud', 1 * S)
+  assert.equal(w.stage, 'rain', 'a step without moving lights is never passed this way')
+  w.leave('ghost', 1 * S)
+  assert.equal(w.done.has('ghost'), false, 'nor one still ahead')
+  w.leave('rain', 2 * S)
+  assert.equal(w.stage, 'hud')
+  assert.deepEqual([...w.left], ['rain'])
+  assert.equal(w.did.has('rain'), false, 'passed, not done')
+  assert.equal(w.steps.includes('rain'), false, 'no longer counted')
+  const next = w.tick(2 * S)!
+  assert.deepEqual(next.over, { stage: 'rain', asked: true })
+  assert.equal(next.text, `Passed “Rain mode”, as you asked. ${askFor('hud', o).text}`)
+  assert.equal(lineOf(next, w.options), next.text)
+  // A reload keeps the choice: the step is not asked again, and only steps of moving lights are taken back.
+  const again = new FirstWalk({ ...o, done: [...w.did], left: [...w.left, 'hud', 'console', 'nonsense'] })
+  assert.equal(again.stage, 'hud')
+  assert.deepEqual([...again.left], ['rain'])
+  // The device asks for less motion: the page leaves both out from the start, and nothing is said about them.
+  const calm = new FirstWalk({ ...o, city: { ...o.city, rain: false, ghost: false }, done: before('rain') })
+  calm.start(0)
+  assert.equal(calm.stage, 'hud')
+  assert.equal(calm.tick(0)?.over, null)
+  assert.equal(calm.steps.includes('rain') || calm.steps.includes('ghost'), false)
 })
 
 test('progress is kept step by step: a reload carries on where it was; passed-over and unknown steps are not restored, the console never', () => {

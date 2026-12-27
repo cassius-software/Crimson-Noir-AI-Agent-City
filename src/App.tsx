@@ -143,7 +143,7 @@ import { swarmTeam, teamRows } from './06_Make_Decisions/dispatch.ts'
 import type { GoalPlan } from './07_Execute_Actions/terminal/bridge.ts'
 import type { Voice as SpeechVoice } from './07_Execute_Actions/operator.ts'
 import type { Event as MentorEvent } from './09_Cognition/tutorial.ts'
-import { WALK, assistTargetOf, passedBanner, type Stage, type WalkEvent } from './09_Cognition/firstWalk.ts'
+import { WALK, assistTargetOf, leavable, passedBanner, type Stage, type WalkEvent } from './09_Cognition/firstWalk.ts'
 import { cycleLanguage, langBridge } from './lang/browser.ts'
 import { tr } from './lang/store.ts'
 import { useLang } from './lang/useLang.ts'
@@ -1693,6 +1693,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       if (intoCar()) later(1200, then)
     }
     /** Just inside the doorway of the nearest of `rooms`, facing in, then `then`. */
+    /** Asks `open` again every quarter second while the step is still on the card, until it says it did, for up to SHOW_WALK_MS. */
+    const until = (open: () => boolean, from = performance.now()): void => {
+      if (!still() || open() || performance.now() - from > SHOW_WALK_MS) return
+      later(250, () => until(open, from))
+    }
     const inside = (rooms: readonly { door: { x: number; z: number }; cx: number; cz: number }[], then?: () => void): void => {
       const at = c.avatar.position()
       let room: (typeof rooms)[number] | null = null, near = Number.POSITIVE_INFINITY
@@ -1756,8 +1761,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         return
       }
       // The shop's and the home's cards open as their key opens them (B, the browse action), from inside.
-      case 'shop': inside(e.shops, () => e.input.press('browse')); return
-      case 'home': inside(e.homes, () => e.input.press('browse')); return
+      // The card opened as its B key opens it, asked again until the city has the visitor inside (a slow frame may not
+      // have them there yet), and straight from the engine, so a card of Sloane's that holds the keys back is no bar.
+      case 'shop': inside(e.shops, () => until(() => e.browse())); return
+      case 'home': inside(e.homes, () => until(() => e.openHome())); return
       case 'style': openLook(); return
       case 'rain': view(() => e.toast('Rain mode', e.setMatrix(true)), () => e.toast('Rain mode', e.setMatrix(false))); return
       case 'hud': view(() => setHudVisible(false), () => setHudVisible(true), 2500); return
@@ -1768,6 +1775,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       case 'console': termRef.current?.open(); return
     }
   }, [bridge, openLook])
+  /** The card's "Pass this one" on a step of moving lights (rain mode, ghost view; firstWalk.ts LEAVABLE), and its pad item. */
+  const leaveWalk = useCallback(() => {
+    const w = walkRef.current
+    if (w.stage && leavable(w.stage)) w.leave(w.stage)
+  }, [])
 
   // The console suspends game input (and releases pointer lock) while it owns the keyboard; the wardrobe card likewise
   // while it is open (the console opening puts the card away). The walk hears of the console opening, and of the
@@ -2972,6 +2984,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     // The first walk's card is not in a pad's reach (its A is the car door): its button is the menu's first item, so a
     // player with a pad alone can have Sloane do the step too.
     ...(walking && fw.card !== null ? [{ id: 'walk-show', label: fw.card.show, run: showWalk }] : []),
+    ...(walking && fw.card !== null && leavable(fw.card.stage) ? [{ id: 'walk-leave', label: tr('walk.passLights'), run: leaveWalk }] : []),
     // With the keys set off (access keys off: never on screen) the menu offers none.
     ...(access.keys === 'off' ? [] : [{ id: 'keyboard', label: tr('menu.keyboard'), run: () => { summonKeys() } }]),
     ...(sloaneShown ? [{
@@ -3076,6 +3089,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           overlay={hud.supplier.touch}
           termOpen={termOpen}
           onShow={showWalk}
+          onLeave={leaveWalk}
           onSay={onSay}
           crowded={sloaneOpen || talking}
           driving={hud.input.mode === 'vehicle'}

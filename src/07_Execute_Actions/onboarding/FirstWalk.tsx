@@ -37,7 +37,7 @@
  */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react'
 import { createPortal } from 'react-dom'
-import { askW, assistControlsOf, assistLine, chapterOf, chapterTitleOf, titleOf, type Beat, type Chapter, type Stage, type StageCard } from '../../09_Cognition/firstWalk.ts'
+import { askW, assistControlsOf, assistLine, chapterOf, chapterTitleOf, leavable, titleOf, type Beat, type Chapter, type Stage, type StageCard } from '../../09_Cognition/firstWalk.ts'
 import { besideRoom } from '../Concierge.tsx'
 import { glyph, glyphKind, type GlyphFamily } from '../glyphs.ts'
 import { GlyphKey } from '../Hud.tsx'
@@ -164,6 +164,8 @@ export interface FirstWalkCardProps {
   termOpen: boolean
   /** The accessible path: Sloane does this stage's action. */
   onShow(): void
+  /** Passes a step that fills the screen with moving lights (rain mode, ghost view: firstWalk.ts LEAVABLE). */
+  onLeave?(): void
   /** Sloane's spoken voice: called once with each new line. */
   onSay?(text: string): void
   /** Sloane's own card is open (Concierge onOpen): anywhere but a wide window from 60 rem across, where the two stand side by side, this card steps aside until hers closes. */
@@ -206,7 +208,7 @@ function Tick({ className }: { className: string }): JSX.Element {
   )
 }
 
-export function FirstWalkCard({ visible, card, beat, assisting = false, family = 'keyboard', machine = null, overlay, termOpen, onShow, onSay, crowded = false, driving = false, zoom = 1, travelled, offering = false, steps = NONE, done = NONE }: FirstWalkCardProps): JSX.Element | null {
+export function FirstWalkCard({ visible, card, beat, assisting = false, family = 'keyboard', machine = null, overlay, termOpen, onShow, onLeave, onSay, crowded = false, driving = false, zoom = 1, travelled, offering = false, steps = NONE, done = NONE }: FirstWalkCardProps): JSX.Element | null {
   useLang()
   const compact = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const sideways = useSyncExternalStore(SIDEWAYS.subscribe, SIDEWAYS.matches, SIDEWAYS.server)
@@ -237,7 +239,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
   const [stage, setStage] = useState(card.stage)
   /** The step just done, stamped on the card for a moment as the next one comes (none for a step passed over). */
   const [stamp, setStamp] = useState<Stage | null>(null)
-  if (stage !== card.stage) { setStage(card.stage); setWs(0); setMore(false); setStamp(done.includes(stage) ? stage : null) }
+  if (stage !== card.stage) { setStage(card.stage); setWs(0); setMore(false); setStamp(done.includes(stage) && steps.includes(stage) ? stage : null) }
   useEffect(() => {
     if (stamp === null) return
     const t = setTimeout(() => setStamp(null), STAMP_MS)
@@ -387,6 +389,8 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
   const keys = assistControlsOf(card.stage).map((c) => ({ c, g: glyph(c === 'leave' ? 'interact' : c, family) })).filter((k) => k.g !== '')
   const chapters = chaptersOf(steps)
   const doneSet = new Set(done)
+  /** A step of moving lights: said before it starts, with a button that passes it. */
+  const lights = leavable(card.stage) && onLeave !== undefined
   const showButton = (
     <button type="button" onClick={onShow} className={`noir-button ${assisting || offering ? 'is-active walk-assist' : ''}`} data-walk-show data-walk-assist={assisting || undefined} data-walk-offer={offering || undefined}>{card.show}</button>
   )
@@ -452,6 +456,14 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
           <p ref={lineRef} className={`shrink-0 text-[15px] leading-5 text-noir-titanium-100 ${brief ? 'line-clamp-3' : ''}`} style={brief ? { WebkitLineClamp: fit.lines } : undefined} aria-live={foldable ? undefined : 'polite'} data-walk-line>
             <span className="text-noir-titanium-300">{speaker} </span>{line}
           </p>
+          {lights && (
+            <p className="flex shrink-0 items-start gap-2 rounded-noir-control border border-noir-crimson bg-noir-control px-2.5 py-1.5 text-[13px] font-semibold leading-[18px] text-noir-titanium-100" data-walk-lights>
+              <svg viewBox="0 0 16 16" className="mt-px h-4 w-4 shrink-0 text-noir-crimson" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 1.8 15 14.2H1L8 1.8Z" /><path d="M8 6.2v3.6" /><path d="M8 12h.01" />
+              </svg>
+              {tr('walk.lights')}
+            </p>
+          )}
           {aside !== null && !brief && (
             <p className="rounded-noir-control border-s-2 border-noir-crimson bg-noir-control px-2.5 py-1.5 text-[13px] leading-[18px] text-noir-titanium-100" aria-live="polite" data-walk-aside={beat?.why ?? undefined}>
               {aside}
@@ -466,6 +478,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
               <button type="button" onClick={() => setWs((n) => n + 1)} className="noir-button" data-walk-w={card.ws[ws]!.w}>{askW(card.ws[ws]!.w)}</button>
             )}
             {!offering && showButton}
+            {lights && <button type="button" onClick={onLeave} className="noir-button" data-walk-leave>{tr('walk.passLights')}</button>}
             {!brief && chapters.length > 0 && (
               <button type="button" onClick={() => setPathOpen((o) => !o)} aria-expanded={pathOpen} className="noir-button" data-walk-path-button>{tr('walk.path', { open: pathOpen ? 'yes' : 'no' })}</button>
             )}

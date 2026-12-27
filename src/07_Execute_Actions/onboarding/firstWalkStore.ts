@@ -70,27 +70,43 @@ export const FIRST_WALK_STEPS_KEY = 'civic-simulation:first-walk:steps:v1'
 const STEPS_MAX = 32
 const STEP_ID = /^[a-z]{1,16}$/
 
-/** The steps kept, or none for a record that is absent, damaged or foreign (the walk itself drops any id it does not know). */
-export function loadWalkSteps(store: KeyStore | null = browserStore()): readonly string[] {
+/** One list of the record (`done`, or `left`): none for a record that is absent, damaged or foreign. */
+function loadList(field: 'done' | 'left', store: KeyStore | null): readonly string[] {
   if (!store) return []
   let raw: string | null
   try { raw = store.getItem(FIRST_WALK_STEPS_KEY) } catch { return [] }
   if (typeof raw !== 'string' || !raw || raw.length > 1024) return []
   try {
-    const d = JSON.parse(raw) as { v?: unknown; done?: unknown }
+    const d = JSON.parse(raw) as { v?: unknown; done?: unknown; left?: unknown }
     if (!d || typeof d !== 'object' || d.v !== 1 || !Array.isArray(d.done)) return []
+    const list = d[field]
+    if (!Array.isArray(list)) return []
     const out: string[] = []
-    for (const id of d.done) if (typeof id === 'string' && STEP_ID.test(id) && !out.includes(id) && out.length < STEPS_MAX) out.push(id)
+    for (const id of list) if (typeof id === 'string' && STEP_ID.test(id) && !out.includes(id) && out.length < STEPS_MAX) out.push(id)
     return Object.freeze(out)
   } catch { return [] }
 }
 
-/** The steps done so far, kept after each one (an empty list clears the record). */
-export function saveWalkSteps(done: Iterable<string>, store: KeyStore | null = browserStore()): void {
+/** The steps kept, or none for a record that is absent, damaged or foreign (the walk itself drops any id it does not know). */
+export function loadWalkSteps(store: KeyStore | null = browserStore()): readonly string[] {
+  return loadList('done', store)
+}
+
+/** The steps the visitor chose to pass (rain mode, ghost view), kept in the same record; the walk drops any other id. */
+export function loadWalkLeft(store: KeyStore | null = browserStore()): readonly string[] {
+  return loadList('left', store)
+}
+
+/**
+ * The steps done so far, kept after each one, and those the visitor chose to pass (`left`, written only when there
+ * are some); nothing in either clears the record.
+ */
+export function saveWalkSteps(done: Iterable<string>, store: KeyStore | null = browserStore(), left: Iterable<string> = []): void {
   if (!store) return
   const ids = [...done].filter((id) => STEP_ID.test(id)).slice(0, STEPS_MAX)
-  if (ids.length === 0) { clearWalkSteps(store); return }
-  try { store.setItem(FIRST_WALK_STEPS_KEY, JSON.stringify({ v: 1, done: ids })) } catch { /* storage unavailable */ }
+  const passed = [...left].filter((id) => STEP_ID.test(id)).slice(0, STEPS_MAX)
+  if (ids.length === 0 && passed.length === 0) { clearWalkSteps(store); return }
+  try { store.setItem(FIRST_WALK_STEPS_KEY, JSON.stringify(passed.length > 0 ? { v: 1, done: ids, left: passed } : { v: 1, done: ids })) } catch { /* storage unavailable */ }
 }
 
 export function clearWalkSteps(store: KeyStore | null = browserStore()): void {
