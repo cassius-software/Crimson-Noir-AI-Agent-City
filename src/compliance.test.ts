@@ -221,7 +221,7 @@ const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').rep
  * Exactly those calls are taken out of credits.ts before the scan; anything else there that names a real place fails.
  */
 const CREDITS = join('src', '07_Execute_Actions', 'credits.ts')
-const LICENCE_CALLS = /\blicence\('(?:Ontario|Canada|Toronto)', 'https:\/\/[a-z.]+\.ca\/[^']*'\)/g
+const LICENCE_CALLS = /\blicence\('(?:Ontario|Canada|Toronto)', '(?:www|open)\.[a-z.]+\.ca\/[^':]*'\)/g
 
 test('no real place name in anything the product shows: every string in the shipped source is fictional', () => {
   const shipped = [...files(join(ROOT, 'src'))].filter((f) => f !== SELF && !/\.test\.tsx?$/.test(f) && !/\.(md|css)$/.test(f))

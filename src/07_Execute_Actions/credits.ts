@@ -7,16 +7,22 @@
  * Ontario, of Canada and of Toronto) asks for one thing in return: its attribution statement, with a link to the
  * licence where that is possible. The pack carries its attribution lines (region/pack.ts), in the words the compiler
  * gave them; here each line that names one of the three licences becomes that licence's own default statement, word
- * for word, with the sources the line names and a link to the licence, and every other line is kept as it is. A
- * generated map (the lakefront metropolis, the procedural city) names no licence: its own lines say it is invented.
- * Every map, surveyed or not, ends with the same plain notice that it is not a survey and must not guide anyone.
- * Pure: no page, no network, nothing kept.
+ * for word, with the sources the line names and the licence's address, and every other line is kept as it is. The
+ * address is printed as text to read or copy, never as a link: nothing in the page names an address off this machine
+ * (the network lock, 10_Network/airgap.ts, holds every way out to loopback, and its test reads every source for one),
+ * so the licence's own address in words is the link this product can give. A generated map (the lakefront
+ * metropolis, the procedural city) names no licence: its own lines say it is invented. Every map, surveyed or not,
+ * ends with the same plain notice that it is not a survey and must not guide anyone. Pure: no page, no network,
+ * nothing kept.
  * What breaks if it is removed? The credits card has nothing to print, and the surveyed region's licences go unmet.
  */
 import type { RegionPack } from '../01_Initialize_World/region/pack.ts'
 
-/** One line of the credits: its words, and the address of the licence it names, where it names one. */
-export interface CreditLine { text: string; href?: string }
+/**
+ * One line of the credits: its words, and the address the line gives (the licence it names), written without its
+ * scheme as text to read, where it gives one.
+ */
+export interface CreditLine { text: string; address?: string }
 
 /** What the credits card prints: a title, an opening sentence (a surveyed map only), the lines, and the closing notice. */
 export interface Credits {
@@ -26,28 +32,28 @@ export interface Credits {
   notice: string[]
 }
 
-/** One open-data licence: how a line names it, the statement it gives for a product that uses its information, its page. */
-export interface Licence { names: RegExp; statement: string; href: string }
+/** One open-data licence: how a line names it, the statement it asks of a product that uses its information, its page. */
+export interface Licence { names: RegExp; statement: string; address: string }
 
 /**
  * A government's open-data licence, by the government that grants it. These three calls are the one place the product
  * prints a real place's name: the licences ask for their statement word for word (compliance.test.ts takes exactly
  * these calls out of its real-name scan, and nothing else).
  */
-const licence = (grantor: string, href: string): Licence => Object.freeze({
+const licence = (grantor: string, address: string): Licence => Object.freeze({
   names: new RegExp(`Open Government Licence\\s*[–-]\\s*${grantor}\\b`),
   statement: `Contains information licensed under the Open Government Licence – ${grantor}.`,
-  href,
+  address,
 })
 
 /**
- * The three licences a surveyed region's data comes under, each with its own page (the addresses the Ontario law
- * review opened on 26 December 2026).
+ * The three licences a surveyed region's data comes under, each with the address of its own page (the pages the
+ * Ontario law review opened on 26 December 2026), without the scheme: words to read, not a way out of the page.
  */
 export const LICENCES: readonly Licence[] = Object.freeze([
-  licence('Ontario', 'https://www.ontario.ca/page/open-government-licence-ontario'),
-  licence('Canada', 'https://open.canada.ca/en/open-government-licence-canada'),
-  licence('Toronto', 'https://www.toronto.ca/city-government/data-research-maps/open-data/open-data-licence/'),
+  licence('Ontario', 'www.ontario.ca/page/open-government-licence-ontario'),
+  licence('Canada', 'open.canada.ca/en/open-government-licence-canada'),
+  licence('Toronto', 'www.toronto.ca/city-government/data-research-maps/open-data/open-data-licence/'),
 ])
 
 /** The card's words that are not the pack's. */
@@ -59,24 +65,25 @@ export const CREDIT_WORDS = Object.freeze({
   survey: 'The map is not a survey, is not complete or current, and must not be used for navigation or for any safety-critical purpose.',
 })
 
-/** An https address written in a line, and the line without it. */
-const ADDRESS = /\s*(https:\/\/[^\s)]+?)[.,;]?(?=\s|$)/
+/** A web address written in a line (its scheme apart), and the line without it. */
+const ADDRESS = /\s*https?:\/\/([^\s)]+?)[.,;]?(?=\s|$)/
 
 /**
  * A line of the pack as the card prints it. A line naming one of the licences becomes that licence's statement, with
- * the sources the line gives in brackets after it; any other line is kept, and an https address in it becomes its link.
+ * the sources the line gives in brackets after it, and the licence's address; any other line is kept, and a web
+ * address in it is printed apart, without its scheme.
  */
 export function creditLine(line: string): CreditLine {
   const text = line.trim()
   const licence = LICENCES.find((l) => l.names.test(text))
   if (licence) {
     const sources = /\(([^()]+)\)/.exec(text.replace(ADDRESS, ''))?.[1]?.trim().replace(/\.$/, '')
-    return { text: sources ? `${licence.statement} (${sources}.)` : licence.statement, href: licence.href }
+    return { text: sources ? `${licence.statement} (${sources}.)` : licence.statement, address: licence.address }
   }
   const at = ADDRESS.exec(text)
   if (!at) return { text }
   const rest = text.replace(ADDRESS, '').trim()
-  return { text: rest === '' ? at[1] : rest, href: at[1] }
+  return rest === '' ? { text: at[1] } : { text: rest, address: at[1] }
 }
 
 /** The credits for the map the page walks: a region pack, or null for the procedural city. */
@@ -87,7 +94,7 @@ export function creditsOf(pack: Pick<RegionPack, 'attribution'> | null): Credits
     const c = creditLine(line)
     if (c.text !== '' && !lines.some((l) => l.text === c.text)) lines.push(c)
   }
-  const surveyed = lines.some((l) => LICENCES.some((x) => x.href === l.href))
+  const surveyed = lines.some((l) => LICENCES.some((x) => x.address === l.address))
   return {
     title: CREDIT_WORDS.title,
     intro: surveyed ? CREDIT_WORDS.surveyed : '',

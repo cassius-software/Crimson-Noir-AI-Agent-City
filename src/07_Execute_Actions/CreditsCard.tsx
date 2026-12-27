@@ -3,7 +3,8 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the credits card: what the map the page walks is made from, in the words its
- * licences ask for, each with a link to the licence (credits.ts has the words and the why). It opens from `?credits`
+ * licences ask for, each with its licence's address printed to read or copy and never as a link, since the page names
+ * no address off this machine (credits.ts has the words and the why). It opens from `?credits`
  * in the address and from the welcome card's fine print, in every build, over everything, and holds the keyboard while
  * it is open so that no key walks or drives the city behind it. Esc or its button puts it away.
  * What breaks if it is removed? Nothing in the running product credits the open data the surveyed region is built from.
@@ -26,7 +27,7 @@ export function CreditsCard({ credits, onClose }: { credits: Credits; onClose():
 
   // The card has the keyboard while it is open: Esc puts it away, and a key meant for anything outside it (the
   // city's walk, a shortcut) stops here, captured before the city's own handlers hear it. Keys inside the card (Tab,
-  // Enter on a link or the button) do what they do, and stop at the card on their way back up.
+  // Enter on the button, a copy of selected words) do what they do, and stop at the card on their way back up.
   useEffect(() => {
     if (document.pointerLockElement) document.exitPointerLock()
     close.current?.focus()
@@ -59,18 +60,10 @@ export function CreditsCard({ credits, onClose }: { credits: Credits; onClose():
           {credits.lines.map((line) => (
             <li key={line.text} data-credit-line="">
               {line.text}
-              {line.href && (
-                <>
-                  {' '}
-                  <a
-                    href={line.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="break-words text-noir-crimson-tint underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
-                  >
-                    {line.href}
-                  </a>
-                </>
+              {line.address && (
+                <span data-credit-address="" className="mt-0.5 block select-text break-all text-xs text-noir-titanium-300">
+                  {line.address}
+                </span>
               )}
             </li>
           ))}

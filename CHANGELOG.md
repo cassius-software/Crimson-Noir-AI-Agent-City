@@ -67,12 +67,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   and each of its three licences (the Open Government Licence of Ontario, of Canada and of Toronto) asks for its
   attribution statement and a link to the licence; no screen showed them before. The card (`CreditsCard.tsx`, its
   words in `credits.ts`) prints each licence's own default statement word for word, with the sources the pack names
-  and the licence's page, keeps the pack's other lines, and says that no government or data provider endorsed the
-  product and that the map is not a survey and must not guide anyone. The generated metropolis and the procedural city
-  get their own lines and the same notice. It opens from `?credits` and from "Map credits" at the end of the welcome
-  card's fine print, holds the keyboard while open and closes on Esc. The real-name scan takes out exactly the three
-  licence statements and nothing else. `credits.test.ts` (4) is new; in a browser the card showed the three statements
-  with working links on a desktop and a phone, and Esc put it away.
+  and the address of the licence's page, keeps the pack's other lines, and says that no government or data provider
+  endorsed the product and that the map is not a survey and must not guide anyone. The address is printed as words to
+  read or copy, never as a link: the page names no address off this machine, so its network lock stays whole. The
+  generated metropolis and the procedural city get their own lines and the same notice. It opens from `?credits` and
+  from "Map credits" at the end of the welcome card's fine print, holds the keyboard while open and closes on Esc. The
+  real-name scan takes out exactly the three licence statements and nothing else. `credits.test.ts` (4) is new; in a
+  browser the card showed the three statements and their addresses as selectable words, with no link, Esc put it
+  away, and no key reached the city while it was open.
 
 ### Changed
 

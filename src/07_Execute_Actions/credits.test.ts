@@ -4,13 +4,15 @@
 /**
  * Why does this file exist? It holds the credits (credits.ts) and their card (CreditsCard.tsx) to what the surveyed
  * region's three licences ask: the region every build carries (world/pilot.region.json.gz) prints each licence's own
- * statement word for word, with the sources its line names and a link to the licence's page, keeps its other lines,
- * and says it was not endorsed and is not a survey; a line already written with its address keeps it; the generated
- * metropolis and the procedural city name no licence and still say they are not a survey. The card, which Node cannot
- * render, is read as source as the other wiring tests do: a dialog that prints every line with its link (opened in a
- * new tab, with no referrer), closes on Esc and its button, keeps the city's keys from the city while open, and the page
- * opens it from `?credits` and from the welcome card's fine print in every build.
- * What breaks if it is removed? A credit could lose its licence's words or its link, and nobody would notice.
+ * statement word for word, with the sources its line names and the address of the licence's page, keeps its other
+ * lines, and says it was not endorsed and is not a survey; a line already written with its address keeps it; the
+ * generated metropolis and the procedural city name no licence and still say they are not a survey. Every address is
+ * written without its scheme, as words: the page names no address off this machine (10_Network/airgap.test.ts reads
+ * every source for one). The card, which Node cannot render, is read as source as the other wiring tests do: a dialog
+ * that prints every line with its address as selectable words and links nowhere, closes on Esc and its button, keeps
+ * the city's keys from the city while open, and the page opens it from `?credits` and from the welcome card's fine
+ * print in every build.
+ * What breaks if it is removed? A credit could lose its licence's words or its address, and nobody would notice.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -22,14 +24,14 @@ import { METRO } from '../01_Initialize_World/lakefrontPack.ts'
 const root = new URL('../../', import.meta.url)
 const pilot = JSON.parse(gunzipSync(readFileSync(new URL('world/pilot.region.json.gz', root))).toString('utf8')) as { attribution: string[] }
 
-test('the region every build carries prints each licence\'s own statement with its sources and its link, its other lines as they are, and both notices', () => {
+test('the region every build carries prints each licence\'s own statement with its sources and its address, its other lines as they are, and both notices', () => {
   const c = creditsOf(pilot)
   assert.equal(c.title, 'Map data')
   assert.equal(c.intro, CREDIT_WORDS.surveyed)
   assert.deepEqual(c.lines, [
-    { text: 'Contains information licensed under the Open Government Licence – Ontario. (Ontario Road Network; Ontario Hydro Network.)', href: 'https://www.ontario.ca/page/open-government-licence-ontario' },
-    { text: 'Contains information licensed under the Open Government Licence – Canada. (Statistics Canada, Open Database of Buildings.)', href: 'https://open.canada.ca/en/open-government-licence-canada' },
-    { text: 'Contains information licensed under the Open Government Licence – Toronto.', href: 'https://www.toronto.ca/city-government/data-research-maps/open-data/open-data-licence/' },
+    { text: 'Contains information licensed under the Open Government Licence – Ontario. (Ontario Road Network; Ontario Hydro Network.)', address: 'www.ontario.ca/page/open-government-licence-ontario' },
+    { text: 'Contains information licensed under the Open Government Licence – Canada. (Statistics Canada, Open Database of Buildings.)', address: 'open.canada.ca/en/open-government-licence-canada' },
+    { text: 'Contains information licensed under the Open Government Licence – Toronto.', address: 'www.toronto.ca/city-government/data-research-maps/open-data/open-data-licence/' },
     { text: 'Geometry only: every name in this region is fictional, and no source endorses this product.' },
   ])
   assert.deepEqual(c.notice, [
@@ -37,7 +39,7 @@ test('the region every build carries prints each licence\'s own statement with i
     'The map is not a survey, is not complete or current, and must not be used for navigation or for any safety-critical purpose.',
   ])
   // Every licence the region's data comes under is credited, once.
-  for (const l of LICENCES) assert.equal(c.lines.filter((x) => x.href === l.href).length, 1, l.statement)
+  for (const l of LICENCES) assert.equal(c.lines.filter((x) => x.address === l.address).length, 1, l.statement)
 })
 
 test('a line already written with its address, or with a hyphen for the dash, gives the same statement; another licence\'s line keeps its words and its address', () => {
@@ -54,12 +56,15 @@ test('a line already written with its address, or with a hyphen for the dash, gi
     'Contains information licensed under the Open Government Licence – Toronto. (City of Toronto building outlines, received through the Open Database of Buildings.)',
     'Data provided by a municipality, under the Creative Commons by 4.0 licence; changes were made.',
   ])
-  assert.deepEqual(c.lines.map((l) => l.href), [...LICENCES.map((l) => l.href), 'https://creativecommons.org/licenses/by/4.0/'])
-  // The same licence twice is credited once; an address alone is its own text; a blank line is dropped.
+  assert.deepEqual(c.lines.map((l) => l.address), [...LICENCES.map((l) => l.address), 'creativecommons.org/licenses/by/4.0/'])
+  // The same licence twice is credited once; an address alone is its own text; a blank line is dropped; an address is
+  // printed without its scheme, http or https, and without the stop after it.
   assert.equal(creditsOf({ attribution: [written[0], written[0], ' '] }).lines.length, 1)
-  assert.deepEqual(creditLine('https://example.org/terms'), { text: 'https://example.org/terms', href: 'https://example.org/terms' })
+  assert.deepEqual(creditLine('https://example.org/terms'), { text: 'example.org/terms' })
+  assert.deepEqual(creditLine('Terms at http://example.org/terms.'), { text: 'Terms at', address: 'example.org/terms' })
   assert.deepEqual(creditLine('Plain words, no licence.'), { text: 'Plain words, no licence.' })
-  for (const l of LICENCES) assert.match(l.href, /^https:\/\/[a-z.]+\.ca\//)
+  for (const l of LICENCES) assert.match(l.address, /^(?:www|open)\.[a-z.]+\.ca\/[^:]*$/)
+  for (const line of creditsOf({ attribution: written }).lines) assert.doesNotMatch(`${line.text} ${line.address}`, /:\/\//)
 })
 
 test('a generated map names no licence and keeps its own lines; the procedural city says it is invented; both say they are not a survey', () => {
@@ -73,13 +78,14 @@ test('a generated map names no licence and keeps its own lines; the procedural c
   assert.ok(creditsAsked('?credits') && creditsAsked('?map=lakefront&credits=1') && !creditsAsked('?soundcheck') && !creditsAsked(''))
 })
 
-test('the card prints every line with its link in a new tab, closes on Esc and its button, holds the keys while open, and the page opens it from ?credits and the welcome card', () => {
+test('the card prints every line with its address as words and links nowhere, closes on Esc and its button, holds the keys while open, and the page opens it from ?credits and the welcome card', () => {
   const card = readFileSync(new URL('src/07_Execute_Actions/CreditsCard.tsx', root), 'utf8')
   assert.match(card, /role="dialog"/)
   assert.match(card, /aria-modal="true"/)
   assert.match(card, /credits\.lines\.map\(/)
   assert.match(card, /credits\.notice\.map\(/)
-  assert.match(card, /target="_blank"\n\s+rel="noopener noreferrer"/)
+  assert.match(card, /<span data-credit-address="" className="[^"]*\bselect-text\b[^"]*">\n\s+\{line\.address\}/)
+  assert.doesNotMatch(card, /<a\b|\bhref=|\btarget=|window\.open/, 'no link: the page names no address off this machine')
   assert.match(card, /e\.key === 'Escape'/)
   assert.match(card, /window\.addEventListener\('keydown', guard, true\)/)
   assert.match(card, /window\.removeEventListener\('keydown', guard, true\)/)
