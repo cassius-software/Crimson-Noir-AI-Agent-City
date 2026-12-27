@@ -3052,7 +3052,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The sound check (?soundcheck), over everything from the first render: a city that never starts can still
           say what its device plays. */}
       {soundCheck && <SoundCheckCard host={soundHost} onClose={closeSoundCheck} />}
-      {creditsOpen && <CreditsCard credits={mapCredits} onClose={closeCredits} />}
+      {/* One card at a time: each holds the focus, so the credits wait for the sound check to go. */}
+      {creditsOpen && !soundCheck && <CreditsCard credits={mapCredits} onClose={closeCredits} />}
     </main>
   )
 }

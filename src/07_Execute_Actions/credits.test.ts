@@ -116,7 +116,7 @@ test('the card prints every line with its address as words and links nowhere, cl
   const app = readFileSync(new URL('src/App.tsx', root), 'utf8')
   assert.match(app, /useState\(\(\) => creditsAsked\(window\.location\.search\)\)/)
   assert.match(app, /setMapCredits\(creditsOf\(region\)\)/)
-  assert.match(app, /\{creditsOpen && <CreditsCard credits=\{mapCredits\} onClose=\{closeCredits\} \/>\}/)
+  assert.match(app, /\{creditsOpen && !soundCheck && <CreditsCard credits=\{mapCredits\} onClose=\{closeCredits\} \/>\}/, 'one card at a time: each holds the focus')
   assert.match(app, /onCredits=\{openCredits\}/)
   const concierge = readFileSync(new URL('src/07_Execute_Actions/Concierge.tsx', root), 'utf8')
   // The fine print shows the way in wherever it shows the ORC Notice: on the card and in the full list.
