@@ -35,9 +35,12 @@ const LONGEST = 160
 
 const PEOPLE = '(?:people|pedestrians|persons|folks|humans|citizens|residents|inhabitants|passers-?by|ppl)'
 const VEHICLES = '(?:cars|vehicles)'
-/** The city itself, however it is called, and now, however it is said: words that leave a question about it the same. */
-const WHERE = String.raw`(?:in|on|around|across|about|of) (?:the|this|your|these) (?:whole |entire )?(?:city|town|place|map|area|streets?|roads?)|in (?:crimson noir|agent city|here|total)|there|here|around|about|out|outside`
-const WHEN = String.raw`(?:right |just )?now|at (?:the|this) moment|currently|at present|today|tonight|this (?:morning|afternoon|evening)|exactly|roughly|altogether|overall|please|pls|then|sloane`
+/**
+ * The city itself, however it is called, and now, however it is said: words that leave a question about it the same. One
+ * street of it is not it ("how many cars are on this street?"): the screen counts the whole city and no part of it.
+ */
+const WHERE = String.raw`(?:in|on|around|across|about|of) (?:(?:the|this|your) (?:whole |entire )?(?:city|town|place|map)|(?:the|these|your) (?:streets|roads)|the (?:street|road))|in (?:crimson noir|agent city|here|total)|there|here|around|about|out|outside`
+const WHEN = String.raw`(?:right |just )?now|at (?:the|this) (?:moment|hour|time)|currently|at present|today|tonight|this (?:morning|afternoon|evening)|exactly|roughly|altogether|overall|please|pls|then|sloane`
 const IDLE = String.raw`(?:,? (?:${WHERE}|${WHEN}))*`
 /** The same, with the verb of a count anywhere among them: "people are there", "people there are in the city". */
 const ARE = String.raw`(?:,? (?:are|r|is|${WHERE}|${WHEN}))*`
@@ -47,25 +50,33 @@ const TELL = String.raw`(?:(?:just )?(?:tell|show|give) me|say|let me know|(?:do
 const WHATS = String.raw`wh?at(?:'?s| is| are)?`
 const HOW_MANY = String.raw`(?:how many|(?:${WHATS} )?(?:the )?(?:total |current |exact )?(?:number|count) of)`
 const ME = String.raw`(?:am i|are we|i am|we are|i'?m|we're)`
+/** Who a part of the crowd is asked of: how many people, or whether anyone at all ("is anyone waiting at the lights?"), which the count answers too. */
+const WHO = String.raw`(?:${HOW_MANY} ${PEOPLE}${ARE}|(?:is|are)(?: there)? (?:anyone|anybody|someone|somebody|(?:any |many |a lot of |lots of )?${PEOPLE})(?: (?:still|already))?${IDLE})`
+const WAITING = String.raw`(?:waiting|stopped|standing|stuck)(?: (?:at|for|by) (?:the |a )?(?:(?:red|traffic) )*(?:lights?|signals?|crosswalks?|crossings?)(?: to change)?| to cross(?: (?:the |a )?(?:streets?|roads?))?)?`
+const CROSSING = String.raw`(?:(?:on|using) (?:the |a )?(?:zebra )?(?:crosswalks?|crossings?)|crossing(?: (?:the |a )?(?:streets?|roads?))?)`
+const DAYPART = String.raw`(?:day|night|day ?time|night ?time|dawn|morning|noon|midday|afternoon|evening|midnight)`
 
 const ask = (body: string): RegExp => new RegExp(String.raw`^${OPEN}(?:${TELL}[, ]+)?(?:${body})${IDLE}$`, 'i')
 
 /** The forms, a narrower count before a wider one ("how many people are waiting" before "how many people are there"). */
 const FORMS: readonly (readonly [ScreenFact, RegExp])[] = [
-  ['time', ask(String.raw`${WHATS} the (?:current |local |city |city's )?(?:time|hour)(?: of (?:the )?day)?|what (?:time|hour)(?: of (?:the )?day)? (?:is it|it is|do you have|have you got)|(?:do you have|have you got|you got|got) the time|what about the time|is it (?:still |already )?(?:day|night|day ?time|night ?time|morning|afternoon|evening|late|early)(?: yet| already| still)?`)],
+  ['time', ask(String.raw`${WHATS} the (?:current |local |city |city's )?(?:time|hour)(?: of (?:the )?day)?|what (?:time|hour)(?: of (?:the )?day)? (?:is it|it is|do you have|have you got)|(?:do you have|have you got|you got|got) the time|what about the time|is it (?:still |already )?(?:${DAYPART}|late|early)(?: yet| already| still)?|is it (?:closer|nearer) to ${DAYPART}(?: (?:or|than)(?: to)? ${DAYPART})?`)],
   ['time', new RegExp(String.raw`^${OPEN}${TELL}[, ]+the (?:current |city )?time(?: of day)?${IDLE}$|^and the time${IDLE}$`, 'i')],
   ['place', ask(String.raw`where(?:abouts)? ${ME}(?: (?:at|standing))?|(?:what|which) (?:street|road|avenue|corner|crossing|intersection|district|area|neighbou?rhood|part of (?:the )?(?:city|town)|quarter|block) (?:is this|this is|${ME})(?: (?:standing )?(?:on|in|at|near))?|${WHATS} (?:this|my) (?:street|road|district|area|neighbou?rhood|location|position)(?: called)?|${WHATS} the name of this (?:street|road|district|area|neighbou?rhood)`)],
-  ['waiting', ask(String.raw`${HOW_MANY} ${PEOPLE}${ARE} (?:waiting|stopped|standing|stuck)(?: (?:at|for|by) (?:the |a )?(?:(?:red|traffic) )*(?:lights?|signals?|crosswalks?|crossings?)(?: to change)?| to cross(?: (?:the |a )?(?:streets?|roads?))?)?`)],
-  ['crossing', ask(String.raw`${HOW_MANY} ${PEOPLE}${ARE} (?:(?:on|using) (?:the |a )?(?:zebra )?(?:crosswalks?|crossings?)|crossing(?: (?:the |a )?(?:streets?|roads?))?)`)],
-  ['working', ask(String.raw`${HOW_MANY} ${PEOPLE}${ARE} (?:(?:working|at work|at (?:their|the) desks?)(?: (?:indoors|inside|in (?:the )?(?:offices?|workplaces?|buildings?)))?|indoors|inside)|how many ${PEOPLE} work (?:here|indoors|inside|in (?:the|this) (?:city|town|place))`)],
-  ['busy', ask(String.raw`(?:${HOW_MANY} ${PEOPLE} and (?:how many )?${VEHICLES}|${HOW_MANY} ${VEHICLES} and (?:how many )?${PEOPLE})${ARE}|is it (?:very |really |that )?(?:busy|crowded)|(?:is the (?:city|town|place|street)|are the (?:streets|roads)) (?:very |really |that )?(?:busy|crowded|packed|full|quiet|empty)|how (?:busy|crowded) (?:is it|it is)|how (?:busy|crowded|packed|full|quiet|empty) (?:(?:is|are) (?:the|this) (?:city|town|place|streets?|roads?)|(?:the|this) (?:city|town|place|streets?|roads?) (?:is|are))`)],
+  ['waiting', ask(String.raw`${WHO} ${WAITING}`)],
+  ['crossing', ask(String.raw`${WHO} ${CROSSING}`)],
+  ['working', ask(String.raw`${WHO} (?:(?:working|at work|at (?:their|the) desks?)(?: (?:indoors|inside|in (?:the )?(?:offices?|workplaces?|buildings?)))?|indoors|inside)|how many ${PEOPLE} work (?:here|indoors|inside|in (?:the|this) (?:city|town|place))`)],
+  ['busy', ask(String.raw`(?:are|is)(?: there)? more (?:${PEOPLE} (?:or|than) ${VEHICLES}|${VEHICLES} (?:or|than) ${PEOPLE})${ARE}|(?:${HOW_MANY} ${PEOPLE} and (?:how many )?${VEHICLES}|${HOW_MANY} ${VEHICLES} and (?:how many )?${PEOPLE})${ARE}|is it (?:very |really |that )?(?:busy|crowded)|(?:is the (?:city|town|place|street)|are the (?:streets|roads)) (?:very |really |that )?(?:busy|crowded|packed|full|quiet|empty)|how (?:busy|crowded) (?:is it|it is)|how (?:busy|crowded|packed|full|quiet|empty) (?:(?:is|are) (?:the|this) (?:city|town|place|streets?|roads?)|(?:the|this) (?:city|town|place|streets?|roads?) (?:is|are))`)],
   ['people', ask(String.raw`${HOW_MANY} ${PEOPLE}${ARE}(?: (?:live|living|walking|walking around|out and about)${ARE})?|are there (?:many|a lot of|lots of) ${PEOPLE}|${WHATS} the population|how (?:big|large) is the (?:crowd|population)`)],
   ['vehicles', ask(String.raw`${HOW_MANY} ${VEHICLES}${ARE}(?: (?:driving|driving around|moving)${ARE})?|are there (?:many|a lot of|lots of) ${VEHICLES}|how much traffic${ARE}|is there (?:much|a lot of|lots of) traffic|how(?:'?s| is) (?:the )?traffic|is (?:the )?traffic (?:very |really |that )?(?:heavy|light|bad|busy|slow)(?: or (?:heavy|light|not))?`)],
   ['speed', ask(String.raw`how fast (?:${ME}(?: (?:going|driving|moving|travell?ing))?|is (?:the|my|our) car (?:going|driving|moving|travell?ing))|${WHATS} (?:my|our|the|the car's) (?:current )?speed|what speed ${ME} (?:going|doing|driving|driving at|at)`)],
   ['quality', ask(String.raw`${WHATS} (?:the|my) (?:current )?(?:picture|graphics|image|visual) (?:quality|tier|settings?)(?: (?:set )?(?:to|at))?|what are (?:the|my) graphics(?: set)? (?:to|at|on)|what (?:(?:picture|graphics|image|visual) )?(?:quality|graphics|tier)(?: tier| level| settings?)? (?:${ME}|is (?:it|this|the city|the picture))(?: (?:on|at|in|using|running|running at|running on|set to))?`)],
   ['frames', ask(String.raw`${WHATS} (?:my|the|our) (?:current )?(?:frame ?rate|fps|frames (?:a|per) second)|(?:how many|what) (?:fps|frame ?rate|frames (?:a|per) second)(?: (?:${ME}|do i|do we|is (?:it|this|the city))(?: (?:getting|have|get|at|on|running|running at|doing))?)?`)],
-  ['model', ask(String.raw`(?:what|which)(?: (?:kind|sort|type) of)?(?: (?:ai|language|local))* (?:model|ai|llm) (?:are you|you are|do you (?:use|run|run on)|you (?:use|run on)|(?:are you|you are|you're) (?:using|running|running on|powered by|based on|built on)|(?:powers|runs) you|is (?:answering|behind you|powering you))|what (?:are you|do you) (?:running|run) on|${WHATS} your model`)],
+  ['model', ask(String.raw`(?:what|which)(?: (?:kind|sort|type) of)?(?: (?:ai|language|local))* (?:model|ai|llm) (?:are you|you are|do you (?:use|run|run on)|you (?:use|run on)|(?:are you|you are|you're) (?:using|running|running on|powered by|based on|built on)|(?:powers|runs) you|is (?:answering|behind you|powering you))|what (?:are you|do you) (?:running|run) on|${WHATS} your model|(?:do you run|are you(?: running)?) (?:local|locally|(?:on|in) (?:my|this) (?:own )?(?:computer|device|machine|phone|tablet|laptop|pc|browser|page))`)],
 ]
+
+/** Whether more people wait or cross: the two counts answer it. */
+const WAIT_OR_CROSS = ask(String.raw`(?:are|is)(?: there)? more ${PEOPLE} (?:${WAITING} (?:or|than) ${CROSSING}|${CROSSING} (?:or|than) ${WAITING})`)
 
 /** What one question asks for, or null when it is none of the forms. */
 const factOf = (said: string): ScreenFact | null => FORMS.find(([, re]) => re.test(said))?.[0] ?? null
@@ -81,6 +92,7 @@ export function screenAsk(text: string): readonly ScreenFact[] | null {
   if (said === '' || said.length > LONGEST) return null
   const whole = factOf(said)
   if (whole !== null) return [whole]
+  if (WAIT_OR_CROSS.test(said)) return ['waiting', 'crossing']
   const parts = said.split(/\s*[?!.;,]+(?:\s+|$)|\s+(?:and|plus)\s+/i).map(plain).filter((p) => p !== '')
   if (parts.length < 2 || parts.length > ASKS_MAX) return null
   const facts = parts.map(factOf)

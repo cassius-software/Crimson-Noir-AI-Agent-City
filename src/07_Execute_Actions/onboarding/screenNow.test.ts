@@ -86,6 +86,7 @@ test('factLine: each plain question answered in one sentence from the list, whic
     [['frames'], 'The picture runs at 58 frames a second.'],
     [['model'], 'When we talk, my words come from the model site-model.gguf, which runs on this device.'],
     [['time', 'people'], 'It is 21:40 in the city. There are 1,204 people in the city right now.'],
+    [['waiting', 'crossing'], 'There are 27 people waiting at lights in the city right now. There are 9 people on crosswalks in the city right now.'],
   ]
   for (const [facts, line] of said) {
     assert.equal(factLine(facts, NIGHT), line)
@@ -96,7 +97,7 @@ test('factLine: each plain question answered in one sentence from the list, whic
   assert.equal(factLine(['speed'], car), 'You are driving at 48 km/h.')
   assert.equal(factLine(['place'], car), 'You are driving at Harbour · 3rd Ave & 5th St.')
   assert.equal(factLine(['quality'], car), 'The picture quality is Ultra.')
-  assert.equal(factLine(['model'], car), 'When we talk, my words come from the model claude-opus-5-5.')
+  assert.equal(factLine(['model'], car), 'When we talk, my words come from the model claude-opus-5-5, which does not run on this device.')
   // One and none, in plain words.
   const quiet: ScreenNow = { ...NIGHT, people: 1, vehicles: 0, waiting: 1, crossing: 0, working: 1, fps: 1 }
   assert.equal(factLine(['busy'], quiet), 'There is 1 person in the city and no vehicles in the streets right now.')
@@ -176,6 +177,8 @@ test('figuresIn: an hour in words, or one the words after it place in the day, i
   assert.deepEqual(figuresIn('five thirty, twenty-one forty, twenty one forty five, nine oh five, twelve ten.').times, [at(5, 30), at(21, 40), at(21, 45), at(9, 5), at(12, 10)])
   assert.deepEqual(figuresIn("9 in the evening, 5:30 in the afternoon, eight tonight, two at night, 12 at night, nine o'clock in the morning, five thirty this afternoon, 21:40 PM.").times,
     [at(9, null, 'pm'), at(5, 30, 'pm'), at(8, null, 'pm'), at(2, null, 'am'), at(12, null, 'am'), at(9, null, 'am'), at(5, 30, 'pm'), at(21, 40, 'pm')])
+  // What a clock is said to read is an hour.
+  assert.deepEqual(figuresIn('The clock reads 9. The city clock strikes twelve, and the clock has 12 numbers.').times, [at(9, null), at(12, null)])
   // A comma, a stop or a greater word between them, and they are two numbers or one.
   assert.deepEqual(figuresIn('nine, forty. Two hundred twenty people, one twenty thousand, sixty ten, 30 in the evening.').numbers, [9, 40, 220, 21000, 70, 30])
   assert.deepEqual(figuresIn('nine, forty. Two hundred twenty people, sixty ten, 30 in the evening. It is 9. In the evening it dims.').times, [])
@@ -230,6 +233,8 @@ test('ungrounded: the clock\'s time passes in any honest form, and any other tim
   assert.equal(ungrounded('It is five thirty in the afternoon, as you can see.', dawn, '', 'what time is it?'), 'the time 5:30pm')
   assert.equal(ungrounded('It is 5:30 tonight.', dawn), 'the time 5:30pm')
   assert.equal(ungrounded('It is 21:40 PM.', NIGHT), null, 'the 24-hour clock with its half said twice is still the time')
+  assert.equal(ungrounded('The city clock strikes twelve, and the lights come on.', { ...NIGHT, clock: '12:20' }), null)
+  assert.equal(ungrounded('The clock reads 7.', NIGHT), 'the time 7', 'an hour is an hour however small')
   // Asked the time, a number that counts something is that, and no hour.
   assert.equal(ungrounded('It is 21:40, and I can send sub-agents to the sixteen workplaces.', NIGHT, '', 'what time is it?'), null)
   // An ordinal is never an hour (the place's own crossing), and one of ten or more is a count like any other.
@@ -325,12 +330,16 @@ test('ungrounded: a count of the whole city said of one place, or of nothing, is
     ['There are 96 cars in this sector of the city.', 96], ['There are 320 people at work in this building.', 320], ['There are 1,204 people downtown.', 1204],
     // The person's own place, by the district's name or a street of the crossing.
     ['There are 96 vehicles on the streets of Harbour.', 96], ['27 people are waiting on the 3rd Ave & 5th St.', 27], ['There are 27 people waiting at lights on 5th Street.', 27],
+    // The place in front of the count: the phrase the sentence opens with, or the one that has it.
+    ['At Harbour, there are 27 people waiting.', 27], ['At this intersection, 27 people are waiting at lights.', 27], ['On 3rd Ave & 5th St, there are 96 vehicles.', 96], ['Around you, 27 people wait at the lights.', 27], ['Harbour has 27 people waiting at lights.', 27],
     // An address made of a count, and a count that says of nothing what it counts.
     ['You are at 1204 Harbour, near the water, in the city.', 1204], ['The city says 1,204.', 1204],
     // The person's own speed, said of the traffic.
     ['The traffic is moving at 48 km/h.', 48],
     // A part of the people, said of the vehicles before it.
     ['There are 96 vehicles on the road, and 27 are waiting at the lights.', 27],
+    // What passes in an hour is not what is there now.
+    ['The city sees 96 vehicles per hour.', 96], ['1,204 people an hour cross the city.', 1204],
     // A figure about the city that counts nothing of it, and one in another unit of speed.
     ['The city hums 310,000 songs a minute.', 310000], ['You are doing 30 mph.', 30],
   ] as const) assert.equal(ungrounded(reply, car), `the number ${stray}`, reply)
@@ -342,7 +351,15 @@ test('ungrounded: a count of the whole city said of one place, or of nothing, is
     'There are 96 vehicles on the road.', '27 people are waiting at the light.', 'You are at a busy corner of the city, one of 1,204 people.', 'You are at Harbour, on 3rd Ave, with 1,204 people in all and 96 vehicles in the streets.',
     'This street is quiet. The city has 1,204 people.', 'You are doing 48 km/h on 3rd Ave.', 'Your car is at 48 km/h.', 'There are 1,204 people in the city, and 27 are waiting at the lights.', 'Workplaces: 16, people at work: 320.',
     'The sixteen workplaces hold 320 people.', 'There are 96 cars on the city\'s streets.',
+    'In the city, 27 people are waiting at lights.', 'On foot at Harbour, you share the city with 1,204 people.', "You're at Harbour with 96 vehicles in the streets.", 'On the roads, 96 vehicles are moving.', 'Right now at 21:40, 1,204 people are out.',
   ]) assert.equal(ungrounded(ok, car), null, ok)
+  // Asked about one place, a count that does not say it is the whole city's is an answer about that place.
+  for (const asked of ['how many people are at this intersection?', 'How many people live in Harbour?', 'how many people are near me?']) {
+    assert.equal(ungrounded('There are 27 people standing at traffic lights.', NIGHT, '', asked), 'the number 27', asked)
+    assert.equal(ungrounded('I know the whole city and no part of it. There are 1,204 people in all, 27 of them waiting in the city.', NIGHT, '', asked), null, asked)
+  }
+  assert.equal(ungrounded('There are 96 cars on the street.', NIGHT, '', 'how many cars are on this street?'), 'the number 96')
+  assert.equal(ungrounded('There are 96 cars on the streets of the city.', NIGHT, '', 'how many cars are on this street?'), null)
   // Asked how many people the person passed, the whole city's count is still hers to say as that.
   assert.equal(ungrounded('I do not count who you pass. The city has 1,204 people.', NIGHT, '', 'how many people did I pass today?'), null)
   assert.equal(ungrounded('At 30 mph or so.', NIGHT, '', 'how fast am I going?'), 'the number 30')

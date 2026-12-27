@@ -170,7 +170,7 @@ function factSaid(fact: ScreenFact, n: ScreenNow): string | null {
     case 'speed': return n.onFoot ? 'You are on foot, and your screen shows a speed only at the wheel.' : `You are driving at ${said(n.speedKmh)} km/h.`
     case 'quality': return n.quality === '' ? null : `The picture quality is ${n.quality}${n.auto ? ', chosen automatically' : ''}.`
     case 'frames': return n.fps === 0 ? null : `The picture runs at ${said(n.fps)} ${n.fps === 1 ? 'frame' : 'frames'} a second.`
-    case 'model': return n.model === null ? null : `When we talk, my words come from the model ${n.model}${n.local ? ', which runs on this device' : ''}.`
+    case 'model': return n.model === null ? null : `When we talk, my words come from the model ${n.model}${n.local ? ', which runs on this device' : ', which does not run on this device'}.`
     default: return countLine(n, fact)
   }
 }
@@ -265,10 +265,15 @@ function spoken(raw: readonly string[], words: readonly string[], i: number): { 
 const OCLOCK = /^o['’]clock\b\s*/
 const DAYPART = /^(?:(am|pm)|(?:in the|this) (morning|afternoon|evening)|(?:at )?(night|tonight))\b/
 
-/** A figure as the words after it make it: a number they turn into a clock time, or a time they put in one half of the day. */
+/** What a clock is said to read is an hour ("the clock reads 9", "the city clock strikes twelve"). */
+const READS = /\bclock (?:now |just |has )?(?:reads|says|shows|strikes|struck|is at|stands at)$/
+
+/** A figure as the words around it make it: a number that they turn into a clock time, or a time that they put in one half of the day. */
 function onClock(f: Figure, raw: readonly string[], words: readonly string[]): Figure {
   const hour = f.time?.hour ?? (f.kind === 'number' && f.unit === '' && Number.isInteger(f.value) && f.value <= 24 ? f.value : null)
-  if (hour === null || CLOSED.test(raw[f.to])) return f
+  if (hour === null) return f
+  if (f.time === null && READS.test(words.slice(Math.max(0, f.from - 4), f.from).join(' '))) return { ...f, kind: 'time', value: 0, time: { hour, minute: null, half: null } }
+  if (CLOSED.test(raw[f.to])) return f
   const after = words.slice(f.to + 1, f.to + 5).join(' ')
   const day = DAYPART.exec(after.replace(OCLOCK, ''))
   if (day === null && !OCLOCK.test(after)) return f
@@ -498,19 +503,42 @@ function namesIn(place: string): RegExp | null {
   return new RegExp(String.raw`(?:^|\s)(?:${forms.join('|')})(?:\s|['’]|$)`)
 }
 
+/** How a phrase of place opens. */
+const AT = /^(?:here|at|in|on|near|around|along|by|down|outside)$/
+
+/**
+ * The phrase of place a sentence opens with, up to its first mark if that is a comma ("At Harbour, there are..."): it is
+ * said of every count after it. Empty where the sentence opens with anything else, one with a verb of its own among them.
+ */
+function openedAt(r: Reading): string {
+  const first = r.words.findIndex((w) => w !== '')
+  const end = r.raw.findIndex((w, i) => i >= first && CLOSED.test(w))
+  if (first < 0 || end < 0 || !r.raw[end].endsWith(',') || !AT.test(r.words[first])) return ''
+  const phrase = r.words.slice(first, end + 1).join(' ')
+  return /\b(?:is|are|was|were|has|have)\b|\b(?:i|you|we|they|it) \S/.test(phrase) ? '' : phrase
+}
+
 /**
  * Whether the words around a count put it in one place, where the screen has no count to give: near the person, on a
  * street of their crossing or in their district (`names`), or at one place of the city's many ("on your crosswalk",
  * "this street is busy with 24 vehicles", "an intersection where 799 people..."). The words after the count say so
- * before those in front of it, and the nearest first: "this street, in a city of 1,204 people" is about the city.
+ * before those in front of it, those of its own clause before the phrase the sentence opens with (`opened`), and the
+ * nearest first: "this street, in a city of 1,204 people" is about the city.
  */
-function inOnePlace(after: readonly string[], before: readonly string[], names: RegExp | null): boolean {
-  const said = after.join(' ')
-  if (NEAR.test(said) || names?.test(said) === true) return true
-  const place = [...said.matchAll(PLACES)][0] ?? [...before.join(' ').matchAll(PLACES)].at(-1)
-  return place !== undefined && place[1] === undefined
+function inOnePlace(after: readonly string[], before: readonly string[], opened: string, names: RegExp | null): boolean {
+  /** One place (true), the whole city (false), or neither named (null). */
+  const says = (words: string, nearest: 0 | -1): boolean | null => {
+    if (NEAR.test(words) || names?.test(words) === true) return true
+    const place = [...words.matchAll(PLACES)].at(nearest)
+    return place === undefined ? null : place[1] === undefined
+  }
+  return says(after.join(' '), 0) ?? (after.some((w) => /^(?:streets|roads)$/.test(w)) ? false : says(before.join(' '), -1) ?? says(opened, -1) ?? false)
 }
 
+/** A count of what passes in a time ("36 vehicles per hour"), which the screen does not hold: it counts what is there now. */
+const RATE = /\b(?:per|an?) (?:second|minute|hour|day|night|week|month|year)\b/
+/** Words that say of a count that it is the whole city's, to a question about one place of it. */
+const EVERYWHERE = /^(?:city|town|total|all|altogether|overall|streets|roads)$/
 /** Who else may be said to move at a speed: the one on the screen is the person's own car's. */
 const OTHERS = /^(?:traffic|cars|vehicles|automobiles|everyone|people|pedestrians|crowds?|agents)$/
 
@@ -521,9 +549,10 @@ const OTHERS = /^(?:traffic|cars|vehicles|automobiles|everyone|people|pedestrian
  * nothing, and where the question was narrower than the noun ("how many are at work?" "143 people"; "how many cars did
  * I pass?" "96 cars"), unless the clause says that the count is the whole city's and not what someone in it did.
  * A count that its words put in one place (inOnePlace; `names` are the person's own, namesIn), and a speed said of
- * anyone but the person, is something the list does not hold.
+ * anyone but the person, is something the list does not hold. So is a count that answers a question about one place
+ * (`here`: "how many people are at this intersection?") and does not say that it is the whole city's.
  */
-function countedBy(r: Reading, k: number, sought: readonly Counted[] | null, names: RegExp | null): readonly Counted[] | null {
+function countedBy(r: Reading, k: number, sought: readonly Counted[] | null, names: RegExp | null, here = false): readonly Counted[] | null {
   const f = r.figures[k]
   const before = clause(r, k, -1)
   const speed = (): readonly Counted[] => (before.some((w) => OTHERS.test(w)) ? ['other'] : ['speed'])
@@ -538,7 +567,8 @@ function countedBy(r: Reading, k: number, sought: readonly Counted[] | null, nam
   const noun = nounNear(after)
   const unlisted = sought?.[0] === 'other' && before.some((w) => /^(?:you|i|we)$/.test(w))
   const narrower = unlisted || ![...after, ...before].some((w) => WHOLE.test(w)) ? sought : null
-  const placed = (what: readonly Counted[]): readonly Counted[] => (inOnePlace(after, before, names) ? ['other'] : what)
+  const placed = (what: readonly Counted[]): readonly Counted[] =>
+    inOnePlace(after, before, openedAt(r), names) || RATE.test(after.join(' ')) || (here && ![...after, ...before].some((w) => EVERYWHERE.test(w))) ? ['other'] : what
   // The list's vehicles are all of them: a clause that singles some out counts something else.
   if (noun === 'vehicles') return after.some((w) => /^(?:wait(?:ing)?|parked|stopped)$/.test(w)) || narrower?.[0] === 'other' ? ['other'] : placed(['vehicles'])
   if (noun !== null && noun !== 'people') return noun === 'working' ? placed([noun]) : [noun]
@@ -666,6 +696,7 @@ export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''):
   const outright = about && HOW_MANY.test(asked)
   const timed = WHAT_TIME.test(asked)
   const sought = outright ? soughtIn(asked) : null
+  const here = outright && inOnePlace(read(asked).words, [], '', names)
   for (const sentence of sentences(reply)) {
     const r = read(sentence)
     const city = about || CITY_NOUN.test(sentence) || THE_CITY.test(sentence)
@@ -678,7 +709,7 @@ export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''):
         if (given.some((g) => g.f.time !== null && g.f.time.hour === t.hour && (t.minute === null || g.f.time.minute === t.minute))) continue
         return `the time ${t.hour}${t.minute === null ? '' : `:${String(t.minute).padStart(2, '0')}`}${t.half ?? ''}`
       }
-      const what = f.kind === 'ordinal' ? null : countedBy(r, k, sought, names)
+      const what = f.kind === 'ordinal' ? null : countedBy(r, k, sought, names, here)
       // Asked the time, a number that counts nothing and could be an hour is one: the clock's, or not said.
       if (f.kind === 'number' && timed && what === null && v <= 24 && Number.isInteger(v)) {
         if (clocked && (onTheClock({ hour: v, minute: null, half: null }, hour, minute) || v === minute)) continue
