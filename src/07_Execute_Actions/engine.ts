@@ -4309,6 +4309,11 @@ export class Engine {
     }
   }
 
+  /** An open microphone hears the city from this device's loudspeaker, or no longer does (Soundscape.setOverheard): said to every player's sound. */
+  setOverheard(on: boolean): void {
+    for (const v of this.views) v.audio.setOverheard(on)
+  }
+
   /**
    * The two knobs an allowed city action may turn that are not script facade leaves (06_Make_Decisions/actions.ts
    * CityKnobs): rain mode (the rain-mode switch, the same one the console's `rain` knob and the M key use) and the

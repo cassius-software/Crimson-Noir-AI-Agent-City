@@ -125,9 +125,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     a gap: with the page's sound held to a quarter of such a core, about what a phone's small one gives, Chrome counted
     378 gaps on a walk, more than half of it silent. Three of the parameters of every placed sound were left to be read
     for each sample, which is seven to seventeen times the work, and voices with no car were worked out all the same,
-    in silence. All of the sound now takes 6 to 9 % there (in Firefox what it took before, 13 to 17 %). Android starts with a lighter grade of it, at 3 to 5 % (three cars
-    with a voice, two beds of the crowd, no echoes off the facades, a short room), and Chrome counts no gap on the same
-    walk, nor on a drive, at a quarter of a core or at a sixteenth. Any device that turns out to lose sound is given
+    in silence. All of the sound now takes 6 to 9 % there (in Firefox what it took before, 13 to 17 %). Android starts
+    with a lighter grade of it, at 3 to 5 % (three cars with a voice, two beds of the crowd, no echoes off the facades,
+    a short room), and Chrome counts no gap on the same walk, nor on a drive, at a quarter of a core or at a sixteenth. Any device that turns out to lose sound is given
     less of it as it plays, a grade at a time (`GRADES`, `WATCH`). `?sound=full`, `?sound=light` and `?sound=least`
     choose; `audio` and the sound check's report say which it is.
   - *Choppy, by the picture's pace.* Every level, place and rev was set once a drawn frame and was there long
@@ -137,7 +137,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   - *Room for a voice.* While a line is spoken through the city's mixer (a person's in the street, a provider's voice)
     the city steps back, 9 dB on foot and 12 in a car, and comes back once they have been quiet for a moment; what is
     said no longer passes the leveller or the driver's own cabin. `Soundscape.makeRoom` does the same for a voice that
-    sounds elsewhere; the browser's own voice, a peer's and the open microphone are to be joined to it next.
+    sounds elsewhere; the browser's own voice, a peer's and the open microphone are to be joined to it next. On a phone
+    whose open microphone hears its own loudspeaker (Android) the city comes back slowly, over 4 to 6 seconds: a street
+    that swells at once was taken for somebody talking, and reading it as words takes the time the sound needs.
   What was measured is the real sound graph, rendered offline in Chrome from frames logged on the running page, and the
   running page itself in headless Chrome. What was not: how it sounds on a phone. The owner's is the test.
 - **The sound check opens on a first visit, and a beep nobody played is not called silent.** `?soundcheck` was read

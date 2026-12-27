@@ -36,6 +36,7 @@ import { BEEP } from './soundCheck.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { AUDIBLE_RADIUS } from '../03_Spawn_Agents/skills.ts'
+import { VAD, VadCore } from '../04_Connect_Hardware/vad.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
 
@@ -1978,6 +1979,59 @@ test('the city steps aside while somebody speaks, further in a car, and comes ba
   assert.ok(speech.pan.node.outputs.includes(nearOf(s)))
   assert.ok(!nearOf(s).outputs.some((n) => n instanceof FakeGain && n.gain === aside))
   s.dispose()
+}))
+
+test('a microphone that hears the city hears it come back slowly, and does not take it for somebody talking', withFakes(() => {
+  const RATE = 48000, LEVEL_OF_STREET = 0.03
+  /** Whether the page's own detector of speech, used to a street that hums steadily, hears a voice in it between two times. */
+  const mistaken = (gain: FakeParam, from: number, to: number): boolean => {
+    const ear = new VadCore({ ...VAD, rate: RATE }), rng = createRng(5), x = new Float32Array(ear.frame)
+    ear.floor = LEVEL_OF_STREET
+    let a = 0, b = 0
+    for (let t = from; t < to; t += x.length / RATE) {
+      const g = gain.at(t)
+      // Noise with its highs taken off twice, and brought back to the street's level.
+      for (let i = 0; i < x.length; i++) { a += 0.06 * (2 * rng() - 1 - a); b += 0.06 * (a - b); x[i] = b * 14.1 * g * LEVEL_OF_STREET / 0.5 }
+      ear.push(x)
+      if (ear.speech) return true
+    }
+    return false
+  }
+  for (const fps of [60, 5]) for (const inside of [false, true]) {
+    const s = new Soundscape()
+    s.unlock()
+    const aside = (graphOf(s) as unknown as { aside: { param: FakeParam } }).aside.param
+    const over: Partial<AudioFrame> = inside ? { cars: [car(200, 205, 12, 0, true)], interior: true } : {}
+    const run = (seconds: number) => { for (let i = 0; i < Math.round(seconds * fps); i++) tick(s, { ...frame(over), dt: 1 / fps }, 1 / fps) }
+    const now = () => ctxOf().currentTime, deep = inside ? ASIDE.cabin : ASIDE.street, why = `${fps} a second, ${inside ? 'in a car' : 'on foot'}`
+    run(3)
+    const said = () => { s.makeRoom('the browser\'s voice', true); run(2); near(aside.at(now()), deep, 0.01, why); s.makeRoom('the browser\'s voice', false); const t = now(); run(9); return t }
+    const loose = said()
+    assert.ok(mistaken(aside, loose - 1, now()), `${why}: back at once, it is taken for a voice: what this is about`)
+    s.setOverheard(true)
+    const held = said()
+    assert.equal(mistaken(aside, held - 1, now()), false, `${why}: back slowly, it is not`)
+    near(aside.at(now()), 1, 0.01, `${why}: and it is all the way back`)
+    // It goes as fast as it can without being taken for one: the whole way within seven seconds.
+    assert.ok(aside.at(held + 1.5) < 0.6, why)
+    near(aside.at(held + 7.5), 1, 0.02, why)
+    // Somebody speaks again while it is on its way: down at once, as ever.
+    s.makeRoom('the browser\'s voice', true); run(1); s.makeRoom('the browser\'s voice', false); run(2)
+    assert.ok(aside.at(now()) > deep * 1.1, why)
+    s.makeRoom('the browser\'s voice', true)
+    run(0.4)
+    near(aside.at(now()), deep, 0.02, `${why}: down again`)
+    // The microphone closes: it comes back as it does for anybody.
+    s.makeRoom('the browser\'s voice', false)
+    run(1)
+    s.setOverheard(false)
+    run(2)
+    near(aside.at(now()), 1, 0.02, `${why}: nobody listens any more`)
+    s.dispose()
+  }
+  // Slower than the detector gets used to a louder room, with something in hand.
+  const ear = new VadCore({ ...VAD, rate: RATE })
+  assert.ok(ASIDE.slow < 0.75 * 20 * Math.log10(ear.floorRise) * (RATE / ear.frame))
 }))
 
 test('from inside a car a voice in the street is behind the glass; one in the car, or in the operator\'s ear, is not', withFakes(async () => {

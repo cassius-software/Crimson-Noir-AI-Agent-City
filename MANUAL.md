@@ -5311,7 +5311,13 @@ HRTF-panned sources:
   the car or in your ear is not); the volume and the limiter apply to it. The same goes for the cues, a check's chime
   and the sound check's beep. So far a line spoken through the city's own sound (`Soundscape.speak`: a person's in the
   street, a provider's voice) makes room by itself; the browser's own voice, a peer's and the open microphone are to be
-  joined to it next.
+  joined to it next. While an open microphone hears the city from the same device's loudspeaker (`Microphone.echoOff`:
+  Android, where the echo canceller stays off), the city comes back by 2 dB a second instead (`ASIDE.slow`,
+  `setOverheard`), so over 4 to 6 seconds: the page's detector of speech gets used to 3.2 dB more a second, and a
+  street that came back faster was taken for somebody talking and handed to the recogniser. With main's detector, two
+  recordings of the city and a phone's loudspeaker and room as models of them (Node, no phone), a line every ten
+  seconds then hands it no more of the street than a city that never steps back does, in seven cases of eight, where
+  the fast return handed it up to two and a half times as much.
 - **Fast and steady outputs** (`speakers.ts` `outputKind`, `OUTPUT_HINT`; `Soundscape.setOutputKind`). A page asks
   the browser for a sound output with a hint, and on Android the hint decides which output of the phone plays it.
   In Chromium's source (`third_party/blink/renderer/modules/media/audio/audio_device_factory.cc`,

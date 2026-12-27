@@ -565,8 +565,14 @@ export const LEVEL = {
  * under the first syllable, and comes back over `back` s once nobody has spoken for `hold` s, so a pause between two
  * sentences does not swing it to and fro. Nine decibels are what a voice at arm's length has over a street it is easily
  * followed in.
+ *
+ * Where an open microphone hears the city out of this device's own loudspeaker (setOverheard: a phone, whose echo
+ * canceller is off) it comes back by `slow` dB a second instead. A detector of speech takes for a voice whatever
+ * grows faster than the noise it is used to, and the page's own (vad.ts) gets used to 3.2 dB more a second: a street
+ * back in a third of a second was handed to the recogniser as words, and a phone that tries to read a street has no
+ * time left to play it.
  */
-export const ASIDE = { street: 0.355, cabin: 0.25, down: 0.06, back: 0.3, hold: 0.35 } as const
+export const ASIDE = { street: 0.355, cabin: 0.25, down: 0.06, back: 0.3, hold: 0.35, slow: 2 } as const
 
 /** The meter at the graph's exit (Soundscape.level): how many samples one reading takes in. */
 export const METER = 2048
@@ -1811,6 +1817,9 @@ export class Soundscape {
   /** Who the city makes room for (makeRoom), and until when it does so after the last of them. */
   private readonly talkers = new Set<string>()
   private hushedUntil = -Infinity
+  /** How much of itself the city gives beside them (ASIDE), 1 with nobody talking; and whether a microphone hears it (setOverheard). */
+  private given = 1
+  private overheard = false
   /** The shared context this soundscape holds (SoundscapeOptions.context), released at teardown; null: a context of its own. */
   private readonly share: AudioContextShare | null
   private held = false
@@ -1993,8 +2002,12 @@ export class Soundscape {
     // Room for whoever speaks: the city steps back while they do, and comes back once they have been quiet for a moment.
     if (g.speech.source || this.talkers.size > 0) {
       this.hushedUntil = now + ASIDE.hold
-      g.aside.glide(interior ? ASIDE.cabin : ASIDE.street, now, ASIDE.down)
-    } else if (now >= this.hushedUntil) g.aside.glide(1, now, ASIDE.back)
+      this.given = interior ? ASIDE.cabin : ASIDE.street
+      g.aside.fade(this.given, now, ASIDE.down)
+    } else if (now >= this.hushedUntil) {
+      this.given = this.overheard ? Math.min(1, this.given * 10 ** ((ASIDE.slow * dt) / 20)) : 1
+      g.aside.glide(this.given, now, ASIDE.back)
+    }
     if (interior !== this.cabinOn) {
       this.cabinOn = interior
       this.emit('cabin', interior ? 'start' : 'stop', 0, Number.NaN, Number.NaN, now)
@@ -2459,6 +2472,15 @@ export class Soundscape {
   makeRoom(who: string, on: boolean): void {
     if (on) this.talkers.add(who)
     else this.talkers.delete(who)
+  }
+
+  /**
+   * Whether an open microphone hears the city from this device's own loudspeaker, with no echo canceller to take it
+   * out again (microphone.ts Microphone.echoOff). While one does, the city comes back after a voice slowly enough not
+   * to be taken for one (ASIDE.slow).
+   */
+  setOverheard(on: boolean): void {
+    this.overheard = on
   }
 
   /** The channels the graph plays through: 6 on a surround output, else 2 (as before the first gesture). */

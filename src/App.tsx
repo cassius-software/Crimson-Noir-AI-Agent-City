@@ -1173,6 +1173,15 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       stop()
     }
   }, [mic, speaker, cityCover])
+  // While the microphone hears the city that way, the city comes back slowly after a voice it stepped aside for: one that
+  // swells at once reads as somebody talking, and the recogniser would be handed the street (audio.ts ASIDE.slow).
+  useEffect(() => {
+    if (!engine) return
+    const tell = () => engine.setOverheard(mic.echoOff)
+    mic.addEventListener('change', tell)
+    tell()
+    return () => mic.removeEventListener('change', tell)
+  }, [engine, mic])
   // Accessibility (access.ts): high contrast in force now; the settings behind refs for the console's bridge, which is
   // built once with the engine; the colour-vision filter handed to the post chain as it changes.
   const high = highContrast(access, prefersMore)
