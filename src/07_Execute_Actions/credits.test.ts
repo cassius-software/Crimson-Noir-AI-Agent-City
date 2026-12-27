@@ -5,10 +5,10 @@
  * Why does this file exist? It holds the credits (credits.ts) and their card (CreditsCard.tsx) to what the surveyed
  * region's three licences ask: the region every build carries (world/pilot.region.json.gz) prints each licence's own
  * statement word for word, with the sources its line names and the address of the licence's page, keeps its other
- * lines, and says it was not endorsed and is not a survey; a line already written with its address keeps it; the
- * generated metropolis and the procedural city name no licence and still say they are not a survey. Every address is
- * written without its scheme, as words: the page names no address off this machine (10_Network/airgap.test.ts reads
- * every source for one). The card, which Node cannot render, is read as source as the other wiring tests do: a dialog
+ * lines, and says it was not endorsed and is not a survey; a line already written with its address keeps it; on the
+ * generated metropolis and the procedural city, whose own lines name no licence, the same three statements follow,
+ * because the build carries the region there too. Every address is written without its scheme, as words: the page names
+ * no address off this machine (10_Network/airgap.test.ts reads every source for one). The card, which Node cannot render, is read as source as the other wiring tests do: a dialog
  * that prints every line with its address as selectable words and links nowhere, closes on Esc and its button, keeps
  * the city's keys from the city while open, and the page opens it from `?credits` and from the welcome card's fine
  * print in every build.
@@ -57,9 +57,11 @@ test('a line already written with its address, or with a hyphen for the dash, gi
     'Data provided by a municipality, under the Creative Commons by 4.0 licence; changes were made.',
   ])
   assert.deepEqual(c.lines.map((l) => l.address), [...LICENCES.map((l) => l.address), 'creativecommons.org/licenses/by/4.0/'])
-  // The same licence twice is credited once; an address alone is its own text; a blank line is dropped; an address is
-  // printed without its scheme, http or https, and without the stop after it.
-  assert.equal(creditsOf({ attribution: [written[0], written[0], ' '] }).lines.length, 1)
+  // The same licence twice is credited once, and the two its map does not name follow it; an address alone is its own
+  // text; a blank line is dropped; an address is printed without its scheme, http or https, and without the stop after it.
+  const one = creditsOf({ attribution: [written[0], written[0], ' '] })
+  assert.equal(one.intro, CREDIT_WORDS.surveyed)
+  assert.deepEqual(one.lines.map((l) => l.address), [LICENCES[0].address, undefined, LICENCES[1].address, LICENCES[2].address])
   assert.deepEqual(creditLine('https://example.org/terms'), { text: 'example.org/terms' })
   assert.deepEqual(creditLine('Terms at http://example.org/terms.'), { text: 'Terms at', address: 'example.org/terms' })
   assert.deepEqual(creditLine('Plain words, no licence.'), { text: 'Plain words, no licence.' })
@@ -67,14 +69,26 @@ test('a line already written with its address, or with a hyphen for the dash, gi
   for (const line of creditsOf({ attribution: written }).lines) assert.doesNotMatch(`${line.text} ${line.address}`, /:\/\//)
 })
 
-test('a generated map names no licence and keeps its own lines; the procedural city says it is invented; both say they are not a survey', () => {
+test('a generated map keeps its own lines, and the statements of the surveyed region the build carries all the same follow them', () => {
+  const carried = [{ text: CREDIT_WORDS.carried }, ...LICENCES.map((l) => ({ text: l.statement, address: l.address }))]
   const metro = creditsOf({ attribution: [...METRO.attribution] })
   assert.equal(metro.intro, '')
-  assert.deepEqual(metro.lines, METRO.attribution.map((text) => ({ text })))
-  assert.deepEqual(metro.notice, [CREDIT_WORDS.survey])
+  assert.deepEqual(metro.lines, [...METRO.attribution.map((text) => ({ text })), ...carried])
   const city = creditsOf(null)
-  assert.deepEqual(city.lines, [{ text: CREDIT_WORDS.procedural }])
-  assert.deepEqual(city.notice, [CREDIT_WORDS.survey])
+  assert.equal(city.intro, '')
+  assert.deepEqual(city.lines, [{ text: CREDIT_WORDS.procedural }, ...carried])
+  assert.deepEqual(LICENCES.map((l) => l.statement), [
+    'Contains information licensed under the Open Government Licence – Ontario.',
+    'Contains information licensed under the Open Government Licence – Canada.',
+    'Contains information licensed under the Open Government Licence – Toronto.',
+  ])
+  // Whatever map is open: each licence once, and both notices.
+  for (const c of [metro, city, creditsOf(pilot)]) {
+    for (const l of LICENCES) assert.equal(c.lines.filter((x) => x.address === l.address && x.text.startsWith(l.statement)).length, 1, l.statement)
+    assert.deepEqual(c.notice, [CREDIT_WORDS.endorsed, CREDIT_WORDS.survey])
+  }
+  // The build does carry the region: vite.config.ts embeds the pack in every mode, and the card's words rest on it.
+  assert.match(readFileSync(new URL('vite.config.ts', root), 'utf8'), /return regionModule\(mode, readFileSync\(file\)\)/)
   assert.ok(creditsAsked('?credits') && creditsAsked('?map=lakefront&credits=1') && !creditsAsked('?soundcheck') && !creditsAsked(''))
 })
 

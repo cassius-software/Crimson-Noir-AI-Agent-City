@@ -347,8 +347,10 @@ release; each one is something the release engineering could not confirm.
 13. **The surveyed map (the pilot region and the whole-region build to come).** Geometry comes from open
     government data under the three Open Government Licences above; the names are generated. Before a public release:
     - **Attribution in the product.** Each licence has one condition: acknowledge the source with its attribution
-      statement and, where possible, link to the licence. Both are in this notice, which the page carries as a comment
-      nobody sees, and the statements are in the pack: show them on a credits screen in every build.
+      statement and, where possible, link to the licence. A card shows both in every build, whatever map is open ("Map
+      credits" at the end of the welcome card's fine print, or `?credits`), the address as words, because the page
+      names no address off the machine. Keep that card, and repeat its statements, with links, on a shop page that
+      shows the surveyed map. Data from a further provider needs its own line in the pack, in that provider's words.
     - **No endorsement.** Nothing may suggest a government source endorses the product; keep official symbols and
       crests out.
     - **Landmarks and architecture.** Buildings are drawn as massing from their surveyed footprints, not as models of

@@ -770,8 +770,10 @@ nothing it rates high. What it changed here:
 - **The map's credits.** Each of the three open government licences has one condition: its attribution statement and,
   where possible, a link. The Toronto statement was a paraphrase and none had its link. `NOTICE.md` and
   `tools/world/compile.mjs` now carry each statement word for word with its address (the shipped pack takes the new
-  lines the next time it is compiled), and the page check's list of reviewed hosts names the three. Still open: no
-  screen shows them, in any build.
+  lines the next time it is compiled), and the page check's list of reviewed hosts names the three. A card now shows
+  them on screen in every build and on every map, since every build carries the region (`credits.ts`,
+  `CreditsCard.tsx`: "Map credits" at the end of the welcome card's fine print, or `?credits`). Each address is
+  printed as words to read or copy, because the page names no address off the machine.
 - **Trademarks.** `NOTICE.md` now gives Linux the sentence its owner asks for, and names nine more products the
   documents mention.
 - **Two sentences that said too much.** The README said no prompt leaves the machine and the manual that no provider

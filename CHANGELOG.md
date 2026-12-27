@@ -69,8 +69,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   words in `credits.ts`) prints each licence's own default statement word for word, with the sources the pack names
   and the address of the licence's page, keeps the pack's other lines, and says that no government or data provider
   endorsed the product and that the map is not a survey and must not guide anyone. The address is printed as words to
-  read or copy, never as a link: the page names no address off this machine, so its network lock stays whole. The
-  generated metropolis and the procedural city get their own lines and the same notice. It opens from `?credits` and
+  read or copy, never as a link: the page names no address off this machine, so its network lock stays whole. On
+  the generated metropolis and the procedural city the card gives their own lines first and the same three statements
+  after them, because every build carries the surveyed region whatever map it opens on. It opens from `?credits` and
   from "Map credits" at the end of the welcome card's fine print, holds the keyboard while open and closes on Esc. The
   real-name scan takes out exactly the three licence statements and nothing else. `credits.test.ts` (4) is new; in a
   browser the card showed the three statements and their addresses as selectable words, with no link, Esc put it
@@ -100,8 +101,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **Notices and sentences that a review against Ontario and federal law found short.** The map's three open government
   licences are credited word for word, each with its address; Linux is credited as its owner asks, and nine other
   products are named; the README and the manual say that a Claude gateway the player runs passes prompts to the Claude
-  API; and the instructions for writing the OS image say that it erases the whole drive. No screen shows the credits
-  yet.
+  API; and the instructions for writing the OS image say that it erases the whole drive.
 - **The surveyed region starts again.** `?region=on` (and the pilot build, where it is the default) stopped at "couldn't
   start: a flow grid is at most 4 M cells": the crowd's flow grid was laid over the whole region, and the pilot's
   12.1 by 7.8 km needs 23.5 M cells of 2 m. The grid now covers as much of a region as it can hold round the first
