@@ -82,6 +82,8 @@ const COATS = ['charcoal', 'navy', 'walnut', 'camel', 'slate', 'espresso'] as co
 const TRIMS = ['black', 'ivory', 'burgundy', 'navy', 'camel', 'grey', 'teal'] as const
 /** The scarves' colours, LOOK_PALETTE.scarves order (scarf 0 is none). */
 const SCARVES = ['burgundy', 'navy', 'sand', 'charcoal', 'tan', 'cornflower', 'silver'] as const
+/** The tailor's words for the cloths sold by colour, each in its palette's order: the wardrobe card says the same (lookRows.ts optionNames). */
+export const SHOP_COLOURS = Object.freeze({ coats: COATS as readonly string[], trims: TRIMS as readonly string[], scarves: SCARVES as readonly string[] })
 
 /**
  * The catalogue, ids by shop: the tailor 0..47, the tattoo studio 48..95, the prosthetics atelier 96..127, the

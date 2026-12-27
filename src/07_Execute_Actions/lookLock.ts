@@ -18,7 +18,7 @@
  * What breaks if it is removed? The shops' worn lines are the wardrobe's options for free, and buying one buys nothing.
  */
 import { SHOP_INFO, type ShopKind } from '../01_Initialize_World/storefronts.ts'
-import { LAYER, LOOK_SLOTS, changeLook, withLookSlot, type Look, type LookChange, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LAYER, LOOK_SLOTS, changeLook, looksDiffer, shuffleSection, withLookSlot, type Look, type LookChange, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import { TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { CATALOGUE, credits, onSale, type StoreItem } from './storeCatalog.ts'
 
@@ -144,6 +144,21 @@ export function fitLook(next: Look, base: Look, kept: Look, owns: Owns): { look:
   return holding(out, kept, owns).length ? { look: base, held } : { look: out, held }
 }
 
+/** How often shuffleLocked draws again, and how far on each time (past the seeds one shuffleSection may try). */
+const REDRAW = Object.freeze({ times: 8, step: 16 })
+/**
+ * One section of `look` drawn again (look.ts shuffleSection) so that what the shops leave of it is still a change to
+ * see: a draw of nothing but designs the studio sells would all be put back (fitLook), so it is drawn again from a later
+ * seed. The same answer for the same look, section, seed and shops; null for a section that is not shuffled.
+ */
+export function shuffleLocked(look: Look, section: string, seed: number, kept: Look, owns: Owns): Look | null {
+  let next = shuffleSection(look, section, seed)
+  for (let k = 1; next !== null && k < REDRAW.times && !looksDiffer(fitLook(next, look, kept, owns).look, look); k++) {
+    next = shuffleSection(look, section, seed + k * REDRAW.step)
+  }
+  return next
+}
+
 /** What a card's lock says: the shop and the price ("Verrin & Vale Tailors · 120 cr"). */
 export const lockLabel = (i: StoreItem): string => `${SHOP_INFO[i.shop].name} · ${credits(i.price)}`
 
@@ -157,8 +172,8 @@ export const heldWords = (held: readonly StoreItem[]): string =>
 
 /**
  * The console's `look` change through the lock: a slot or a garment that would put on something the shops hold is
- * refused in lockWords' words; a preset, a code, a seed's look or the reset is worn with what is held put back
- * (fitLook, against the look worn now), and `held` says what. Otherwise changeLook's own answer.
+ * refused in lockWords' words; a preset, a code, a seed's look, a shuffle or the reset is worn with what is held put
+ * back (fitLook, against the look worn now), and `held` says what. Otherwise changeLook's own answer.
  */
 export function changeLookLocked(look: Look, change: LookChange, seed: number, owns: Owns):
   { readonly look: Look; readonly error: null; readonly held: readonly StoreItem[] } | { readonly look: null; readonly error: string; readonly held: readonly StoreItem[] } {
@@ -168,6 +183,7 @@ export function changeLookLocked(look: Look, change: LookChange, seed: number, o
     const line = heldBy(r.look, look, owns)
     return line ? { look: null, error: lockWords(line), held: [line] } : { look: r.look, error: null, held: [] }
   }
-  const fit = fitLook(r.look, look, look, owns)
+  const next = change.kind === 'shuffle' ? shuffleLocked(look, change.section, change.seed, look, owns) : null
+  const fit = fitLook(next ?? r.look, look, look, owns)
   return { look: fit.look, error: null, held: fit.held }
 }

@@ -10,6 +10,8 @@
 export const menu = {
   /** The item that opens the Ring-0 console (the city's command line). One line on a button about 150 px wide. */
   console: 'Console',
+  /** The item that opens the wardrobe card, where the player changes how their own character looks (body, face, hair, clothes). "Your" is the player's. */
+  look: 'Your look',
   /** The item that opens the Garage: the card where the car being driven is restyled (paint, wheels, body parts). Shown at the wheel only. */
   garage: 'Garage',
   /** The item that opens the device's file picker to choose a local language model file (.gguf) for this page. */

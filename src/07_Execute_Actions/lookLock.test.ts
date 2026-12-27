@@ -18,12 +18,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
-import { LAYER, LOOK_PRESETS, LOOK_SLOTS, WARDROBE, lookFromSeed, lookOptions, withLookSlot, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LAYER, LOOK_PRESETS, LOOK_SECTIONS, LOOK_SLOTS, WARDROBE, lookFromSeed, lookOptions, looksDiffer, shuffleSection, withLookSlot, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import { TATTOO_MOTIFS, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { CATALOGUE, onSale, wearItem, type StoreItem } from './storeCatalog.ts'
 import {
-  FREE_SHOPS, HOW_WORN, LOCKED_LINES, LOOK_LOCKS, changeLookLocked, fitLook, heldBy, heldWords, holding, lockLabel, lockWords, wornFromShops, type Owns,
+  FREE_SHOPS, HOW_WORN, LOCKED_LINES, LOOK_LOCKS, changeLookLocked, fitLook, heldBy, heldWords, holding, lockLabel, lockWords, shuffleLocked, wornFromShops, type Owns,
 } from './lookLock.ts'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -148,6 +148,28 @@ test('the console: a held slot or garment refused in words naming the line, the 
   assert.equal(changeLookLocked(plain, { kind: 'slot', slot: 'hairColour', value: '2' }, 1, nothing).look?.hairColour, 1)
 })
 
+test('a shuffle through the shops\' lock is still a press that changed something: a draw of nothing but held pieces is drawn again, from the seed alone', () => {
+  let redrawn = 0
+  for (const section of LOOK_SECTIONS.filter((x) => x.shuffle)) for (let seed = 0; seed < 150; seed++) {
+    const look = seed % 3 === 0 ? plain : { ...lookFromSeed(seed), sleeves: 1 }
+    const first = shuffleSection(look, section.name, seed)!
+    const got = shuffleLocked(look, section.name, seed, look, nothing)
+    assert.ok(got, `${section.name} ${seed}`)
+    assert.deepEqual(shuffleLocked(look, section.name, seed, look, nothing), got, 'the same draw twice')
+    assert.ok(looksDiffer(fitLook(got, look, look, nothing).look, look), `${section.name} ${seed}: what the shops leave is a change to see`)
+    if (looksDiffer(fitLook(first, look, look, nothing).look, look)) assert.deepEqual(got, first, 'the first draw, where it shows')
+    else redrawn++
+    // With everything bought there is nothing to put back: the plain shuffle.
+    assert.deepEqual(shuffleLocked(look, section.name, seed, look, everything), first)
+  }
+  assert.ok(redrawn > 0, 'some draws are only what the shops hold')
+  for (const own of ['skin', 'build', 'nowhere']) assert.equal(shuffleLocked(plain, own, 1, plain, nothing), null, `${own} is never shuffled`)
+  // The console's shuffle is the same one.
+  const said = changeLookLocked(plain, { kind: 'shuffle', section: 'tattoos', seed: 5 }, 3, nothing)
+  assert.ok(said.look !== null && looksDiffer(said.look, plain), said.error ?? 'a change to see')
+  assert.deepEqual(said.look, fitLook(shuffleLocked(plain, 'tattoos', 5, plain, nothing)!, plain, plain, nothing).look)
+})
+
 test('the lock\'s words: the shop and the price on the card, the 14A screen passes them all', () => {
   const tie = LOCKED_LINES.find((i) => i.name === 'Silk tie') as StoreItem
   assert.equal(lockLabel(tie), 'Verrin & Vale Tailors · 120 cr')
@@ -161,16 +183,15 @@ test('wired: the card locks the player\'s own look through the shopkeeper, never
   const card = read('./Customizer.tsx')
   assert.ok(card.includes("keeper?: Pick<Shopkeeper, 'owns' | 'onChange'>"))
   assert.ok(card.includes('useEffect(() => keeper?.onChange(() => setBought((v) => v + 1)), [keeper])'), 'a purchase redraws the card')
-  assert.ok(card.includes(': <LookEditor worn={worn} seed={seed} onChange={onChange} owns={owns} t={t} />'), 'the You tab is locked')
-  assert.ok(card.includes('<LookEditor worn={worn} seed={seed} onChange={wear} t={t} />'), 'an agent\'s tab is not')
+  assert.ok(card.includes(': <LookEditor look={worn} seed={seed} onChange={(next) => { if (next) onChange(next) }} owns={owns} t={t} />'), 'the You tab is locked')
+  assert.ok(card.includes('<LookEditor look={id.look} seed={seed} onChange={wear} t={t} />'), 'an agent\'s tab is not')
   assert.ok(card.includes('const [kept] = useState(worn)'), 'what the card opened on stays on')
   assert.ok(card.includes('const set = (slot: LookSlot, value: number) => choose(withLookSlot(worn, slot, value), slot)'))
   for (const bundle of ['onClick={() => wearAll(p.look)}', 'onClick={() => wearAll(lookFromSeed(randomSeed()))}', 'onClick={() => wearAll(lookFromSeed(seed))}', 'wearAll(parsed)']) assert.ok(card.includes(bundle), bundle)
   assert.ok(card.includes("onClick={() => choose(next, 'garment')}"), 'a coat among the garments is locked like the layer')
-  // The editor wears a look in three places only: a choice the lock let through, a bundle with no lock (an agent's
-  // tab), a bundle fitted.
+  // The editor wears a look in two places only: a choice the lock let through, and a bundle, or a step taken back, fitted.
   const editor = card.slice(card.indexOf('function LookEditor('), card.indexOf('function AgentEditor('))
-  assert.deepEqual([...editor.matchAll(/\bonChange\(([^)]*)\)/g)].map((m) => m[1]).slice(1), ['next', 'next', 'fit.look'], 'nothing worn around the lock')
+  assert.deepEqual([...editor.matchAll(/\bonChange\(([^)]*)\)/g)].map((m) => m[1]).slice(1), ['next', 'fit.look'], 'nothing worn around the lock')
   // A locked option stays a pressable button (switch scanning skips a disabled one), says the lock and wears nothing.
   assert.doesNotMatch(card, /\sdisabled=/)
   assert.ok((card.match(/aria-disabled=\{line \? true : undefined\}/g) ?? []).length >= 4, 'swatches, pills, garments and designs')

@@ -115,7 +115,7 @@ const CORE = [
   { name: 'captions', usage: 'captions [on|off]', summary: 'closed captions for every sound: engines, signals, speech, pings (view-only)' },
   { name: 'haptics', usage: 'haptics [on|off]', summary: "controller rumble and phone vibration: the guardrails' feel and a check's tap (the triggers' resistance stays)" },
   { name: 'ping', usage: 'ping [go|look|gather|wait|clear]', summary: 'mark where you look for your swarm (view-only; shown on the minimap and captioned; Q); alone, the marks standing' },
-  { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, hair, curl, headwear, facial hair, hearing devices, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
+  { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|shuffle <section> [<seed>]|save [<name>]|saved|wear <name|number>|forget <name|number>|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, a mole, a scar, a birthmark, eye colour, makeup, hair, curl, hair dyes and highlights, headwear, facial hair, hearing devices, studs, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves), and up to eight saved to wear again" },
   { name: 'car', usage: 'car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]', summary: "your car builds from the workshop: paint, wheels, stance, body kit, lights and vinyl for the car at the wheel (or the body style car style names); a part is bought once and fits every car that can take it" },
   { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice and look; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
   { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
@@ -969,8 +969,10 @@ const PING_WORDS: Record<PingKind, string> = { go: 'go there', look: 'look there
 /** The look's slots, bodies and presets, as typed after `look` (commands.test.ts pins them to 03_Spawn_Agents/look.ts, not imported here). */
 export const LOOK_SLOT_ARGS = [
   'body', 'height', 'mass', 'muscle', 'shoulders', 'hips', 'legs', 'posture', 'head', 'brow', 'jaw', 'chin', 'cheek', 'nose', 'eyes', 'lips',
-  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'hairStyle', 'curl', 'hairColour', 'headwear', 'headwearColour',
-  'facialHair', 'hearing', 'prosthetic', 'prostheticFinish',
+  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone',
+  'iris', 'irisLeft', 'eyeMakeup', 'eyeShade', 'lipColour', 'lipFinish', 'blush', 'blushPlace',
+  'hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'headwear', 'headwearColour',
+  'facialHair', 'hearing', 'earStuds', 'noseStud', 'studMetal', 'prosthetic', 'prostheticFinish',
   'layer', 'cut', 'top', 'topWeave', 'trim', 'bottomCut', 'bottom', 'bottomWeave', 'shirt', 'footwear', 'shoes', 'shoeFinish', 'heel', 'tie', 'tieStyle', 'scarf', 'lapelPin',
   'eyewear', 'frames', 'headphones', 'watch', 'bag', 'bagStyle', 'cup', 'umbrella',
   'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR',
@@ -1027,7 +1029,12 @@ export const LOOK_TATTOO_ARGS = [
 ] as const
 /** The eight inks by name (tattoo.ts TATTOO_INKS), sorted: one ink colours every zone of a look. */
 export const LOOK_INK_ARGS = ['black', 'brick red', 'forest green', 'gold leaf', 'grey wash', 'indigo', 'luminescent', 'white'] as const
-const LOOK_ACTIONS = ['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'] as const
+const LOOK_ACTIONS = ['build', 'code', 'face', 'forget', 'garment', 'preset', 'random', 'reset', 'save', 'saved', 'show', 'shuffle', 'wear'] as const
+/** The sections `look shuffle` draws again (03_Spawn_Agents/look.ts LOOK_SECTIONS' shuffled ones; the skin and the build never are). */
+export const LOOK_SHUFFLE_ARGS = ['accessories', 'clothes', 'face', 'hair', 'makeup', 'tattoos'] as const
+/** The names two of a look's palettes offer (look.ts LOOK_COLOUR_NAMES), sorted, each for two rows: the eyes', and the dyes' with grey before them. */
+export const LOOK_EYE_ARGS = ['amber', 'black brown', 'blue', 'brown', 'dark brown', 'deep blue', 'green', 'grey', 'grey green', 'hazel', 'light blue', 'light brown'] as const
+export const LOOK_DYE_ARGS = ['blue', 'burgundy', 'copper', 'grey', 'platinum', 'rose', 'teal', 'violet'] as const
 /**
  * `car`'s words, written out here because the console imports nothing of the city's at runtime (commands.test.ts holds
  * each list to its source): a build's slots (carBuild.ts BUILD_SLOT_NAMES), the presets' ids (BUILD_PRESETS) and the
@@ -1128,6 +1135,26 @@ const ARGS: Record<string, readonly string[]> = {
   'look legwear': ['as hashed', 'bare', 'opaque', 'sheer'],
   'look tattooCalf': LOOK_TATTOO_ARGS,
   'look tattooAnkleR': LOOK_TATTOO_ARGS,
+  'look shuffle': LOOK_SHUFFLE_ARGS,
+  'look hairColour': LOOK_DYE_ARGS,
+  'look highlight': ['crown', 'dipped ends', 'front pieces', 'none', 'split', 'streaks', 'wide streaks'],
+  'look highlightColour': LOOK_DYE_ARGS,
+  'look iris': ['as hashed', ...LOOK_EYE_ARGS].sort(),
+  'look irisLeft': [...LOOK_EYE_ARGS, 'matching'].sort(),
+  'look lipColour': ['berry', 'bright pink', 'chestnut', 'coral', 'mauve', 'none', 'peach', 'plum', 'rose', 'soft pink', 'terracotta', 'true red', 'wine'],
+  'look lipFinish': ['gloss', 'matte', 'satin'],
+  'look eyeMakeup': ['none', 'smoky', 'soft wash', 'upper line', 'winged line'],
+  'look eyeShade': ['black', 'copper', 'dark brown', 'deep blue', 'forest green', 'lilac', 'plum'],
+  'look blush': ['berry', 'coral', 'none', 'peach', 'rose', 'soft pink'],
+  'look blushPlace': ['cheek apple', 'cheekbone', 'nose and cheeks'],
+  'look mole': ['chin', 'left cheek', 'left cheekbone', 'left upper lip', 'none', 'right cheek', 'right cheekbone', 'right upper lip'],
+  'look scar': ['chin', 'left brow', 'left cheek', 'none', 'nose bridge', 'right brow', 'right cheek', 'right forehead', 'upper lip'],
+  'look scarTone': ['by skin', 'darker', 'lighter'],
+  'look birthmark': ['left brow', 'left cheek', 'left jaw', 'none', 'right cheek', 'right forehead'],
+  'look birthmarkTone': ['brown', 'dark', 'grey', 'wine'],
+  'look earStuds': ['both', 'left', 'none', 'right'],
+  'look noseStud': ['left', 'none', 'right'],
+  'look studMetal': ['black steel', 'rose gold', 'silver', 'titanium', 'yellow gold'],
   progress: ['reroll', 'reset', 'table', 'train'],
   'progress train': ['commerce', 'computers', 'optics', 'piloting', 'robotics', 'security', 'swarm', 'voice'],
   'progress reset': ['--yes'],
@@ -1614,6 +1641,11 @@ function lookChange(action: string, rest: readonly string[]): LookChange | strin
     if (rest.length && !/^\d{1,9}$/.test(rest[0])) return `look: the seed must be a number, not '${rest[0]}'`
     return { kind: 'random', seed: rest.length ? Number(rest[0]) : Number.NaN }
   }
+  if (action === 'shuffle') {
+    if (rest.length < 1 || rest.length > 2) return `usage: look shuffle <${LOOK_SHUFFLE_ARGS.join('|')}> [<seed>]`
+    if (rest.length === 2 && !/^\d{1,9}$/.test(rest[1])) return `look: the seed must be a number, not '${rest[1]}'`
+    return { kind: 'shuffle', section: rest[0], seed: rest.length === 2 ? Number(rest[1]) : Number.NaN }
+  }
   if (action === 'preset') return rest.length ? { kind: 'preset', name: rest.join(' ') } : 'usage: look preset <name>'
   if (action === 'build') return rest.length === 1 ? { kind: 'build', name: rest[0] } : `usage: look build <${LOOK_BUILD_ARGS.join('|')}>`
   if (action === 'face') return rest.length ? { kind: 'face', name: rest.join(' ') } : 'usage: look face <shape> (oval, round, square, heart, long, diamond, triangle, ...)'
@@ -1872,6 +1904,13 @@ function tokenize(line: string): string[] | null {
   return words
 }
 
+/**
+ * `look save|wear|forget <name>` split at its blanks alone, or null for any other line: a saved look's name is the rest
+ * of the line as typed, so the apostrophe of `look save Mira's look` is a letter of it, not a quote left open. A name
+ * that starts with a quote is read as anywhere in the console.
+ */
+const savedLookLine = (line: string): string[] | null => (/^\s*look\s+(?:save|wear|forget)\s+[^\s"'][^"\\]*$/.test(line) ? line.trim().split(/\s+/) : null)
+
 type Handler = (args: string[], b: TerminalBridge, history: readonly string[], line: string, session: ReplSession | null) => CommandResult
 
 /** Commands that take no arguments reject stray ones instead of silently ignoring them. */
@@ -2051,7 +2090,7 @@ const HANDLERS: Record<Name, Handler> = {
     return { lines: [out(`ping: ${PING_WORDS[kind]}: ${pickText(pick)}`)] }
   },
 
-  // The player's own look (the host keeps it between visits); `show <agent>` reads what a pedestrian wears.
+  // The player's own look (the host keeps it, and the saved ones, between visits); `show <agent>` reads what a pedestrian wears.
   look(args, b) {
     const l = lookOf(b)
     const a = args[0] ?? 'show'
@@ -2061,6 +2100,12 @@ const HANDLERS: Record<Name, Handler> = {
       const agent = agentOf(args[1])
       return agent === null ? fail(`look: not a pedestrian's number: '${args[1]}'`, usage('look')) : { lines: l.show(agent).map(out) }
     }
+    // The saved looks (05_Observe_Environment/savedLooks.ts): a name may have spaces, so it is the rest of the line.
+    const rest = args.slice(1).join(' ')
+    if (a === 'save') return { lines: [out(l.save(rest || undefined))] }
+    if (a === 'saved') return args.length > 1 ? fail('usage: look saved') : { lines: l.saved().map(out) }
+    if (a === 'wear') return rest ? { lines: l.wear(rest).map(out) } : fail('usage: look wear <name|number>')
+    if (a === 'forget') return rest ? { lines: [out(l.forget(rest))] } : fail('usage: look forget <name|number>')
     const change = lookChange(a, args.slice(1))
     if (typeof change === 'string') return fail(change)
     return { lines: l.set(change).map(out) }
@@ -3175,7 +3220,7 @@ export function run(input: string, bridge: TerminalBridge, history: readonly str
   // with a console command and holds an operator (a pipe, a redirection, a list) is the shell's too, and the shell
   // runs the console command inside it.
   if (os && head && !(head[1] !== 'echo' && Object.hasOwn(HANDLERS, head[1]) && !hasOperator(input))) return shellLine(os, input, bridge, session)
-  const words = tokenize(input)
+  const words = savedLookLine(input) ?? tokenize(input)
   if (!words) return fail('ash: syntax error: unterminated quoted string')
   if (!words.length) return { lines: [] }
   const [name, ...args] = words
@@ -3405,16 +3450,31 @@ export function scrubSecrets(history: string[], secrets: readonly string[]): voi
 }
 
 /**
- * Tab completion over the whole line: returns every full line that completes its last word, sorted
- * ('h' → hal, harness, help, history; 'hal pair ' → the three buses). Empty when nothing matches.
+ * Tab completion over the whole line: returns every full line that completes what is typed, sorted ('h' → hal,
+ * harness, help, history; 'hal pair ' → the three buses). The words are looked up as far as they open a list, and the
+ * rest of the line is one option begun, since an option may be several words ('look mole left ' → its three places on
+ * the left). Empty when nothing matches.
  */
 export function complete(prefix: string): string[] {
   const words = prefix.trimStart().split(/[ \t]+/)
-  const last = words[words.length - 1]
-  const head = prefix.slice(0, prefix.length - last.length)
-  const key = words.slice(0, -1).join(' ')
-  const options = words.length === 1 ? NAMES : Object.hasOwn(ARGS, key) ? ARGS[key] : []
-  return options.filter((o) => o.startsWith(last)).map((o) => head + o)
+  let opens = words.length - 1
+  while (opens > 0 && !Object.hasOwn(ARGS, words.slice(0, opens).join(' '))) opens--
+  if (opens === 0 && words.length > 1) return []
+  const options = opens === 0 ? NAMES : ARGS[words.slice(0, opens).join(' ')]
+  const typed = words.slice(opens).join(' ')
+  // The words that open the list, as they are on the line, blanks and all.
+  const head = new RegExp(String.raw`^\s*(?:[^ \t]+[ \t]+){${opens}}`).exec(prefix)?.[0] ?? ''
+  return options.filter((o) => o.startsWith(typed)).map((o) => head + o)
+}
+
+/**
+ * What the console prints of each completion when there are several: the line from its last blank on, so what is typed
+ * already is not said again ('look mole left ' → cheek, cheekbone, upper lip). A completion that rewrote the line (a
+ * quoted file name, given back escaped) is cut at its own last blank.
+ */
+export function completionNames(line: string, options: readonly string[]): string[] {
+  const typed = line.slice(0, line.lastIndexOf(' ') + 1)
+  return options.map((o) => o.slice(o.startsWith(typed) ? typed.length : o.lastIndexOf(' ') + 1))
 }
 
 /** The words after which a command name is expected, so Tab offers programs there, not files. */
@@ -3499,7 +3559,8 @@ export function completeLine(prefix: string, session: ReplSession | null = null)
     return [...names].sort().map((o) => head + shellWord(o))
   }
   const own = complete(prefix)
-  if (own.length) return own
+  // Nothing a look takes is a file.
+  if (own.length || /^\s*look\s/.test(prefix)) return own
   // The directory part stays as typed (so `~/` is still the home directory); a word begun in quotes is given back
   // escaped instead. What the file system adds is escaped, a directory's slash after it.
   const cut = word.text.lastIndexOf('/') + 1

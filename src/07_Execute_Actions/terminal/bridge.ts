@@ -404,6 +404,14 @@ export interface LookBridge {
   show(agent?: number): string[]
   /** Changes the player's look and returns it as show() prints it; throws with the reason when the change is outside the wardrobe. */
   set(change: LookChange): string[]
+  /** Keeps the look worn now in one of the saved places (05_Observe_Environment/savedLooks.ts), under `name` (one already kept is replaced) or its place's; the line saying where. Throws with the reason. */
+  save(name?: string): string
+  /** One line per saved look, its number, name and code, or the line saying there are none. */
+  saved(): string[]
+  /** Wears a saved look, by name or number, as `set` wears its code (what the shops still hold is put back), and returns what set() prints. */
+  wear(nameOrNumber: string): string[]
+  /** Forgets a saved look, by name or number; the line saying which. */
+  forget(nameOrNumber: string): string
 }
 
 /**
@@ -738,7 +746,7 @@ export function offlineBridge(brand: TerminalBridge['brand']): TerminalBridge {
     record: { start: down, stop: down, status: down, supported: down },
     recruit: { ask: down, rally: down, listen: down, stop: down, install: down, dismiss: down, status: down, skills: () => [] },
     memory: { status: down, ledger: down, forget: down },
-    look: { show: down, set: down },
+    look: { show: down, set: down, save: down, saved: down, wear: down, forget: down },
     car: { show: down, style: down, parts: down, set: down, buy: down },
     model: { pick: down, forget: down, load: down, unload: down, gpu: down, log: down },
     lanes: { status: down, ledger: down, stop: down, dispatch: down },

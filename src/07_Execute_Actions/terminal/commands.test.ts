@@ -18,7 +18,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, continuationPrompt, formatHardware, formatRecording, formatStats,
+  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_DYE_ARGS, LOOK_EYE_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SHUFFLE_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, completionNames, continuationPrompt, formatHardware, formatRecording, formatStats,
   closesOpenConsole, isToggleKey, motd, recallsHistory, redactForHistory, replSession, run, runsWhole, scrubSecrets, type CommandResult, type Line,
 } from './commands.ts'
 import {
@@ -29,7 +29,7 @@ import {
 import { SKILLS } from '../../03_Spawn_Agents/skills.ts'
 import { VEHICLE_KINDS } from '../car.ts'
 import { BUILD_PRESETS, BUILD_SLOT_NAMES } from '../carBuild.ts'
-import { LOOK_BODIES, LOOK_BUILDS, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_PRESETS, LOOK_SLOTS, WARDROBE, lookOptions } from '../../03_Spawn_Agents/look.ts'
+import { LOOK_BODIES, LOOK_BUILDS, LOOK_COLOUR_NAMES, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_PRESETS, LOOK_SECTIONS, LOOK_SLOTS, WARDROBE, lookOptions } from '../../03_Spawn_Agents/look.ts'
 import { PING_KINDS, PING_WORDS } from '../../08_Swarm/ping.ts'
 import { apiDoc, exec, scriptApi, type SimControls } from '../operator.ts'
 import { createSwarm } from '../../08_Swarm/orchestrator.ts'
@@ -516,6 +516,8 @@ function fakePing(calls: string[]): FakePing {
 
 interface FakeLook extends LookBridge {
   changes: LookChange[]
+  /** The saved looks' names, at most eight. */
+  kept: string[]
 }
 
 const WORN = ['body       suit  [1/4]', 'height     5  [5/8]', 'code       ABCD-EFGH']
@@ -524,6 +526,7 @@ const WORN = ['body       suit  [1/4]', 'height     5  [5/8]', 'code       ABCD-
 function fakeLook(calls: string[]): FakeLook {
   const l: FakeLook = {
     changes: [],
+    kept: [],
     show: (agent) => {
       calls.push(`look show ${agent ?? 'me'}`)
       if (agent === 99) throw new Error('no pedestrian 99 (0-50)')
@@ -535,6 +538,28 @@ function fakeLook(calls: string[]): FakeLook {
       if (change.kind === 'code' && change.code === 'ZZZZ-ZZZZ') throw new Error("not a look code: 'ZZZZ-ZZZZ' (eight symbols, XXXX-XXXX)")
       if (change.kind === 'slot' && change.value === '99') throw new Error(`${change.slot} has 8 options (1-8)`)
       return [`${change.kind.padEnd(11)}set`, ...WORN.slice(1)]
+    },
+    save: (name) => {
+      calls.push(`look save ${name ?? '(no name)'}`)
+      if (l.kept.length === 8) throw new Error('all eight places are taken: name one to replace it, or forget one')
+      l.kept.push(name ?? `look ${l.kept.length + 1}`)
+      return `'${l.kept[l.kept.length - 1]}' kept in place ${l.kept.length}`
+    },
+    saved: () => {
+      calls.push('look saved')
+      return l.kept.length ? l.kept.map((n, i) => `${i + 1}  ${n}  ABCD-EFGH`) : ['no looks saved yet']
+    },
+    wear: (which) => {
+      calls.push(`look wear ${which}`)
+      if (which !== '1' && !l.kept.includes(which)) throw new Error(`no look named '${which}': look saved lists them`)
+      return WORN
+    },
+    forget: (which) => {
+      calls.push(`look forget ${which}`)
+      const i = l.kept.indexOf(which)
+      if (i < 0) throw new Error(`no look named '${which}': look saved lists them`)
+      l.kept.splice(i, 1)
+      return `'${which}' forgotten: place ${i + 1} is free`
     },
   }
   return l
@@ -842,7 +867,7 @@ test('help lists every command with usage, in two groups; help <cmd> explains on
   assert.match(all, /captions \[on\|off\]/)
   assert.match(all, /haptics \[on\|off\]/)
   assert.match(all, /ping \[go\|look\|gather\|wait\|clear\]/)
-  assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|reset\]/)
+  assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|shuffle <section> \[<seed>\]\|save \[<name>\]\|saved\|wear <name\|number>\|forget <name\|number>\|reset\]/)
   assert.match(all, /car \[show \[<body style>\]\|style <body style\|auto>\|parts \[<slot>\]\|<slot> <n\|name>\|buy \[<slot> <n\|name>\]\|preset <name>\|code <code>\|random \[<seed>\]\|reset\]/)
   assert.match(all, /boot \[gui\|tty\|status\]/)
   assert.match(all, /r0 <words\.\.\.>\|r0 reset\|r0 words/)
@@ -1197,7 +1222,7 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
     'swarm', 'swarm status', 'swarm roles', 'swarm guardrails', 'swarm audit', 'swarm plan x', 'swarm run x', 'swarm stop',
     'say voice v', 'say stop', 'memory', 'memory 7', 'memory forget 7', 'api', 'api clock', 'get', 'set physics.car.power 1', 'harness', 'harness list', 'harness run sanctuary', 'sim',
     'record', 'record status', 'record start', 'record start camera', 'record stop', 'render', 'render off', 'captions', 'captions on', 'haptics', 'haptics off', 'ping', 'ping go', 'ping clear',
-    'look', 'look show 7', 'look reset', 'look top 2', 'car', 'car show coupe', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car style coupe', 'car reset',
+    'look', 'look show 7', 'look reset', 'look top 2', 'look save', 'look saved', 'look wear 1', 'look forget 1', 'car', 'car show coupe', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car style coupe', 'car reset',
     'recruit', 'recruit rally 7', 'recruit rally 7 1 2', 'topic', 'topic list', 'topic list ~/#', 'topic get ~/x', 'topic tree', 'topic watch',
     'robot', 'robot demo', 'robot relay', 'robot relay off', 'robot mode sim:demo sim', 'robot set sim:demo elbow 1', 'robot disarm sim:demo', 'robot remove sim:demo',
     'lanes', 'lanes ledger', 'lanes ledger verify', 'lanes stop']) {
@@ -1232,7 +1257,7 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
   // A bridge whose host keeps no look (no `look`): likewise.
   const bare = fake()
   Object.assign(bare, { look: undefined })
-  for (const c of ['look', 'look show 7', 'look reset', 'look preset navy suit']) assert.match(only(run(c, bare, [])).text, /look not available/, c)
+  for (const c of ['look', 'look show 7', 'look reset', 'look preset navy suit', 'look save', 'look saved', 'look wear 1', 'look forget 1']) assert.match(only(run(c, bare, [])).text, /look not available/, c)
   // A bridge whose host keeps no car builds (no `car`): likewise.
   Object.assign(bare, { car: undefined })
   for (const c of ['car', 'car show', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car reset']) assert.match(only(run(c, bare, [])).text, /^car: car not available on this bridge$/, c)
@@ -1862,14 +1887,14 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('haptics '), ['haptics off', 'haptics on'])
   assert.deepEqual(complete('ping '), ['ping clear', 'ping gather', 'ping go', 'ping look', 'ping wait'])
   assert.deepEqual(complete('ping g'), ['ping gather', 'ping go'])
-  assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
+  assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'forget', 'garment', 'preset', 'random', 'reset', 'save', 'saved', 'show', 'shuffle', 'wear'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
   assert.deepEqual(complete('car '), [...['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'], ...CAR_SLOT_ARGS].sort().map((a) => `car ${a}`))
   assert.deepEqual(complete('car s'), ['car show', 'car skirts', 'car spoiler', 'car style'])
   assert.deepEqual(complete('car style '), ['auto', ...CAR_STYLE_ARGS].sort().map((a) => `car style ${a}`))
   assert.deepEqual(complete('car style co'), ['car style coach', 'car style coupe', 'car style courier'])
   assert.deepEqual(complete('car preset '), [...CAR_PRESET_ARGS].sort().map((a) => `car preset ${a}`))
   assert.deepEqual(complete('car preset c'), ['car preset chameleon', 'car preset crimson-noir'])
-  assert.deepEqual(complete('look b'), ['look bag', 'look bagStyle', 'look body', 'look bottom', 'look bottomCut', 'look bottomWeave', 'look brow', 'look build'])
+  assert.deepEqual(complete('look b'), ['look bag', 'look bagStyle', 'look birthmark', 'look birthmarkTone', 'look blush', 'look blushPlace', 'look body', 'look bottom', 'look bottomCut', 'look bottomWeave', 'look brow', 'look build'])
   assert.deepEqual(complete('look bottomCut p'), ['look bottomCut palazzo', 'look bottomCut panelled', 'look bottomCut pencil', 'look bottomCut piped seam', 'look bottomCut pleated', 'look bottomCut pleated turn-ups', 'look bottomCut pressed crease'])
   assert.deepEqual(complete('look topWeave h'), ['look topWeave herringbone', 'look topWeave houndstooth'])
   assert.deepEqual(complete('look bottomWeave m'), ['look bottomWeave matching', 'look bottomWeave merino'])
@@ -1882,7 +1907,7 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('look skin mst-1'), ['look skin mst-10'])
   assert.deepEqual(complete('look vitiligo h'), ['look vitiligo hands', 'look vitiligo hands and face'])
   assert.deepEqual(complete('look freckles '), ['look freckles dense', 'look freckles light', 'look freckles medium', 'look freckles none'])
-  assert.deepEqual(complete('look h'), ['look hairColour', 'look hairStyle', 'look head', 'look headphones', 'look headwear', 'look headwearColour', 'look hearing', 'look heel', 'look height', 'look hips'])
+  assert.deepEqual(complete('look h'), ['look hairColour', 'look hairStyle', 'look head', 'look headphones', 'look headwear', 'look headwearColour', 'look hearing', 'look heel', 'look height', 'look highlight', 'look highlightColour', 'look hips'])
   assert.deepEqual(complete('look u'), ['look umbrella', 'look undertone'])
   assert.deepEqual(complete('look body '), LOOK_BODY_ARGS.map((a) => `look body ${a}`))
   assert.deepEqual(complete('look body s'), ['look body skirt suit', 'look body smart casual', 'look body suit'])
@@ -1932,6 +1957,24 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('echo x'), [])
   assert.deepEqual(complete('constructor x'), [])
   assert.deepEqual(complete('  he'), ['  help'])
+})
+
+test('completion of a name of several words: it goes on past each space of the name, and the list printed says only what is still to choose', () => {
+  assert.deepEqual(complete('look mole left'), ['look mole left cheek', 'look mole left cheekbone', 'look mole left upper lip'])
+  assert.deepEqual(complete('look mole left '), ['look mole left cheek', 'look mole left cheekbone', 'look mole left upper lip'])
+  assert.deepEqual(complete('look mole left u'), ['look mole left upper lip'])
+  assert.deepEqual(complete('  look   mole  left  up'), ['  look   mole  left upper lip'], 'the words that open the list keep their blanks')
+  assert.deepEqual(complete('look highlight wide s'), ['look highlight wide streaks'])
+  assert.deepEqual(complete('look mole left x'), [])
+  assert.deepEqual(complete('look mole chin '), [], 'nothing follows a whole name')
+  // The words that open the longest list win: `hal pair` is a list of its own, not an option of `hal` begun.
+  assert.deepEqual(complete('hal pair '), ['hal pair ble', 'hal pair hid', 'hal pair serial'])
+  assert.deepEqual(completionNames('look mole left ', complete('look mole left ')), ['cheek', 'cheekbone', 'upper lip'])
+  assert.deepEqual(completionNames('look mole ', complete('look mole ')), ['chin', 'left cheek', 'left cheekbone', 'left upper lip', 'none', 'right cheek', 'right cheekbone', 'right upper lip'])
+  assert.deepEqual(completionNames('hal pair ', complete('hal pair ')), ['ble', 'hid', 'serial'])
+  assert.deepEqual(completionNames('sta', ['stat', 'stats']), ['stat', 'stats'])
+  // A quoted file name is given back escaped, so its line is not the one typed: cut at the completion's own last blank.
+  assert.deepEqual(completionNames('cat "/tmp/a b', ['cat /tmp/a\\ b1', 'cat /tmp/a\\ b2']), ['b1', 'b2'])
 })
 
 test('the harness names offered by completion are the harnesses that exist', () => {
@@ -2420,6 +2463,69 @@ test('look: the look worn (or a pedestrian\'s), a slot by number or name, a pres
   assert.deepEqual(complete('look bottomWeave '), [...new Set([...lookOptions(0, 'bottomWeave'), ...lookOptions(1, 'bottomWeave')].map((o) => o.name))].sort().map((n) => `look bottomWeave ${n}`), 'the bottom\'s weaves: matching on a suit, plain on chinos')
 })
 
+test('look eyes, makeup, marks, studs, dyes and highlights: each row completes the wardrobe\'s own names; shuffle names a section and may take a seed', () => {
+  // The lists the console offers are the wardrobe's own (look.ts, which the console must not import): every option that has a name.
+  const named = (slot: (typeof LOOK_SLOTS)[number]) => lookOptions(0, slot).map((o) => o.name).filter((n) => !n.startsWith('#')).sort().map((n) => `look ${slot} ${n}`)
+  for (const slot of ['highlight', 'highlightColour', 'hairColour', 'iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal'] as const) {
+    assert.deepEqual(complete(`look ${slot} `), named(slot), `${slot}: the wardrobe's names`)
+    for (const body of [1, 2, 3] as const) assert.deepEqual(lookOptions(body, slot), lookOptions(0, slot), `${slot}: the same options on every body`)
+  }
+  assert.deepEqual([...LOOK_EYE_ARGS], [...LOOK_COLOUR_NAMES.eyes].sort())
+  assert.deepEqual([...LOOK_DYE_ARGS], ['grey', ...LOOK_COLOUR_NAMES.dyes].sort(), 'grey and the dyes have names; the natural colours are swatches')
+  assert.deepEqual([...LOOK_SHUFFLE_ARGS], LOOK_SECTIONS.filter((x) => x.shuffle).map((x) => x.name).sort(), 'the sections a shuffle may draw again')
+  assert.deepEqual(complete('look shuffle '), LOOK_SHUFFLE_ARGS.map((a) => `look shuffle ${a}`))
+  assert.deepEqual(complete('look shuffle m'), ['look shuffle makeup'])
+  const b = fake()
+  run('look shuffle makeup', b, [])
+  run('look shuffle hair 41', b, [])
+  run('look iris amber', b, [])
+  run('look irisLeft light blue', b, [])
+  assert.deepEqual(b.look.changes, [
+    { kind: 'shuffle', section: 'makeup', seed: Number.NaN }, { kind: 'shuffle', section: 'hair', seed: 41 },
+    { kind: 'slot', slot: 'iris', value: 'amber' }, { kind: 'slot', slot: 'irisLeft', value: 'light blue' },
+  ], 'a shuffle without a seed leaves the draw to the host; a slot\'s value reaches the host as typed')
+  for (const l of ['look shuffle', 'look shuffle hair 1 2']) assert.deepEqual(texts(run(l, b, [])), ['usage: look shuffle <accessories|clothes|face|hair|makeup|tattoos> [<seed>]'], l)
+  assert.deepEqual(texts(run('look shuffle hair x', b, [])), ["look: the seed must be a number, not 'x'"])
+  assert.equal(b.look.changes.length, 4, 'a refused line touches nothing')
+})
+
+test('look save, saved, wear, forget: the look worn put by under the rest of the line, listed, worn and forgotten by name or number; the host\'s refusals are lines', () => {
+  const b = fake()
+  assert.deepEqual(texts(run('look saved', b, [])), ['no looks saved yet'])
+  assert.deepEqual(texts(run('look save', b, [])), ["'look 1' kept in place 1"])
+  assert.deepEqual(texts(run('look save  Sunday   best', b, [])), ["'Sunday best' kept in place 2"], 'a name may have spaces')
+  assert.deepEqual(texts(run("look save Mara's coat", b, [])), ["'Mara's coat' kept in place 3"], 'an apostrophe in a name is a letter of it')
+  assert.deepEqual(texts(run('look saved', b, [])), ['1  look 1  ABCD-EFGH', '2  Sunday best  ABCD-EFGH', "3  Mara's coat  ABCD-EFGH"])
+  assert.deepEqual(texts(run('look wear Sunday best', b, [])), WORN)
+  assert.deepEqual(texts(run('look wear 1', b, [])), WORN)
+  assert.deepEqual(texts(run('look forget Sunday best', b, [])), ["'Sunday best' forgotten: place 2 is free"])
+  assert.deepEqual(b.calls, ['look saved', 'look save (no name)', 'look save Sunday best', "look save Mara's coat", 'look saved', 'look wear Sunday best', 'look wear 1', 'look forget Sunday best'])
+  assert.deepEqual(b.look.changes, [], 'the host wears it, as the code it is')
+  // Two apostrophes are two letters too, and a name that opens with a quote is read as anywhere in the console.
+  b.look.kept = []
+  assert.deepEqual(texts(run("look save Mira's and Jo's", b, [])), ["'Mira's and Jo's' kept in place 1"])
+  assert.deepEqual(texts(run('look save "Mira\'s  look"', b, [])), ["'Mira's  look' kept in place 2"])
+  assert.deepEqual(texts(run("look wear Mira's and Jo's", b, [])), WORN)
+  assert.deepEqual(texts(run("look forget Mira's and Jo's", b, [])), ["'Mira's and Jo's' forgotten: place 1 is free"])
+  assert.deepEqual(texts(run("look preset 'navy suit", b, [])), ['ash: syntax error: unterminated quoted string'], 'any other line keeps its quotes')
+  b.calls.length = 0
+  b.look.changes.length = 0
+  // The host's refusals are lines.
+  assert.deepEqual(run('look wear Monday', b, []).lines, [{ kind: 'err', text: "look: no look named 'Monday': look saved lists them" }])
+  assert.deepEqual(run('look forget Monday', b, []).lines, [{ kind: 'err', text: "look: no look named 'Monday': look saved lists them" }])
+  b.look.kept = Array.from({ length: 8 }, (_, i) => `look ${i + 1}`)
+  assert.deepEqual(run('look save ninth', b, []).lines, [{ kind: 'err', text: 'look: all eight places are taken: name one to replace it, or forget one' }])
+  // Malformed lines touch nothing.
+  b.calls.length = 0
+  assert.deepEqual(texts(run('look saved now', b, [])), ['usage: look saved'])
+  assert.deepEqual(texts(run('look wear', b, [])), ['usage: look wear <name|number>'])
+  assert.deepEqual(texts(run('look forget', b, [])), ['usage: look forget <name|number>'])
+  assert.deepEqual(b.calls, [])
+  assert.deepEqual(b.operator.opCalls, [])
+  assert.deepEqual(complete('look sav'), ['look save', 'look saved'])
+  assert.ok(complete('look w').includes('look wear') && complete('look f').includes('look forget'))
+})
+
 test('look tattoos: the eight zones complete the designs by name, the ink its eight, the sleeves full or rolled and the legs as hashed, bare, sheer or opaque, the lists are the wardrobe\'s; a design, a 1-based number, none, an ink, the sleeves and the legs reach the host as typed', () => {
   // The lists the console offers are the wardrobe's own (look.ts and tattoo.ts, which the console must not import).
   assert.deepEqual([...LOOK_TATTOO_ARGS], [...WARDROBE.tattoo].sort(), 'none and the sixty-four designs by their names')
@@ -2440,8 +2546,8 @@ test('look tattoos: the eight zones complete the designs by name, the ink its ei
   assert.deepEqual(complete('look tattooInk g'), ['look tattooInk gold leaf', 'look tattooInk grey wash'])
   assert.deepEqual(complete('look tattooNape n'), ['look tattooNape nautilus shell', 'look tattooNape nested diamonds', 'look tattooNape nested triangles', 'look tattooNape none'])
   assert.deepEqual(complete('look t'), ['look tattooAnkleR', 'look tattooCalf', 'look tattooForearm', 'look tattooForearmR', 'look tattooHand', 'look tattooHandR', 'look tattooInk', 'look tattooNape', 'look tattooNeck', 'look tie', 'look tieStyle', 'look top', 'look topWeave', 'look trim'])
-  // Past a space typed inside a name, nothing more is offered (the words before the last are no key of the table).
-  assert.deepEqual(complete('look tattooHand compass r'), [])
+  // A name goes on past a space typed inside it.
+  assert.deepEqual(complete('look tattooHand compass r'), ['look tattooHand compass rose'])
   const b = fake()
   for (const l of ['look tattooHand compass rose', 'look tattooHand 10', 'look tattooNape none', 'look tattooInk gold leaf', 'look tattoohandr anchor', 'look sleeves rolled', 'look tattooForearm circuit trace', 'look legwear sheer', 'look tattooCalf 12']) run(l, b, [])
   assert.deepEqual(b.look.changes, [

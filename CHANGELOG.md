@@ -17,6 +17,29 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Your look has eyes, hair dyes, makeup, marks and studs of its own.** Eighteen new rows in the wardrobe, the same
+  on every body, all free, and none of them seen until chosen: twelve eye colours and a left eye of its own; seven dyes
+  beside the natural hair colours, and a second hair colour in streaks, wide streaks, front pieces, a split, the crown
+  or dipped ends; lip colour with a finish, eye makeup with a shade, and blush in three places; a mole, one healed
+  scar and one birthmark; and studs for the ears and the nose in five metals. They are paint on the face the city
+  already draws (`03_Spawn_Agents/crowdFace.ts`, written from `faceMarks.ts`): each mark is a tint of the wearer's own
+  skin and a blush is dimmed to suit it, and `crowdFace.test.ts` holds both to showing on all eighteen tones. Old codes
+  and kept looks read as they did, and nobody on the street wears the new rows. The console's `look` sets every one, and
+  Tab completes a name of several words to its end.
+  `docs/research/character-options.md` gives the sources, says which numbers are judgement, and lists what was left
+  out on purpose. Unverified: no hardware GPU has compiled or drawn it yet.
+- **The wardrobe card opens in sections, shows your face, and can shuffle, undo and keep looks.** Its rows stand in
+  eight sections, one open at a time, under a picture of the head or the body that stays in view on a tall enough
+  card and draws the new paint from the street's own numbers (`07_Execute_Actions/facePreview.ts`). Hair, face, makeup,
+  clothes, accessories and tattoos can each be shuffled alone; the skin, the build, headwear, facial hair and hearing
+  devices never are. Undo and Redo hold fifty steps for each person dressed (Ctrl+Z, Ctrl+Shift+Z) and leave alone what
+  was bought or changed since, and eight looks can be kept, named and worn again, from the card or with `look save`,
+  `look saved`, `look wear` and `look forget`. A double press on a button that changes what stands under the finger is
+  one press (`07_Execute_Actions/onePress.ts`), so two quick taps on a phone never delete two looks. The
+  chosen colour is named in words beside its swatches, a row with nothing to act on is not shown, and one whose choice
+  is covered says by what. A gamepad works the whole card, and opens it from its menu (**Your look**, in the touch
+  menu too), with its presses kept from the city behind; a row of options is one stop for Tab, and the arrow keys go
+  between them (`07_Execute_Actions/cardNav.ts`).
 - **The licence gate knows the names the new features could bring in, and refuses claims no test can back.** Eighteen
   groups of other owners' names join the list that every change is read against (personality tests, other keyboards,
   security tools, property marks, transit and police services, headset games, assistants, interface styles, more games
@@ -74,6 +97,20 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **A look drawn from a large number is a varied one again.** The look a profile starts with and the one Randomise
+  draws come from a 32-bit seed, and the wardrobe's hash counts in 32-bit floats, which stop telling whole numbers
+  apart past 16.7 million: most such looks had one value on every face slider and took every cloth from the same place
+  in its palette.
+  `look.ts` `foldSeed` mixes a large seed into the range the hash keeps apart. A visitor who never changed their look
+  wears a new, more varied one from now on, and so does an agent of theirs given none; a look that was kept, and every
+  pedestrian's, stays as it was.
+- **Grey hair on the card is the grey the city paints.** The ninth hair colour's swatch was darker than the hair it put
+  on the street: the shader's number is linear light, and the card read it as a screen's. The card's picture greys
+  natural hair with the age now, as the street does, and at the age's last step, where every natural colour is one grey,
+  the colour rows say that only a dye shows.
+- **The wardrobe names a street suit's shirt as the street shows it.** `lookFromSeed` read the shirt from the hash link
+  the suit's tie is on, so `look show <agent>` named one shirt and the street showed another. It reads the street's own
+  link now, and every pedestrian is drawn as before.
 - **The 14A screen refuses a line that puts someone under 18 beside sex or nakedness.** It let such lines through: each
   of the words is an ordinary one, and only a few pairs were listed. Now a child, a teenager or an age under 18 beside a
   word for either is refused whatever the line is about, however the age is written ("12-year-old", "12yo", "under 16")

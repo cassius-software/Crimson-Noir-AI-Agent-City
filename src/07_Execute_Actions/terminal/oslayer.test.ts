@@ -391,6 +391,19 @@ test('Tab: console commands, the shell\'s own and programs where a command goes;
   assert.deepEqual(completeLine('cat /tmp/work/', s), ['cat /tmp/work/notes.txt', 'cat /tmp/work/sub/'])
   assert.deepEqual(completeLine('ls | gr', s), ['ls | grep'])
   assert.deepEqual(completeLine('cat ~/RE', s), ['cat ~/README'])
+  // A look takes no file, so its line is never filled with one; another command's still is.
+  all('cd /tmp/work', b, s)
+  assert.deepEqual(completeLine('cat no', s), ['cat notes.txt'])
+  assert.deepEqual(completeLine('look mole left ', s), complete('look mole left '))
+  assert.deepEqual(completeLine('look mole no', s), ['look mole none'])
+  for (const l of ['look wear no', 'look save ', 'look mole left x']) assert.deepEqual(completeLine(l, s), [], l)
+})
+
+test('a saved look\'s name with an apostrophe is a console line with the operating layer too, not a quote the shell waits on', () => {
+  const b = city()
+  const s = replSession(host())
+  const said = all("look save Mira's look", b, s)
+  assert.ok(!said.some((l) => /syntax error|unterminated/.test(l)), said.join(' / '))
 })
 
 test('a shell line that puts programs together earns its check once it has finished without an error; one program alone does not', () => {

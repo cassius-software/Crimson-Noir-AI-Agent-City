@@ -50,7 +50,7 @@ test('a windowed console that is closed holds what is printed, newest MAX_ROWS, 
 test('Tab lists at most TAB_LIST_MAX names in its row and counts the rest', () => {
   assert.match(TERM, /const TAB_LIST_MAX = 200\n/)
   const tab = between(TERM, "} else if (key === 'Tab') {", "} else if (key === 'PageUp'")
-  assert.match(tab, /options\.slice\(0, TAB_LIST_MAX\)\.map\(\(o\) => o\.slice\(o\.lastIndexOf\(' '\) \+ 1\)\)/)
+  assert.match(tab, /completionNames\(el\.value, options\.slice\(0, TAB_LIST_MAX\)\)/, 'what each adds to the line (commands.test.ts runs it)')
   assert.match(tab, /`\.\.\. and \$\{options\.length - TAB_LIST_MAX\} more`/)
 })
 

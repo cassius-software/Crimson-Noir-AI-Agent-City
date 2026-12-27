@@ -24,7 +24,7 @@ export const LOOK_KEY = 'civic-simulation:look:v1'
 export const LOOK_RECORD_VERSION = 5
 /** The layouts loadLook reads: every one validateLook upgrades or accepts. */
 const LOOK_RECORD_VERSIONS: readonly unknown[] = Object.freeze([1, 2, 3, 4, LOOK_RECORD_VERSION])
-/** A stored value longer than this is corrupt, not a look (a look's few dozen small integers are well under a kilobyte). */
+/** A stored value longer than this is corrupt, not a look (a look's eighty-four small integers are about a kilobyte). */
 const RAW_MAX = 2048
 
 /** localStorage, or null where the page may not use it (reading the property itself can throw). */

@@ -33,7 +33,7 @@ import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, use
 import { flushSync } from 'react-dom'
 import { BRAND } from '../../brand.ts'
 import { offlineBridge, type TerminalBridge } from './bridge.ts'
-import { actEventLines, closesOpenConsole, commonPrefix, completeLine, continuationPrompt, isToggleKey, motd, recallsHistory, redactForHistory, replSession, run, runsWhole, scrubSecrets, type CommandResult, type DiskStore, type Line, type LiveFrame, type OsSession, type ReplSession } from './commands.ts'
+import { actEventLines, closesOpenConsole, commonPrefix, completeLine, completionNames, continuationPrompt, isToggleKey, motd, recallsHistory, redactForHistory, replSession, run, runsWhole, scrubSecrets, type CommandResult, type DiskStore, type Line, type LiveFrame, type OsSession, type ReplSession } from './commands.ts'
 
 const MAX_ROWS = 600
 const MAX_HISTORY = 200
@@ -798,7 +798,7 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
         if (common.length > el.value.length) setLine(common)
         else {
           stick.current = true
-          const names = options.slice(0, TAB_LIST_MAX).map((o) => o.slice(o.lastIndexOf(' ') + 1))
+          const names = completionNames(el.value, options.slice(0, TAB_LIST_MAX))
           if (options.length > TAB_LIST_MAX) names.push(`... and ${options.length - TAB_LIST_MAX} more`)
           append([{ kind: 'cmd', text: el.value, ps: promptRef.current }, { kind: 'out', text: names.join('  ') }])
         }

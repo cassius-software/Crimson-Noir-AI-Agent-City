@@ -20,7 +20,8 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { InstancedMesh, MeshStandardNodeMaterial } from 'three/webgpu'
-import { LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_NONE, LOOK_PRESETS, LOOK_V2_SLOTS, LOOK_V3_SLOTS, LOOK_V4_SLOTS, LOOK_WORDS, lookFromSeed, packFace, packFigure, packLook, upgradeFaceLook, upgradeFigureLook, upgradeLegacyLook, validateLook, type Look, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { HAIR_TEXTURE_BITS, LAYER, LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_FIELD, LOOK_NONE, LOOK_PRESETS, LOOK_V2_SLOTS, LOOK_V3_SLOTS, LOOK_V4_SLOTS, LOOK_WORDS, TROUSER_CUT, WARDROBE, lookFromSeed, lookSlotActive, packFace, packFigure, packLook, upgradeFaceLook, upgradeFigureLook, upgradeLegacyLook, validateLook, withLookSlot, type Look, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { faceHair, faceScar, faceSkin } from '../03_Spawn_Agents/crowdFace.ts'
 import { tattoo, tattooZones } from '../03_Spawn_Agents/crowdTattoo.ts'
 import { TATTOO_BY_FAMILY, TATTOO_FAMILIES, TATTOO_FRAMES, TATTOO_LEG_ZONES, TATTOO_SLEEVE, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { LOOK_KEY, clearLook, loadLook, saveLook } from '../05_Observe_Environment/lookStore.ts'
@@ -115,7 +116,9 @@ test('crowd.ts: the words override the hashed mask, figure, face and wardrobe in
   assert.match(posed, /const custom = word\.bitAnd\(uint\(1\)\)\.equal\(uint\(1\)\)/)
   assert.match(posed, /const mask = select\(custom, float\(word\.shiftRight\(uint\(2\)\)\.bitAnd\(uint\(46\)\)\)\.add\(ownGrooms\), hashedMask\.add\(hashedHead\)\)\.add\(features\)\.add\(wardrobePieces\)/, 'the pieces where bodyVertex tests them: the look word\'s four, the hair from the style, the face for the eye, the coat and the scarf from the wardrobe word')
   assert.match(posed, /const wardrobe = select\(custom, wardrobeWord, hashedWardrobe\)/, 'the wardrobe word worn: the look\'s or the hash\'s')
-  assert.match(posed, /vWardrobe\.assign\(float\(wardrobe\.bitAnd\(uint\(0xff\)\)\.bitOr\(select\(custom, texture, uint\(0\)\)\.shiftLeft\(uint\(8\)\)\)\.bitOr\(headwear\.shiftLeft\(uint\(8 \+ HAIR_TEXTURE_BITS\)\)\)\)\)/, 'to the fragment stage, its low byte, the hair\'s paint and the headwear')
+  assert.match(posed, /vWardrobe\.assign\(float\(wardrobe\.bitAnd\(uint\(0xff\)\)\.bitOr\(select\(custom, texture, uint\(0\)\)\.shiftLeft\(uint\(8\)\)\)\.bitOr\(headwear\.shiftLeft\(uint\(8 \+ HAIR_TEXTURE_BITS\)\)\)\n\s*\.bitOr\(select\(custom\.and\(wears\('bob'\)\)\.and\(wears\('longHair'\)\), uint\(1 << LAYERED_BIT\), uint\(0\)\)\)\)\)/, 'to the fragment stage, its low byte, the hair\'s paint, the headwear and whether a bob lies over long hair')
+  assert.match(crowd, /^const LAYERED_BIT = 8 \+ HAIR_TEXTURE_BITS \+ 3$/m, 'over the headwear\'s three bits')
+  assert.ok(8 + HAIR_TEXTURE_BITS + 3 < 24 && WARDROBE.headwear.length <= 8, 'whole numbers a float holds')
   // The style's five bits and the headwear: the skin word (the person's second quad) holds the high bits and the headwear.
   assert.match(posed, /const genomeQuad = b\.figure\.element\(agentIndex\.mul\(uint\(FIGURE_QUADS\)\)\.add\(uint\(1\)\)\)\n\s*const skinWord = genomeQuad\.x/)
   // The cut (word 5, the genome quad's second lane) drops the tie under a tieless outer layer, as lookMask does.
@@ -147,7 +150,7 @@ test('crowd.ts: the words override the hashed mask, figure, face and wardrobe in
   for (const line of [
     'const pickedSkin = select(custom, ownSkin, skin)', 'const pickedHair = select(custom, ownHair, hair)',
     'const toned = pickedSkin.mul(tint)', 'const greyed = mix(pickedHair, grey, smoothstep(0.5, 1, age)).toVar()',
-    'const wornHair = hairPaint(greyed, wornSkin, hairTexture, curl, rig, slot, near).toVar()',
+    'const wornHair = hairPaint(headHair, wornSkin, hairTexture, curl, rig, slot, near).toVar()',
     'const skin = pick(PALETTE.monk, h(1))', 'const ownSkin = colour(PALETTE.skin, select(skinAt.lessThan(lastSkin), skinAt, lastSkin))',
     'const skinAt = field(\'skin\').bitOr(gene(LOOK_FIELD_HIGH.skin!).shiftLeft(uint(LOOK_FIELD.skin[2])))',
     'top = select(custom, ownTop, top)', 'bottom = select(custom, ownBottom, bottom)',
@@ -163,14 +166,14 @@ test('crowd.ts: the words override the hashed mask, figure, face and wardrobe in
   assert.match(crowd, /monk: hex\(\[[^\]]+\]\),\n/, 'the Monk tones follow the older ones in the table (PALETTE order)')
   assert.ok(crowd.indexOf('  monk: hex(') === crowd.indexOf('  skin: hex(') + crowd.slice(crowd.indexOf('  skin: hex(')).indexOf('\n') + 1, 'monk is the very next palette after skin')
   assert.match(fragment, /const outfit = WARDROBE\.outfits\[variant\]/, 'this body\'s cloths, from the same catalogue')
-  // The tie, the bag, the hose and the iris stay hashed (the words have no room for them).
+  // The tie, the bag and the hose stay hashed (the words have no room for them); the iris is the hash's until the look names one (word 9, below).
   assert.match(fragment, /const tieCloth = variant === 0 \? pick\(PALETTE\.ties, h\(5\)\) : shirt/)
   assert.match(fragment, /let accent: V3 = tieCloth\n/, 'the tie in its hashed cloth, its style painted over it')
   assert.match(fragment, /pick\(PALETTE\.bags, h\(12\)\)/)
   assert.ok(fragment.includes('const hose = mix(inked ? inked.xyz : wornSkin, vec3(0.08, 0.07, 0.07), veil)'), 'the hose, the sock and a flat\'s glimpse of either: the skin (inked where it shows) under one veil')
   assert.ok(fragment.includes('const veil = select(legCover.equal(uint(LEGWEAR.hashed)), step(0.55, h(11)), '), 'legs as hashed: one link, as before')
   assert.match(fragment, /const legwear = variant === 3 \? hose : bottom/)
-  assert.match(fragment, /const iris = pick\(PALETTE\.iris, h\(LOOK_HASHED_COLOUR\.iris\)\)/)
+  assert.match(fragment, /const hashedIris = pick\(PALETTE\.iris, h\(LOOK_HASHED_COLOUR\.iris\)\)/)
   assert.match(fragment, /const slots: V3\[\] = \[worn, shirt, select\(turtleNeck, knitShirt, select\(watchHere, watchColour, select\(armHere, limbColour, skinShown\)\)\), hairShown, bottomShown, shoes, accent, prop, select\(booted, bootColour, select\(legHere, limbColour, legwear\)\), frame, white, iris, lip, scarf, fabric, device\]/, 'every slot, the bottom in its weave and its cut\'s lines, a watch over the wrist, a prosthetic over the hand or the bare shin and a boot over both, the headwear\'s cloth and the devices last')
   // The accessory word (word 6, the genome quad's third lane): posed() reads three of its fields alone, the umbrella,
   // the headphones and the heel, the meshes it shows; the fragment decodes the rest as lookFromSeed draws it, from the
@@ -249,16 +252,17 @@ test('crowd.ts: the near body inks its skin (crowdTattoo.ts) from genome words 7
   // (look.ts packGenome: quad 0 the old words, quad 1 words 4 to 7, quad 2 words 8 to 11); the street's is zero.
   assert.ok(fragment.includes('const word8 = select(custom, b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS)).add(uint(2))).x, uint(0))'))
   assert.equal(FIGURE_QUADS, 4)
-  assert.ok(fragment.includes('facialPaint(inked ? inked.xyz : wornSkin, greyed, facialHair, rig, slot, near)'), 'the beard paints over the ink')
-  before(fragment, inked, 'const skinShown = select(kippah, headCloth, facialPaint(inked ? inked.xyz : wornSkin', 'inked before the skin is shown')
-  assert.ok(fragment.includes('wornSkin, ...(inked && inkShown ? [inked, inkShown] : []), greyed, wornHair, skinShown,'), 'declared once with the shared values, or every branch calls it again (and where it shows, which both lit inks read)')
+  assert.ok(fragment.includes('facialPaint(madeUp ? madeUp.xyz : wornSkin, greyed, facialHair, rig, slot, near)'), 'the beard paints over the ink and the makeup')
+  before(fragment, inked, 'const madeUp = inked && plain ? (select(painted, faceSkin(inked.xyz, ', 'inked before the face is made up, over the ink')
+  before(fragment, 'const madeUp = inked && plain ? (select(painted, faceSkin(inked.xyz, ', 'const skinShown = select(kippah, headCloth, facialPaint(madeUp ? madeUp.xyz : wornSkin', 'and made up before the skin is shown')
+  assert.ok(fragment.includes('wornSkin, ...(plain ? [plain] : []), ...(inked && inkShown ? [inked, inkShown] : []), greyed, dye, highlight, headHair, wornHair, ...(near ? [word9, word10, faceWord] : []), ...(browCut ? [browCut] : []), ...(madeUp ? [madeUp] : []), skinShown,'), 'declared once with the shared values, or every branch calls it again (and where it shows, which both lit inks read)')
   // Where a chosen look's ink shows: on the skin, where nothing covers it, declared before the shared list.
   assert.ok(fragment.includes('const beardOver = facialHair.greaterThanEqual(uint(FACIAL_HAIR.fullBeard)).and(rest.y.greaterThan(1.548)).and(rest.z.greaterThan(-0.03))'), 'facialPaint\'s full beard\'s cover')
   assert.ok(fragment.includes('const inkShown = inked ? (select(custom.and(skinSlot.greaterThan(SLOT.SKIN - 0.5)).and(skinSlot.lessThan(SLOT.SKIN + 0.5)).and(turtleNeck.or(watchHere).or(armHere).or(beardOver).not()), inked.w,\n      select(custom.and(bareLeg), inked.w.mul(float(1).sub(veil)), float(0))) as unknown as F1).toVar() as unknown as F1 : null'), 'a chosen look\'s ink, on the skin (a bared forearm\'s too), where nothing covers it, and on a bare leg as far as the veil lets it')
   before(fragment, 'const inkShown = inked ?', 'const shared = [', 'declared with the colour')
   assert.match(crowd, /^type V4 = Node<'vec4'>$/m)
   // wornSkin itself stays bare: the lips and the skin-matched prosthetic read it, not the ink; the hose veils the ink.
-  assert.ok(fragment.includes('const hose = mix(inked ? inked.xyz : wornSkin, ') && fragment.includes('const lip = wornSkin.mul(') && fragment.includes('wornSkin.mul(0.96)'))
+  assert.ok(fragment.includes('const hose = mix(inked ? inked.xyz : wornSkin, ') && fragment.includes('const bareLip = wornSkin.mul(vec3(...LIP_BARE))') && fragment.includes('wornSkin.mul(0.96)'))
   // Words 4 to 7 alone ride the varying; a field of a later word cannot be read as word 7.
   assert.ok(fragment.includes('if (w < 4 || w > 7) throw new Error(`genome word ${w} is not in the fragment\'s flat varying (words 4 to 7)`)'))
   // The lit inks: after the sheen is set, before the wraps that dim and add to the emissive.
@@ -279,6 +283,66 @@ test('crowd.ts: the near body inks its skin (crowdTattoo.ts) from genome words 7
     assert.equal(inks(m.colorNode), mesh.name.endsWith('lod0'), `${mesh.name}: the colour ${mesh.name.endsWith('lod0') ? 'inks' : 'has no ink'}`)
     // The dissolve gives every body an emissive; only the near one's carries the ink's glow.
     assert.equal(inks(m.emissiveNode), mesh.name.endsWith('lod0'), `${mesh.name}: the luminescent glow on the near body alone`)
+  }
+})
+
+test('crowd.ts: the near body\'s face wears the look\'s marks, makeup and studs (crowdFace.ts) from genome words 9 and 10, over the ink and under the beard; its irises and its lips are the look\'s where it names them; both bodies\' hair takes the dye and the second colour, never the brows or the beard; a stud has its metal\'s sheen', () => {
+  const crowd = read('../03_Spawn_Agents/crowd.ts')
+  const fragment = between(crowd, 'm.castShadowPositionNode = posed(false)', 'applyCodeDissolve(m, vDissolve, feet, PEOPLE_DISSOLVE_INK)')
+  // Words 9 and 10 are past the flat varying: the person's third quad's second and third words (quad 2 holds words 8 to
+  // 11), the near body's alone, zero for anyone who wears no chosen look.
+  assert.ok(fragment.includes('const faceWords = b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS)).add(uint(2)))'))
+  assert.ok(fragment.includes('const word9 = near ? select(custom, faceWords.y, uint(0)).toVar() as unknown as U1 : uint(0)'), 'the makeup word')
+  assert.ok(fragment.includes('const word10 = near ? select(custom, faceWords.z, uint(0)).toVar() as unknown as U1 : uint(0)'), 'the marks word')
+  for (const slot of ['iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace'] as const) assert.equal(LOOK_FIELD[slot][0], 9, `${slot} is the makeup word's`)
+  for (const slot of ['mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal'] as const) assert.equal(LOOK_FIELD[slot][0], 10, `${slot} is the marks word's`)
+  for (const slot of ['highlight', 'highlightColour'] as const) assert.equal(LOOK_FIELD[slot][0], 5, `${slot} rides the varying, so the far body reads it too`)
+  // The face: the inked skin in, the pigments from the palette by the look's index, the eyes' slider from the face word
+  // (the person's first quad's second word), so the paint round the eyes moves with them (humanoid.ts FACE.eyes). All of
+  // it inside one test of the two words: a passer-by, who wears no paint, reads no pigment and no face word.
+  assert.ok(fragment.includes('const painted = word9.bitOr(word10).notEqual(uint(0))'))
+  assert.ok(fragment.includes('const faceWord = near ? select(painted, b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS))).y, uint(0)).toVar() as unknown as U1 : uint(0)'))
+  assert.deepEqual([LOOK_FIELD.eyes[0], LOOK_FIELD.brow[0]], [2, 2], 'both sliders are in the face word')
+  assert.ok(fragment.includes('const moved = (slot: \'brow\' | \'eyes\', most: number): F1 => float(made(faceWord, LOOK_FIELD[slot])).sub(LOOK_SLIDER_MIDDLE.slider).mul(most / LOOK_SLIDER_MIDDLE.slider)'))
+  assert.ok(fragment.includes('const madeUp = inked && plain ? (select(painted, faceSkin(inked.xyz, positionGeometry, rig.x, slot, word9, word10, moved(\'eyes\', FACE.eyes.spread), at(PALETTE.blushes, made(word9, LOOK_FIELD.blush).sub(uint(1))),\n      at(PALETTE.shades, made(word9, LOOK_FIELD.eyeShade)), at(PALETTE.metals, made(word10, LOOK_FIELD.studMetal)), footprint, plain), vec4(inked.xyz, 0)) as unknown as V4).toVar() as unknown as V4 : null'))
+  // A scar's tone goes by the person's own skin, before a freckle, a patch or a birthmark is on it.
+  assert.ok(fragment.includes('const plain = near ? dot(toned, vec3(...LUMA)).toVar() as unknown as F1 : null'))
+  before(fragment, 'const plain = near ?', 'const marked = skinMarks(', 'unmarked')
+  // A scar through a brow parts its hair, the face's piece alone, where the brow's slider has brought it.
+  assert.ok(fragment.includes('const browScar = SCAR_BROWS.map((k) => made(word10, LOOK_FIELD.scar).equal(uint(k))).reduce((on, one) => on.or(one))'))
+  assert.ok(fragment.includes('const browCut = plain ? (select(pieceIs(PIECE.FACE).and(browScar), faceScar(wornSkin, positionGeometry.add(vec3(0, moved(\'brow\', FACE.brow.lift), 0)), word10, footprint, plain), vec4(wornSkin, 0)) as unknown as V4).toVar() as unknown as V4 : null'))
+  assert.ok(fragment.includes('const hairOrCut = browCut ? mix(wornHair, browCut.xyz, browCut.w) : wornHair'))
+  // The dye and the second colour: the head's hair alone; the brows and the beard keep the natural colour, greyed.
+  assert.ok(fragment.includes('const dyed = custom.and(hairAt.greaterThanEqual(uint(DYE_FROM)))'))
+  assert.ok(fragment.includes('const ownHair = select(dyed, at(PALETTE.hair, uint(DYED_BROW)), natural(hairAt))'))
+  assert.ok(fragment.includes('const pieceIs = (p: number) => rig.z.greaterThan(p - 0.5).and(rig.z.lessThan(p + 0.5))\n    const ownFace = pieceIs(PIECE.FACE).or(pieceIs(PIECE.BEARD))'))
+  assert.ok(fragment.includes('const dye = select(dyed, at(PALETTE.dyes, hairAt.sub(uint(DYE_FROM))), greyed).toVar() as unknown as V3'))
+  // Dipped ends are the long hair's where a bob lies over it (a layered cut): the bob above them is not dipped too.
+  assert.ok(fragment.includes('const layered = wardrobe.shiftRight(uint(LAYERED_BIT)).bitAnd(uint(1)).equal(uint(1))'))
+  assert.ok(fragment.includes('const highlight = select(ownFace.or(layered.and(pieceIs(PIECE.BOB)).and(chosenHighlight.equal(uint(HIGHLIGHT.ends)))), uint(0), chosenHighlight).toVar() as unknown as U1'))
+  assert.ok(fragment.includes('const chosenHighlight = select(custom, gene(LOOK_FIELD.highlight), uint(0))'))
+  assert.ok(fragment.includes('const headHair = select(highlight.equal(uint(0)), select(ownFace, greyed, dye), faceHair(dye, hairTone(gene(LOOK_FIELD.highlightColour)), positionGeometry, rig.z, highlight, footprint) as unknown as V3).toVar() as unknown as V3'), 'and no second colour is read where there is none')
+  // The eyes: the person's own left is +x (humanoid.ts); a left eye of its own only where the look gives one.
+  assert.ok(fragment.includes('const irisAt = select(rest.x.greaterThan(0).and(irisLeft.notEqual(uint(0))), irisLeft, made(word9, LOOK_FIELD.iris))'))
+  assert.ok(fragment.includes('const iris = near ? select(irisAt.equal(uint(0)), hashedIris, at(PALETTE.eyes, irisAt.sub(uint(1)))) : hashedIris'))
+  assert.ok(fragment.includes('const lip = near ? mix(bareLip, at(PALETTE.lips, lipAt.sub(uint(1))), select(lipAt.equal(uint(0)), float(0), byLipFinish(LIP_FINISH_COVER))) : bareLip'))
+  assert.ok(fragment.includes('roughOf[SLOT.LIP] = byLipFinish(LIP_FINISH_ROUGHNESS)'), 'the finish is the lips\' sheen')
+  // A stud's metal, after the slots' sheen and before the wraps.
+  const stud = between(fragment, 'if (madeUp) {', '\n    }\n')
+  assert.ok(stud.includes('m.metalnessNode = mix(m.metalnessNode as F1, float(STUD_METALNESS), stud)') && stud.includes('m.roughnessNode = mix(m.roughnessNode as F1, STUD_ROUGHNESS.reduceRight('))
+  before(fragment, 'm.metalnessNode = select(chrome, ', 'if (madeUp) {', 'after the sheen')
+  before(fragment, 'if (madeUp) {', 'applyMatrixMode(m, ', 'before the rain mode')
+  // Built: the near bodies' colour reaches the face's paint and the brow's cut, the far bodies' neither; both reach the hair's.
+  const text = (f: unknown) => (f as { code: string }).code
+  const view = new CrowdView(16)
+  for (const mesh of view.meshes) {
+    const m = materialOf(mesh)
+    const near = mesh.name.endsWith('lod0')
+    const calls = (root: unknown, f: unknown) => [...reach(root)].some((n) => (n as { code?: unknown }).code === text(f))
+    assert.equal(calls(m.colorNode, faceSkin), near, `${mesh.name}: the face's paint on the near body alone`)
+    assert.equal(calls(m.colorNode, faceScar), near, `${mesh.name}: the brow's cut on the near body alone`)
+    assert.equal(calls(m.metalnessNode, faceSkin), near, `${mesh.name}: the studs' sheen on the near body alone`)
+    assert.ok(calls(m.colorNode, faceHair), `${mesh.name}: the hair's second colour on both`)
   }
 })
 
@@ -413,24 +477,114 @@ test('app: the player\'s look is kept under its own key, worn on agent 0 from th
   assert.match(card, /^(?:\/\/[^\n]*\n)*\/\*\*\n \* Why does this file exist\?[\s\S]*What breaks if it is removed\?/, 'the header (after the licence lines)')
   assert.match(card, /from '\.\.\/03_Spawn_Agents\/look\.ts'/)
   assert.doesNotMatch(card, /engine\.ts|three\/|simProtocol|bridge\.ts/, 'the card knows only the wardrobe model')
-  for (const name of ['LOOK_PRESETS', 'lookOptions', 'lookFromSeed', 'formatLookCode', 'parseLookCode', 'withLookSlot', 'LOOK_BODY_SLIDERS', 'LOOK_FACE_SLIDERS', 'bodyShapeOf', 'faceShapeOf', 'silhouetteRings', 'faceRings']) assert.ok(card.includes(name), name)
-  assert.match(card, /from '\.\.\/03_Spawn_Agents\/humanoid\.ts'/, 'the silhouette and the face view are the body\'s own rings')
+  for (const name of ['LOOK_PRESETS', 'lookOptions', 'lookFromSeed', 'formatLookCode', 'parseLookCode', 'withLookSlot', 'LOOK_BODY_SLIDERS', 'LOOK_FACE_SLIDERS', 'bodyShapeOf', 'bodyOf', 'frontOf', 'profileOf', 'describeFace']) assert.ok(card.includes(name), name)
+  assert.match(card, /from '\.\.\/03_Spawn_Agents\/humanoid\.ts'/, 'the silhouette is the body\'s own rings')
+  // The face view's rings and the face sliders on them come through facePreview.ts, which is held to the same.
+  const preview = read('./facePreview.ts')
+  for (const name of ['faceShapeOf', 'faceRings', 'silhouetteRings']) assert.ok(preview.includes(name), name)
+  assert.match(preview, /from '\.\.\/03_Spawn_Agents\/humanoid\.ts'/, 'and the face view')
   assert.match(card, /type="range"/, 'the sliders are sliders')
   assert.match(card, /data-row="silhouette"/)
   assert.match(card, /data-row="face"/)
   assert.match(card, /role="dialog"/)
-  // The pieces (the hair's by the style, the headwear's) on the card are the shader's own mask (look.ts lookWears, hairBits).
-  assert.match(card, /const wears = \(look: Look, piece: number\): boolean => lookWears\(look, piece\)/)
+  // The pieces (the hair's by the style, the headwear's) in the pictures are the shader's own mask (look.ts lookWears, hairBits).
+  assert.ok(preview.includes('on = lookWears(look, piece)'))
   assert.match(card, /data-row="face-shape"/, 'the face shapes head the face sliders')
   assert.match(card, /data-row="build"/)
   // The accessory word's rows: the pin goes with the jacket under shirt sleeves, the frames with the glasses; the
   // silhouette's rims wear the frames' finish, the black as before.
-  assert.match(card, /if \(worn\.layer === LAYER\.shirt && \([^\n]*slot === 'lapelPin'\)\) return null/, 'no pin row under shirt sleeves')
-  assert.match(card, /if \(slot === 'frames' && worn\.eyewear === 0\) return null/, 'no frames row without glasses')
+  // (The rules of which rows show are look.ts's lookSlotActive, through lookRows.ts's rowShown, asked before any row is
+  // drawn; lookRows.test.ts and look.test.ts run them.)
+  const rows = read('./lookRows.ts')
+  assert.match(card, /const slotRow = \(slot: LookSlot\) => \{\n\s*if \(!rowShown\(worn, slot\)\) return null/)
+  assert.ok(rows.includes('export const rowShown = (worn: Look, slot: LookSlot): boolean => lookSlotActive(worn, slot)'), 'one rule, the catalogue\'s')
+  const shirtSleeves = withLookSlot(LOOK_PRESETS[0].look, 'layer', LAYER.shirt)!
+  assert.equal(lookSlotActive(shirtSleeves, 'lapelPin'), false, 'no pin row under shirt sleeves')
+  assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'eyewear', 0)!, 'frames'), false, 'no frames row without glasses')
+  // What covers a choice is said under its row, in one place for every row.
+  assert.ok(card.includes('const covered = coverWords(worn, slot)'))
+  assert.match(card, /\{covered && <p className=\{`[^`]*`\} data-hint="covered">\{covered\}<\/p>\}/)
   assert.ok(card.includes('out[SLOT.FRAME] = hex6(FRAME_FINISH[look.frames].reduce((n, c) => n * 256 + Math.round(255 * c), 0))'), 'the finish rounded to the nearest byte: the black is #0d0d0e (look.test.ts)')
   // What the card prints (its string literals and JSX text) keeps the house's words.
-  const printed = (card.match(/'[^'\n]*'|"[^"\n]*"|>[^<{]*</g) ?? []).join('\n')
-  assert.doesNotMatch(printed, /\btarget\b|ragdoll|matrix/i)
+  for (const src of [card, rows, read('./lookHistory.ts')]) {
+    const printed = (src.match(/'[^'\n]*'|"[^"\n]*"|>[^<{]*</g) ?? []).join('\n')
+    assert.doesNotMatch(printed, /\btarget\b|ragdoll|matrix/i)
+  }
+})
+
+test('the card\'s sections: look.ts\'s eight, one open at a time, each head a button in a heading that names its panel; the preview in view over them, never over what has the keyboard', () => {
+  const card = read('./Customizer.tsx')
+  assert.ok(card.includes('{LOOK_SECTIONS.map((section) => {'))
+  assert.ok(card.includes('{section.slots.map(slotRow)}'), 'the rows in the section\'s own order, every one through slotRow')
+  assert.ok(card.includes("const MEMORY = { section: 'skin', histories: new Histories() }"), 'the skin first; kept while the page lives, never stored')
+  assert.ok(card.includes('const shown = open === section.name'), 'one open at a time')
+  assert.match(card, /<h3 id=\{`\$\{panel\}-head`\}[^>]*>\n\s*<button type="button" aria-expanded=\{shown\} aria-controls=\{panel\}/)
+  assert.ok(card.includes('<div id={panel} hidden={!shown}>'), 'the panel a head names is always there')
+  // The named rows still head the rows they set.
+  for (const [slot, row] of [['height', 'build'], ['brow', 'face-shape'], ['layer', 'garment'], ['bottomCut', 'lowerGarment']]) {
+    before(card, `if (slot === '${slot}') {`, `data-row="${row}"`, `${row} is drawn with ${slot}`)
+  }
+  // The skin and the build have no Shuffle, and say why.
+  assert.ok(card.includes('{shown && section.shuffle && ('))
+  assert.ok(card.includes('The {section.name} is yours to choose, so nothing here is shuffled.'))
+  // The preview follows the section and sticks only where there is room; the scroller then keeps its height clear, so
+  // a control the keyboard reaches is never brought up under it.
+  assert.ok(card.includes('setView(viewOf(name))'))
+  assert.ok(card.includes("${stuck ? 'sticky top-0 z-10 bg-noir-ink' : ''}"))
+  assert.ok(card.includes('const on = scroller.clientHeight >= STUCK_ROOM && el.offsetHeight <= scroller.clientHeight * STUCK_SHARE'))
+  assert.ok(card.includes("scroller.style.scrollPaddingTop = on ? `${el.offsetHeight + 8}px` : ''"))
+  assert.ok(card.includes('className="@container min-h-0 flex-1 overflow-y-auto px-5 pb-2" data-scroller'), 'the card\'s own width, not the window\'s, says how many columns')
+  // Two pictures on one card never share a gradient, and the person's left faces left.
+  assert.ok(card.includes("const usePictureId = (): string => useId().replace(/[^\\w-]/g, '')"))
+  assert.equal(card.match(/const id = usePictureId\(\)/g)?.length, 2, 'the body\'s pictures and the head\'s')
+  assert.ok(card.includes("<g transform={mirrored ? 'scale(-1 1)' : undefined}>"))
+  assert.ok(card.includes('label={`Face, from the front. ${views.words}`}'), 'the picture in words')
+  // A chosen colour is named in print, not only by its swatch.
+  assert.ok(card.includes('data-chosen>{names[current]}</span>'))
+})
+
+test('the card\'s undo and saved looks: every change of the look is a step, taken back through the shops\' lock; a text field keeps its own undo; the store is App\'s one', () => {
+  const card = read('./Customizer.tsx')
+  const editor = between(card, 'function LookEditor(', 'function AgentEditor(')
+  // onChange is called in two places: a choice, and a look fitted; each choice and each whole look is recorded.
+  assert.match(editor, /history\.wore\(stepWords\(row, next\), look, next, [^\n]*\n\s*onChange\(next\)/)
+  assert.match(editor, /const fit = fitted\(next\)\n\s*history\.wore\(words, look, fit\.look, \{ bare, mark \}\)/, 'what was worn, not what was asked')
+  assert.ok(editor.includes('const fit = fitted(reworn(way, s, look, bare))\n        now = fit.look'), 'a step back passes the lock too')
+  // One that can change nothing says why, and is no step to do again.
+  assert.ok(editor.includes("if (sameWorn(now, look)) not = fit.held.length ? `The shops still hold: ${heldWords(fit.held)}.` : 'The look has changed since.'"))
+  assert.ok(editor.includes('return not === null ? asItWent(way, s, look, now) : null'), 'and one that did is kept as it went')
+  assert.ok(editor.includes('return not === null ? s : null'))
+  // Each step knows the look the city gave them then: a first change goes back to it, hired since or not.
+  assert.equal(card.match(/\.wore\([^\n]*\bbare\b/g)?.length, 3, 'a choice, a whole look, and "As the city dresses them"')
+  // What the card said of a look ends with that look, whoever changed it.
+  assert.ok(editor.includes('(s !== null && sameWorn(s.of, look) ? s : null)'))
+  for (const line of ['const said = standing(lastSaid)', 'const note = standing(lastNote)']) assert.ok(editor.includes(line), line)
+  assert.ok(editor.includes('const fit = wearAll(next, `shuffle ${section.name}`)'))
+  before(editor, 'typesText(at)', 'e.preventDefault()', 'a key typed in a field is the field\'s')
+  assert.ok(editor.includes("window.addEventListener('keydown', onKey, true)"), 'before the game sees it')
+  assert.ok(editor.includes('aria-disabled={label === null || undefined}'), 'off, but still in the keyboard\'s path')
+  // The saved looks: none without the store, the same store in every tab, Replace asked once.
+  assert.ok(editor.includes('{saved && ('))
+  assert.ok(card.includes('const dressing = useMemo(() => ({ who, saved: saved ?? null, hands }), [who, saved])'))
+  assert.ok(card.includes('if (asking === slot) keep(slot, e)\n    else setAsking(slot)'))
+  // A place's own buttons change under a double press, which is one (onePress.test.ts), and so is Enter held down; the
+  // button that comes takes the keyboard, and the list moves for it only where no finger or mouse is on it.
+  for (const act of ['keep(slot, e)', 'replace(slot, e)', 'drop(slot, e)']) assert.ok(card.includes(`onClick={(e) => ${act}}`), act)
+  assert.equal(card.match(/focusNext\.current = (?:was \? null : )?\{ slot, still: e\.detail > 0 \}/g)?.length, 2)
+  assert.ok(card.includes('?.focus({ preventScroll: next.still })'))
+  assert.ok(card.includes("if (e.key === 'Enter' && e.repeat && e.target instanceof HTMLButtonElement && cardRef.current?.contains(e.target)) e.preventDefault()"))
+  // A press that leaves a field lands before the field's own work can move the card under it; what the strip says has its room kept.
+  assert.equal(card.match(/onBlur=\{\(\) => afterPress\(/g)?.length, 2, 'a kept look\'s name and an agent\'s role')
+  assert.ok(card.includes("const ends = ['mouseup', 'dragend', 'contextmenu'] as const"), 'a press that became a drag, or opened a menu, has ended too')
+  assert.match(card, /className=\{`mt-2 min-h-4 [^`]*`\} data-said="strip"/)
+  // The same words said again are new ones to a screen reader; an agent's steps go by the roster.
+  assert.equal(card.match(/<span key=\{(?:said|note)\.n\}>/g)?.length, 4)
+  assert.ok(card.includes('useEffect(() => { if (roster) MEMORY.histories.follow(roster) }, [roster])'))
+  assert.ok(card.includes("MEMORY.histories.of(Histories.agent(id.name)).wore('as the city dresses them', id.look, null, { bare: lookFromSeed(seed) }); wear(null)"))
+  const app = read('../App.tsx')
+  assert.match(app, /<Customizer\n(?:\s+\w+=\{[^\n]*\}\n)*\s+saved=\{savedLooks\}\n/)
+  assert.match(app, /if \(e\.key === SAVED_LOOKS_KEY \|\| e\.key === null\) savedLooks\.refresh\(\) \}\n\s+window\.addEventListener\('storage', onStorage\)/, 'what another tab keeps is read')
+  assert.equal(app.match(/new SavedLooks\(/g)?.length, 1, 'one store: the console\'s and the card\'s')
 })
 
 test('the card\'s Tattoos section: headed where the left hand\'s row was, the zones\' and the ink\'s plain rows gone; zone, design family, design and ink, every one a button radiogroup; tattoo.ts\'s tables only, never the shader\'s module', () => {
@@ -441,16 +595,19 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   // The zones the wardrobe has slots for, the section at the first, no row for any zone or the ink.
   assert.ok(card.includes('const CARD_ZONES = TATTOO_ZONES.filter((z) => (LOOK_SLOTS as readonly string[]).includes(z.slot))'))
   assert.ok(card.includes("const isTattooSlot = (slot: LookSlot): boolean => slot === 'tattooInk' || CARD_ZONES.some((z) => z.slot === slot)"))
-  before(card, "if (slot === 'tattooHand') return <TattooSection key={slot} worn={worn} set={set} ink={optionRow('tattooInk')} lockOf={(zone, id) => lockOf(withLookSlot(worn, zone, id))} note={lockLine} t={t} />", 'if (isTattooSlot(slot)) return null', 'the section takes the first zone\'s place before the rows are dropped')
+  before(card, "if (slot === 'tattooHand') return <TattooSection key={slot} worn={worn} set={set} ink={rowShown(worn, 'tattooInk') && optionRow('tattooInk')} lockOf={(zone, id) => lockOf(withLookSlot(worn, zone, id))} note={lockLine} t={t} />", 'if (isTattooSlot(slot)) return null', 'the section takes the first zone\'s place before the rows are dropped')
   before(card, 'if (isTattooSlot(slot)) return null', 'if (isSlider(slot)) {', 'dropped before a row is built')
   assert.equal(TATTOO_ZONES[0].slot, 'tattooHand', 'the first zone heads the section')
   // The ink is the card's own swatch row (the slot row every colour slot draws), inside the section.
   assert.ok(card.includes('const pills = optionRow(slot)'))
-  const section = between(card, 'function TattooSection(', 'function LookEditor(')
+  const section = between(card, 'function TattooSection(', '// --- The saved looks ---')
+  const rows = read('./lookRows.ts')
   assert.ok(section.includes('{ink}'))
   // Three radiogroups of buttons, no select or field: switch scanning offers every button and presses it, and would
   // take a select for a typed field (scanning.ts).
-  for (const name of ['Tattoo zone', 'Design family', 'Design']) assert.ok(section.includes(`role="radiogroup" aria-label="${name}"`), name)
+  for (const name of ['Tattoo zone', 'Design family', 'Design']) assert.ok(section.includes(`<Options label="${name}" `), name)
+  assert.match(card, /function Options\([^\n]*\n[\s\S]{0,300}role="radiogroup"\n\s*aria-label=\{label\}/, 'an Options row is a radiogroup named by its label')
+  assert.equal(card.match(/role="radiogroup"/g)?.length, 1, 'the only one: every row of options is one stop for Tab')
   assert.ok(section.includes('role="group" aria-label="Tattoos"'))
   assert.doesNotMatch(section, /<select|<input|<option|onKeyDown/)
   assert.equal(section.match(/<button\b/g)?.length, 4, 'zone, none, family, design')
@@ -461,8 +618,8 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   // A zone's pill: its label, its design and what covers it read out; a dot when it holds a design; the cover beside it.
   assert.ok(section.includes("aria-label={`${z.label}, ${designName(worn[z.slot])}${cover ? `, ${cover}` : ''}`}"))
   assert.ok(section.includes('const cover = tattooCover(worn, z.slot)'), 'look.ts tattooCover (look.test.ts holds its rules)')
-  assert.ok(section.includes('{inked && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
-  assert.ok(section.includes('{cover && <span className="ml-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
+  assert.ok(section.includes('{inked && <span aria-hidden className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
+  assert.ok(section.includes('{cover && <span className="ms-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
   assert.ok(section.includes("const [zone, setZone] = useState<LookSlot>(() => CARD_ZONES.find((z) => worn[z.slot] > 0)?.slot ?? 'tattooHand')"), 'it starts on the first zone that holds a design')
   // None clears the zone; another family wears its first design at once; a design is worn as picked.
   assert.ok(section.includes('onClick={() => set(zone, 0)}'))
@@ -475,29 +632,30 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.equal(TATTOO_FAMILIES.length, 8)
   assert.ok(TATTOO_BY_FAMILY.every((ids) => ids.length === 8), 'at most eight zones, nine families with none and eight designs: never sixty-five pills')
   // The labels: each zone's pill is its slotLabel, the person's own side.
-  for (const z of TATTOO_ZONES) assert.ok(card.includes(`case '${z.slot}': return '${z.label}'`), z.slot)
+  for (const z of TATTOO_ZONES) assert.ok(rows.includes(`case '${z.slot}': return '${z.label}'`), z.slot)
   assert.equal(TATTOO_ZONES.length, 8, 'every zone has its slot now')
-  assert.ok(card.includes("case 'tattooInk': return 'Ink'"))
-  assert.ok(card.includes("case 'sleeves': return 'Sleeves'"))
-  assert.ok(card.includes("case 'legwear': return 'Legs'"))
+  assert.ok(rows.includes("case 'tattooInk': return 'Ink'"))
+  assert.ok(rows.includes("case 'sleeves': return 'Sleeves'"))
+  assert.ok(rows.includes("case 'legwear': return 'Legs'"))
   // A coat keeps its sleeves down, so the sleeves' row is gone under one (look.ts tattooCover says the same in words).
-  assert.ok(card.includes("if (slot === 'sleeves' && worn.layer === LAYER.coat) return null"))
+  assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'layer', LAYER.coat)!, 'sleeves'), false)
   // Full-length trousers hide the legs, so the Legs row shows for the skirt suit and below cropped trousers and culottes.
-  assert.ok(card.includes("if (slot === 'legwear' && worn.body !== 3 && worn.bottomCut !== TROUSER_CUT.cropped && worn.bottomCut !== TROUSER_CUT.culottes) return null"))
+  const legsOn = (body: number, cut: number): boolean => lookSlotActive(withLookSlot(withLookSlot(LOOK_PRESETS[0].look, 'body', body)!, 'bottomCut', cut)!, 'legwear')
+  assert.deepEqual([legsOn(0, TROUSER_CUT.straight), legsOn(0, TROUSER_CUT.cropped), legsOn(0, TROUSER_CUT.culottes), legsOn(3, 0)], [false, true, true, true])
   // The captions promise what this wardrobe shows, no more: rolled sleeves for the forearms, bare or sheer legs for the rest.
   assert.ok(section.includes("Shown on you in the city and in a shop's mirror. Forearms need rolled sleeves; the calf and the ankle bare or sheer legs."))
-  assert.doesNotMatch(card, /calves|thigh|knee tattoo/i, 'one calf, one ankle: no zone the wardrobe lacks')
+  assert.doesNotMatch(card + rows, /calves|thigh|knee tattoo/i, 'one calf, one ankle: no zone the wardrobe lacks')
   // The outline's skirt-suit legs follow the legwear (the neutral as hashed, as before).
   assert.ok(card.includes("out[SLOT.LEGWEAR] = look.body !== 3 ? out[SLOT.BOTTOM] : look.legwear === LEGWEAR.bare ? out[SLOT.SKIN] : look.legwear === LEGWEAR.sheer ? sheer(LEGWEAR_VEIL) : hose"))
-  assert.ok(card.includes('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both.'))
+  assert.ok(card.includes('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones, the heel and the hair\'s second colour show in both.'))
   // The umbrella takes the cup's hand: under one the Cup row is gone (look.ts lookMask leaves a chosen cup off), and the
   // outline's box widens to an open canopy's reach, the plain box when nothing passes it.
-  assert.ok(card.includes("if (slot === 'cup' && worn.umbrella !== 0) return null"))
+  assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'umbrella', 1)!, 'cup'), false)
   // The heel stands the outline up as the street stands the body (humanoid.ts heelPose), from both sides.
-  assert.ok(card.includes('front: silhouetteRings(body, shape, false, look.bottomCut, coat, look.heel).filter(keep),'))
-  assert.ok(card.includes('side: silhouetteRings(body, shape, true, look.bottomCut, coat, look.heel).filter(keep),'))
+  assert.ok(card.includes("front: bodyOf(look, 'front'), side: bodyOf(look, 'left')"))
+  assert.ok(read('./facePreview.ts').includes("silhouetteRings(look.body, bodyShapeOf(look), side, look.bottomCut, look.layer === LAYER.coat, look.heel)"))
   assert.ok(card.includes('const top = rings.reduce((v, r) => Math.max(v, r.y + 0.02), 2.12)'))
-  assert.ok(card.includes('<svg viewBox={`${m(left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143"'))
+  assert.ok(card.includes('<svg viewBox={`${m(mirrored ? -right : left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143"'))
 })
 
 test('lookStore: its own key, a look within the wardrobe round-trips as a v5 record, a v4 record (thirty-two slots) reads as it is, a v3 record (twenty-nine slots), a v2 record (twenty) and a v1 record (fourteen) are upgraded, anything else reads as none, storage trouble is silent', () => {

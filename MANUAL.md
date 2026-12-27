@@ -78,6 +78,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Browse a shop (on foot inside a storefront) | E (a car in reach keeps E for its door), or B | south face button | tap the Browse chip |
 | Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door), or B | south face button (with no car near) | tap the For sale or Furnish chip |
 | Open the Garage (at the wheel of a car that stands still) | B, or click the Garage chip | menu button, then Garage | tap the Garage chip, or Menu: Garage |
+| Open your wardrobe | **Look** on Sloane's chip | menu button, then Your look | Menu: Your look, or **Look** on Sloane's chip |
 | Handbrake | Space | east face button | Handbrake |
 | Right the car | R | north face button | Reset |
 | Ping (mark a spot or a person where you look) | Q, or the middle mouse button | right shoulder button | Ping |
@@ -196,7 +197,7 @@ and moved with no button held, and as a drag with the mouse free.
   wakes, or a pair of triggers on a four-axis pad, is read as a stick and can turn or spin the view.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
-  holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
+  holds the touch Menu's items (Console, Your look, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
   Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
@@ -1880,22 +1881,26 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   before rain mode and the dissolve see it. The hair comes in five styles (short, long, bob, bun, bald), each a
   set of pieces of the loft. The features are drawn by the near body's eye pass alone: the shadow map and the far
   body (past the level-of-detail cut) leave them out, so the shadow shader and the distant crowd cost what they
-  did. The iris keeps the colour the street's hash gives it (the words have no room for it).
+  did. An iris wears the colour the look chose for it, or the one the street's hash gives where it chose none (see
+  Eye colour, dyes and highlights).
 - **The wardrobe** (`03_Spawn_Agents/look.ts`) is the crowd's own, and closed by construction. A look is
-  sixty-six slots: the body, eight body sliders (height, mass, muscle, shoulders, hips, legs, posture, head),
-  seven face sliders (brow, jaw, chin, cheek, nose, eyes, lips), and the fifty dress slots (skin, age,
-  undertone, vitiligo, freckles, hair style, curl, hair colour, headwear, headwear colour, facial hair, hearing
-  devices, prosthetic, prosthetic finish, layer, cut, top, top weave, trim, bottom cut, bottom, bottom weave, shirt,
+  eighty-four slots: the body, eight body sliders (height, mass, muscle, shoulders, hips, legs, posture, head),
+  seven face sliders (brow, jaw, chin, cheek, nose, eyes, lips), and the sixty-eight dress slots (skin, age,
+  undertone, vitiligo, freckles, a mole, a scar and its tone, a birthmark and its tone, the eyes' colour and the left
+  eye's own, eye makeup and its shade, lip colour and its finish, blush and its place, hair style, curl, hair colour,
+  highlights and their colour, headwear, headwear colour, facial hair, hearing
+  devices, ear studs, a nose stud and the studs' metal, prosthetic, prosthetic finish, layer, cut, top, top weave, trim, bottom cut, bottom, bottom weave, shirt,
   shoe style, shoes, shoe finish, heel, tie, tie style, scarf, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, the tattoos on the left hand, the
   right hand, the neck and the nape with their one ink, the sleeves, the tattoos on the left and right forearms, the legs, and the tattoos on the left calf and the right ankle), every one an index into the crowd's catalogue: the four bodies `crowd.ts` draws (suit, smart casual, pantsuit, skirt
   suit), its eleven optional pieces (tie, bag, cup, long hair, glasses, the hair cap, a bob, a bun, the face, a
-  coat, a scarf), its twenty-one colour palettes verbatim (`look.test.ts` reads them out of `crowd.ts`'s source, so
+  coat, a scarf), its twenty-nine colour palettes verbatim (`look.test.ts` reads them out of `crowd.ts`'s source, so
   they cannot drift), the ninth hair colour the shader mixes in, and the sliders' steps. The height is 32 steps from 1.50 m to 2.05 m; mass, muscle,
   shoulders, hips, leg length, posture and the seven face sliders are sixteen steps each; the head and the age
   eight. The module ships no colour, piece or body of its own, so nothing stored, typed or shared can dress anyone
-  in anything the crowd does not wear today: `validateLook` accepts nothing but an object with those slots, each
+  in anything outside this catalogue: `validateLook` accepts nothing but an object with those slots, each
   within its body's options (the genome's later slots, vitiligo, freckles, the accessory word's four, the tattoo
-  word's five, the sleeves, the forearms, the legs, the calf and the ankle among them, may be left out and read as none). A
+  word's five, the sleeves, the forearms, the legs, the calf, the ankle, the highlights, the makeup, the marks and the
+  studs among them, may be left out and read as none). A
   look kept before the layers existed (twenty-nine slots) is upgraded on the way
   in with the jacket, a matching trim and no scarf (`upgradeFaceLook`); one kept before the face existed (twenty
   slots) with the base face, the middle age and a neutral undertone, its hair style carried (`upgradeFigureLook`);
@@ -1950,8 +1955,45 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   rectangle, their softer, broader, narrower or more defined kin, and four that move one feature); each sets the
   head and the seven face sliders, and any slider moved after is your own. At the console: `look hairStyle afro`,
   `look curl 4C`, `look headwear hijab`, `look headwearColour 3`, `look face heart`.
+- **Eye colour, dyes and highlights.** An **Eye colour** row holds twelve colours, darkest first (black brown, dark
+  brown, brown, deep blue, light brown, green, blue, grey, hazel, amber, grey green, light blue), after the one the
+  street's hash gives; a **Left eye** row gives the left eye (the person's own left) a colour of its own. The **Hair
+  colour** row holds the eight natural colours, grey, and seven dyes: platinum, copper, burgundy, rose, violet, blue
+  and teal. A dye is on the head's hair alone and does not grey with the age; the brows and the beard under one are a
+  very dark brown, which does, as natural hair would. At the age's last step every natural colour is one grey, and the
+  two colour rows say that only a dye shows.
+  A **Highlights** row lays a second colour, any of the sixteen from the **Highlight colour** row, over any style:
+  streaks (twenty-two round the head), wide streaks (ten), front pieces (the two locks beside the face), split (the
+  left half), crown (the top, fading at the temples) and dipped ends (the lower part of a longer style, fading in). Put
+  on hair that had none, a highlight takes a colour that shows until you choose one: blonde, or copper on blonde hair
+  and on hair the age has greyed. The streaks are of uneven widths, blend to their own average as the person walks
+  away, and meet at the crown without shimmer. Both crowds draw the dyes and the highlights; the eyes are the near
+  body's. At the console: `look iris hazel`, `look irisLeft light blue`, `look hairColour teal`,
+  `look highlight dipped ends`, `look highlightColour rose`.
+- **Makeup.** A **Lip colour** row (none, soft pink, peach, coral, mauve, bright pink, true red, rose, terracotta,
+  chestnut, berry, wine, plum) with a **Lip finish** (satin, matte, gloss, each with its own sheen and cover); an **Eye
+  makeup** row (none, soft wash, upper line, winged line, smoky) with an **Eye shade** (black, dark brown, copper, plum,
+  deep blue, forest green, lilac), drawn round the eye where the eyes' slider has set it; and a **Blush** row (none, soft
+  pink, peach, rose, coral, berry) with a **Blush placement** (the apples of the cheeks, the cheekbones, or across the nose
+  and cheeks). The same rows are on every body, and the lip colour, the eye makeup and the blush each start at none. A
+  blush is first dimmed to no more than twice
+  the skin's own brightness and laid on a little more strongly where the skin is deeper, so every one of the five shows
+  on all eighteen tones and none turns to chalk. At the console: `look lipColour wine`, `look eyeMakeup winged line`.
+- **A mole, a scar, a birthmark and studs.** A **Mole** row (none, or one on either side of the upper lip, either cheek,
+  either cheekbone or the chin), a **Scar** row (none, or one thin healed line through a brow, on the forehead, across
+  the bridge of the nose, on a cheek, the upper lip or the chin; a brow's hair is parted along it) with a **Scar tone**
+  (by the skin, lighter or darker; never red), and a **Birthmark** row (none, or a patch on a cheek, along the jaw, on
+  the forehead or round the end of a brow) with a **Birthmark tone** (brown, wine, grey, dark). Every one is a tint of
+  the wearer's own skin, so it follows it from the lightest tone to the deepest. **Ear studs** (none, left, right, both)
+  and a **Nose stud** (none, left, right) share one **Stud metal**: yellow gold, rose gold, silver, titanium or black
+  steel. The makeup, the marks and the studs are paint on the near body's face and ears (`faceMarks.ts` holds the
+  numbers, `crowdFace.ts` the shader's text written from them): no piece is added, and the far crowd and the shadow
+  pass draw none. None of them is anyone's on the street yet, none is for sale, and none stands for a faith, a people
+  or a group. What the choices rest on, and what was left out on purpose, is in
+  [docs/research/character-options.md](docs/research/character-options.md). At the console: `look mole right upper
+  lip`, `look scar left brow`, `look birthmark left cheek`, `look earStuds both`, `look studMetal rose gold`.
 - **Facial hair, hearing devices and prosthetics.** A **Facial hair** row (none, stubble, moustache, goatee, short
-  beard, full beard, long beard) paints the face in the hair's colour, greying with the hair; the long beard is a
+  beard, full beard, long beard) paints the face in the hair's natural colour, greying with the age; the long beard is a
   shape of its own below the chin. A **Hearing devices** row (none, hearing aids, cochlear implant, cochlear implants,
   implant and aid) puts a hearing aid behind the ear, or a cochlear implant's processor behind the ear with its coil
   on the side of the head; on the near body only, the far body is too small to show them. A **Prosthetic** row (none,
@@ -2113,11 +2155,13 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   shoe's finish, the tie's style and the bag's in bits 21 to 28 (29 to 31 are spare); word 7, the tattoo word, holds a design (one of sixty-four, or
   none) on each hand, the neck and the nape and their ink in its low thirty-one bits, its top bit the shader's street
   flag that no look may set; word 8 holds the designs on the two forearms, the left calf and the right ankle in its
-  low twenty-eight bits (the sleeves and the legs are two bits each of word 5); words 9 to 15 are spare and must be zero. Every field of the later words is 0 for "as before", so a look of the older layouts is the
+  low twenty-eight bits (the sleeves and the legs are two bits each of word 5, the highlights and their colour the
+  seven above them); word 9 holds the eyes' colours and the makeup, word 10 the mole, the scar, the birthmark and the
+  studs; words 11 to 15 are spare and must be zero. Every field of the later words is 0 for "as before", so a look of the older layouts is the
   same look with them zero, and the crowd draws it the same. `crowd.figure` holds sixteen words a person (the
   figure, face and wardrobe words, the rig slot word, then the genome's words 4 to 15); the fragment stage reads the
-  skin, cloth and accessory words through one flat varying (and word 8, a chosen look's forearm, calf and ankle designs, from `crowd.figure`
-  itself), and the vertex stage never reads the accessory word. `lookFromSeed(i)` reproduces, bit for bit, the choice the crowd's hash makes for agent `i`,
+  skin, cloth and accessory words through one flat varying (and words 8, 9 and 10, a chosen look's forearm, calf and
+  ankle designs, its eyes and makeup and its marks and studs, from `crowd.figure` itself), and the vertex stage never reads the accessory word. `lookFromSeed(i)` reproduces, bit for bit, the choice the crowd's hash makes for agent `i`,
   sliders, face, hair style, age, undertone, layer, trim and scarf included (the hashed crowd draws its stature
   from a per-body range, men 1.64 m to 2.00 m and women 1.55 m to 1.87 m, and every other slider over its whole
   range; a woman's hair that is not short is long, a bob or a bun in thirds, one man in twenty-five is bald), so an
@@ -2130,25 +2174,63 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   later words are not all zero (a Monk tone, vitiligo, freckles, a weave, a cut, a shoe style, a watch) adds a tail
   carrying those words up to the last that is not zero, with its own check: eight symbols for the skin word alone,
   `-XXXXXXXX`, fifteen with the cloth word, `-XXXXXXXX-XXXXXXX`, twenty-one with the accessory word,
-  `-XXXXXXXX-XXXXXXXX-XXXXX`. Its head's check then covers every word, so the head cut off alone is refused rather than
+  `-XXXXXXXX-XXXXXXXX-XXXXX`, forty with the makeup word and forty-seven with the marks and the studs. Its head's check then covers every word, so the head cut off alone is refused rather than
   read as the look in an older tone; a look without them keeps the very code it always had. A twenty-one-symbol
   code from before the layers, a fifteen-symbol code from before the face, and an eight-symbol code from before the
   sliders, still read, upgraded the same way as a stored look. Eight named presets, two per body (navy suit,
   charcoal suit, camel blazer, navy blazer, burgundy pantsuit, cream pantsuit, navy skirt suit, camel skirt suit),
   dress the picker, each with a figure, a face and a hair style of its own (the five styles among them; the
   charcoal suit under a navy coat, trims and scarves on others).
-- **The card.** A silhouette of the look, from the front and from the left (the body's own rings after the
-  sliders, in the look's colours, the coat and the scarf among them; the tie, the bag and the hose keep the
-  street's own colours, and the trim's lines are the street's alone, its row shows the cloth), above a row per
-  slot: the sliders as sliders (the height read in metres), named options as a segmented control, colours as
-  swatches from the crowd's palettes (under shirt sleeves the jacket's and the trim's rows are not shown), and the
-  tattoos as one section of zone, design family, design and ink (see Tattoos); the presets; Randomise (the look the hash would give some other number);
-  Reset (the look your own seed gives, the first use of the profile seed); and the code, to copy or to paste. The
-  face sliders sit under a face view of their own, the head's rings six times the silhouette's scale, from the
-  front and in profile, with the hair style, the features and the glasses drawn as the street draws them: under
-  the hairline the hair sits behind the face from the front and covers the side of the head back from the temple
-  in profile. Every change is worn at once, and the silhouette moves before the shadow shows it. Esc, the close
-  button or Done puts it away.
+- **The card.** At its top, the presets, Randomise (the look the hash would give some other number), Reset (the look
+  your own seed gives, the first use of the profile seed), Undo, Redo and the saved looks; at its foot the code, to
+  copy or to paste. Between them the rows stand in eight sections, one open at a time: skin, hair, face, makeup, build,
+  clothes, accessories and tattoos. A closed section says in a few words what is chosen in it. The sliders are sliders
+  (the height read in metres), named options a segmented control, colours swatches from the crowd's palettes with the
+  chosen one's name in words beside them (`07_Execute_Actions/lookRows.ts`), and the tattoos a zone, a design family, a
+  design and the ink (see Tattoos). A cloth the tailor sells goes by the tailor's word for it (camel, sand, cornflower).
+  A row with nothing to act on is not there: the jacket's and the trim's under shirt sleeves, a tie's on a body that
+  wears none, a scar's tone without a scar, an eye shade without eye makeup. One whose choice is only covered stays, and
+  says why it is not seen: the hair under a hijab, a stud behind headphones, a crown's colour under a beanie, dipped
+  ends on a short cut, a natural hair colour at the age that has greyed it.
+  A picture of the look stands over the rows, of the head or of the body, whichever the open section is seen on, with
+  two buttons to see the other. The body is a silhouette from the front and from the left (the body's own rings after
+  the sliders, in the look's colours, the coat, the scarf and the hair's second colour among them; the tie, the bag and
+  the hose keep the street's own colours, and the trim's lines are the street's alone, its row shows the cloth). The head is its own rings, some
+  nine times as large from the front and eight in profile from the left, with the hair style, the features and the
+  glasses drawn as the street draws them: under the hairline the hair sits behind the face from the front and covers the side of the
+  head back from the temple in profile. On it are the eyes' colours, the makeup, the marks, the studs and the hair's
+  second colour, from the numbers the street is painted with (`07_Execute_Actions/facePreview.ts`), and the hair greys
+  with the age in both pictures as it does there. Each of the two has
+  a sentence of its own that says to a screen reader what is drawn in it, and the front one adds what only the street
+  paints (a kippah, a beard short of a long one). On a tall enough card the picture stays in view while the rows scroll, and a control
+  reached by the keyboard is never brought up under it. Every change is worn at once, and the picture moves before the
+  shadow shows it. Esc, the close button or Done puts the card away.
+- **The card by keyboard and by gamepad** (`07_Execute_Actions/cardNav.ts`). A row of options is one stop for Tab, at the
+  option worn; the arrow keys, Home and End go between its options, and Enter or Space wears the one they stand on, so
+  passing over an option never wears it. On a gamepad the d-pad or the stick goes to the control that stands beside,
+  above or below, in whatever lines the card's width has wrapped the rows to, and slides a slider; a yellow ring marks
+  where it stands. With both hands south chooses, west undoes, the shoulders open the section before and after, and
+  east, start or the right trigger puts the card away; with the left hand the left trigger chooses, the left shoulder
+  undoes and start puts it away; with the right hand south or the right trigger chooses, west or the right shoulder
+  undoes, and east or start puts it away. Select brings the on-screen keys, for a saved look's name or a code. The
+  card's foot names the buttons as they are printed on the pad in use. While the card is open it has player 1's pads
+  (the microphone's mute aside), so nobody walks off and no car door opens behind it, and the city has them again once
+  every button is let go.
+- **Shuffle, undo and saved looks.** Hair, face, makeup, clothes, accessories and tattoos each have a Shuffle button,
+  which draws that section again, until something a person could see has changed, and says what it drew. The skin and
+  the build have no such button, and headwear and its colour, facial hair and hearing devices stay as they are in every
+  shuffle. Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd+Z and Cmd+Shift+Z on a Mac) hold the last fifty steps
+  of each person dressed for as long as the page stays open (`07_Execute_Actions/lookHistory.ts`). A step taken back
+  changes only the rows it had changed, and only where they are still as it left them, so a coat bought in between stays
+  on, whole, and so does a trim; one with nothing left to take back says so ("Not undone: hair. The look has changed
+  since."). Done again, it comes back to the very look it was taken back from. An agent's steps stay theirs under a new
+  name, and their first change taken back leaves them dressed by the city again, or in the look they had where the city
+  would now give them another (they were hired since, or given a new name). The saved looks are the eight places the
+  console's `look save` fills: each kept look shows its face, its name in a field (letters, digits, spaces, hyphens and
+  apostrophes, up to twenty-four characters), and Wear, Replace, which asks once, and Delete, which Undo brings back.
+  Where a press changes what stands under the finger (a place's buttons, Shuffle, a section's head, the button that
+  opens the card), a double press is one press (`07_Execute_Actions/onePress.ts`), and so is Enter held down on any
+  button.
 - **Shop locks** (`07_Execute_Actions/lookLock.ts`). An option a shop sells is locked on your own look until you buy
   it at that shop: a padlock and the price on the option (a padlock over a swatch), and under its row which shop sells
   it ("Sold at Verrin & Vale Tailors, from 250 cr: buy it there to wear it here"). Pressing a locked option wears
@@ -2162,16 +2244,19 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   coat's seventh colour, which no line sells. A design's rolled sleeves stay free. A design family opens on its first
   design that is free or bought.
   What your look wore when the card opened stays on, and its option stays chosen, until you take it off and close the
-  card; the card names those pieces under the presets ("Kept on from before: Silk tie"). A preset, Randomise, Reset
-  or a pasted code is worn with what the shops still hold put back (a coat goes back to the jacket in the coat's
-  cloth, a tie or a bag comes off), and the card says what it held back ("Worn without what the shops still hold:
-  Overcoat in navy (Verrin & Vale Tailors, 400 cr), …"). Your agents' tabs are not locked: the shops sell to you.
+  card; the card names those pieces under the presets ("Kept on from before: Silk tie"). A preset, Randomise, Reset, a
+  shuffle, a saved look, a step undone or a pasted code is worn with what the shops still hold put back (a coat goes
+  back to the jacket in the coat's cloth, a tie or a bag comes off), and the card says what it held back ("Worn without
+  what the shops still hold: Overcoat in navy (Verrin & Vale Tailors, 400 cr), …"). Your agents' tabs are not locked:
+  the shops sell to you.
 - **Kept here.** The look is kept in this browser only (`localStorage`, key `civic-simulation:look:v1`,
   `05_Observe_Environment/lookStore.ts`), separate from the profile, so a renamed visitor keeps their outfit;
   every stored value goes through `validateLook` on the way in. The record's `v` names its layout: 5 is written
   now; a 4 (the thirty-two slots before the skin word) reads as it is with no vitiligo and no freckles, and a 3 (the
   twenty-nine slots before the layers), a 2 (the twenty slots before the face) and a 1 (the fourteen slots) are read
-  and upgraded.
+  and upgraded. The eight saved looks are kept the same way under a key of their own (`civic-simulation:looks:v1`,
+  `05_Observe_Environment/savedLooks.ts`), each checked by itself, so one bad entry empties one place; two open tabs of
+  the page read each other's changes before they write their own.
 - **Your agents** (`08_Swarm/roster.ts`). The card's second row of tabs holds the agents you make your own, at most
   twelve: type a name (one word, screened under 14A like any name the city shows) and press Add. Each tab sets their
   pronouns (they/them, she/her, he/him, any), a role in your words (one line, at most 48 characters, held to the same
@@ -2189,8 +2274,9 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   (`recruit dismiss` does).
 - **Limits.** Recruits who are not on your roster are not dressed automatically, though `look show <agent>`
   reads what any pedestrian wears. A voice profile shapes only the browser's voice (pitch and rate); a provider
-  voice is the provider's to sound like. The tie's cloth, the bag's leather, the skirt suit's hose and the iris keep
-  their hashed colours (the words have no slot for them). The sliders reshape the walking body and its shadow; a
+  voice is the provider's to sound like. The tie's cloth, the bag's leather and the skirt suit's hose keep
+  their hashed colours (the words have no slot for them). Makeup, moles, scars, birthmarks, studs and a chosen eye
+  colour are the near body's alone: past its cut-off a person's face is plain skin. The sliders reshape the walking body and its shadow; a
   pedestrian the realm has promoted to a physical body (a trip, a shove, the balance machine) wears the rig with
   their own body, suit, face and hair, but the rig is the rig's one size (a 1.75 m adult), so a tall or short
   person's joints sit a few centimetres off its shapes for as long as the fall lasts (`?rigs=capsules` shows the rig
@@ -2571,17 +2657,23 @@ maximised stood scrolled up at an older line until the next Enter.
   worker re-checks (see Pings and the rally).
 - `look` shows the look you wear, one line per slot and its code; `look show <agent>` a pedestrian's.
   `look <slot> <n|name>` sets one slot (`body`, `height`, `mass`, `muscle`, `shoulders`, `hips`, `legs`,
-  `posture`, `head`, `skin`, `hairStyle`, `hairColour`, `layer`, `top`, `trim`, `bottom`, `shirt`, `footwear`, `shoes`,
+  `posture`, `head`, `skin`, `mole`, `scar`, `scarTone`, `birthmark`, `birthmarkTone`, `iris`, `irisLeft`, `eyeMakeup`,
+  `eyeShade`, `lipColour`, `lipFinish`, `blush`, `blushPlace`, `hairStyle`, `hairColour`, `highlight`, `highlightColour`,
+  `earStuds`, `noseStud`, `studMetal`, `layer`, `top`, `trim`, `bottom`, `shirt`, `footwear`, `shoes`,
   `shoeFinish`, `heel`, `tie`, `tieStyle`, `scarf`, `lapelPin`, `eyewear`, `frames`, `headphones`, `watch`, `bag`, `bagStyle`, `cup`, `umbrella`, `tattooHand`, `tattooHandR`, `tattooNeck`,
   `tattooNape`, `tattooInk`, `sleeves`, `tattooForearm`, `tattooForearmR`, `legwear`, `tattooCalf`, `tattooAnkleR`; a height takes a step or metres, `look height 1.80`; a tattoo zone a design's name, which
   Tab completes, `look tattooHand compass rose`, or `none`), `look preset <name>` one of the eight presets,
-  `look code XXXXX-XXXXX-XXXXX` a shared look (an old eight-symbol code still reads), `look random [<seed>]` the
-  look the hash gives some other number, and
+  `look code XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX` a shared look, with its tail where it has one (the shorter codes of before
+  still read), `look random [<seed>]` the
+  look the hash gives some other number, `look shuffle <section> [<seed>]` a new draw of one section and nothing else
+  (`hair`, `face`, `makeup`, `clothes`, `accessories` or `tattoos`; never the skin or the build), `look save [<name>]`
+  the look you wear into one of eight places (the name is the rest of the line, an apostrophe and all), `look saved` what they hold, `look wear <name|number>` one of them on,
+  `look forget <name|number>` one of them gone, and
   `look reset` the look your own seed gives (see The character customizer). Every value is checked against the
   wardrobe, and against the shop locks: a slot or a garment a shop sells and you have not bought is refused in the
   card's words ("Silk tie: sold at Verrin & Vale Tailors, Midtown Avenue, for 120 cr (level 1); buy it there to wear
-  it"), and a preset, a code, `random` or `reset` is worn with what the shops still hold put back, the first line
-  saying what ("worn without what the shops still hold: …").
+  it"), and a preset, a code, a saved look, `random`, `shuffle` or `reset` is worn with what the shops still hold put
+  back, the first line saying what ("worn without what the shops still hold: …").
 - `car` shows the build of the car at the wheel (on foot, the executive sedan's), one line per section and its code;
   `car show <body style>` another body style's, and `car style <body style>` works on that one until `car style auto`
   hands the choice back to the car at the wheel. `car parts` lists the slots that body has with what each is set to,

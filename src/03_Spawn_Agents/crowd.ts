@@ -33,8 +33,10 @@ import {
 import { CODE_DISSOLVE, applyCodeDissolve } from '../01_Initialize_World/codeDissolve.ts'
 import { applyMatrixMode } from '../01_Initialize_World/matrixMode.ts'
 import { bodyTalk, bodyVertex, crowdHash } from './crowdBody.ts'
+import { faceHair, faceScar, faceSkin } from './crowdFace.ts'
 import { tattoo, tattooZones } from './crowdTattoo.ts'
 import { PLAYER_INDEX, VARIANTS, agentQuota } from './crowdCompute.ts'
+import { LIP_BARE, LUMA, SCAR_BROWS, STUD_METALNESS } from './faceMarks.ts'
 import { BODY_NAMES, BONE, FACE, GARMENT, HEIGHT_BASE, JACKET_HEM, LANDMARK, LOWER_PAINT, PIECE, RIG_REST, RIG_WEAR, SLOT, humanoidMesh, type HumanoidMesh } from './humanoid.ts'
 import {
   FACIAL_HAIR, HAIR_PIECE_STYLES, HAIR_TEXTURE, HAIR_TEXTURE_BITS, HAIR_TEXTURE_STYLES, HEADWEAR, HEARING, LAYER, LOOK_HASHED_HEARING, PROSTHETIC, LOOK_FIELD, LOOK_FIELD_HIGH, LOOK_HASHED_COLOUR,
@@ -43,6 +45,7 @@ import {
   FOOTWEAR, FOOTWEAR_FEATURES, FOOTWEAR_STREET_PACKED, FRAMES, FRAME_FINISH, TORTOISE_LIGHT, WATCH, LAPEL_PIN, SLEEVES, LEGWEAR, LEGWEAR_VEIL,
   SHOE_FINISH_ROUGHNESS, SHOE_FINISH_SHADE, SHOE_FINISH_STREET_PACKED, TIE_STYLE, BAG_STYLE, BAG_STYLE_ROUGHNESS, BAG_STREET_PACKED,
   UMBRELLA, HEADPHONES, HEEL, LOOK_HASHED_UMBRELLA, LOOK_HASHED_HEADPHONES, LOOK_HASHED_HEEL, STREET_HEEL_BODIES,
+  DYE_FROM, DYED_BROW, HIGHLIGHT, LIP_FINISH_COVER, LIP_FINISH_ROUGHNESS, STUD_ROUGHNESS,
   type LookFaceSlider, type LookSlider, type LookSlot, type PaletteName,
 } from './look.ts'
 import { TATTOO_INK, TATTOO_LEG_ZONES, TATTOO_SLEEVE } from './tattoo.ts'
@@ -102,6 +105,8 @@ export function bodyGeometry(variant: number, detailed = true): BufferGeometry {
 
 /** Metres per step of the height slider (look.ts WARDROBE.stature). */
 const STATURE_STEP = (WARDROBE.stature.max - WARDROBE.stature.min) / (WARDROBE.stature.steps - 1)
+/** The wardrobe varying's last bit, over the wardrobe word's eight, the hair's paint and the headwear's three: a bob over long hair. */
+const LAYERED_BIT = 8 + HAIR_TEXTURE_BITS + 3
 
 const hex = (list: number[]) => list.map((c) => new Color(c))
 /**
@@ -151,6 +156,12 @@ const PALETTE = {
   trims: hex([0x141414, 0xe8e2d6, 0x5e2530, 0x1c2c4c, 0xb59a72, 0x6e7278, 0x3f5e5a]),
   scarves: hex([0x6a1e2a, 0x1c2c4c, 0xd9c7a8, 0x2a2a2d, 0x8a6a48, 0x3a5f9a, 0x9c9a96]),
   headwear: hex([0x1c1c22, 0xe9e4da, 0x1f2a44, 0x6a1e2a, 0x3f5e5a, 0xb59a72, 0x5a5e66, 0xc77d4a]),
+  eyes: hex([0x1b110e, 0x391d01, 0x59442f, 0x104d74, 0x816234, 0x587560, 0x4a82a8, 0x7d8188, 0x938a64, 0xb9882c, 0x87a192, 0x75b1cb]),
+  dyes: hex([0xf1e7d2, 0xc5601a, 0x5f0d37, 0xdf9ec5, 0x573d7c, 0x4285c7, 0x257d71]),
+  lips: hex([0xe0909f, 0xe89c7c, 0xea6a50, 0x9c6a8e, 0xd61c7c, 0xbe1230, 0xcc6680, 0xb04a2c, 0x7a3020, 0x8c1c54, 0x5e1226, 0x52224e]),
+  shades: hex([0x1c1a1d, 0x4a2f25, 0xc06a32, 0x6b3358, 0x27407a, 0x3f5f3a, 0xb59ad6]),
+  blushes: hex([0xe88fa0, 0xf0946c, 0xd0506e, 0xe8553a, 0xa8244e]),
+  metals: hex([0xffdf97, 0xfdd7bf, 0xfcfaf6, 0xc2bcb3, 0x555559]),
 }
 /**
  * Every palette end to end, as the material's one uniform array holds them, and where each begins in it. WebGPU
@@ -589,7 +600,7 @@ export class CrowdView {
    * The figure word, the face word and the wardrobe word per agent (look.ts packFigure: the eight body sliders' steps;
    * packFace: the seven face sliders' steps and the hair style; packWardrobe: the layer, the trim and the scarf; read
    * only where the look word says a look is worn), then the rig slot word, then the genome's words 4 to 15 (look.ts
-   * packGenome: the skin word, the cloth word, the accessory word, and spare words that stay zero): FIGURE_QUADS quads, sixteen u32 per agent, written
+   * packGenome: the skin word to the marks word, and spare words that stay zero): FIGURE_QUADS quads, sixteen u32 per agent, written
    * beside the look word. Page-only like it: the worker's passes never bind it, the cull never reads it, no pedestrian
    * moves for it. One buffer for all of them: the vertex stage binds seven storage buffers already, of the eight
    * WebGPU promises every device.
@@ -720,8 +731,8 @@ export class CrowdView {
     // need flat interpolation, and 32 bits exceed a float's mantissa); every vertex of a body carries the same value.
     const vLookLo = varyingProperty('float', 'vAgentLookLo')
     const vLookHi = varyingProperty('float', 'vAgentLookHi')
-    // The wardrobe word worn (the look's or the hash's, resolved once here so the pieces and their dyes agree), eight
-    // bits in a float.
+    // The wardrobe word worn (the look's or the hash's, resolved once here so the pieces and their dyes agree), with
+    // the hair's paint, the headwear and the layered cut above it: sixteen bits in a float.
     const vWardrobe = varyingProperty('float', 'vAgentWardrobe')
     const woman = variant >= 2
     const m = new MeshStandardNodeMaterial()
@@ -914,9 +925,11 @@ export class CrowdView {
       vLookLo.assign(float(word.bitAnd(uint(0xffff))))
       vLookHi.assign(float(word.shiftRight(uint(16))))
       // The wardrobe word's eight bits, then the hair's paint (look.ts HAIR_TEXTURE_STYLES: four bits, the hashed
-      // styles' are all plain) and the headwear worn (three bits), so the fragment stage paints what the pieces show.
+      // styles' are all plain), the headwear worn (three bits) and whether a bob lies over long hair (one: the layered
+      // cut's), so the fragment stage paints what the pieces show.
       const texture = HAIR_TEXTURE_STYLES.reduce((t: U1, set, bit) => t.bitOr(uint(set).shiftRight(style).bitAnd(uint(1)).shiftLeft(uint(bit))), uint(0))
-      vWardrobe.assign(float(wardrobe.bitAnd(uint(0xff)).bitOr(select(custom, texture, uint(0)).shiftLeft(uint(8))).bitOr(headwear.shiftLeft(uint(8 + HAIR_TEXTURE_BITS)))))
+      vWardrobe.assign(float(wardrobe.bitAnd(uint(0xff)).bitOr(select(custom, texture, uint(0)).shiftLeft(uint(8))).bitOr(headwear.shiftLeft(uint(8 + HAIR_TEXTURE_BITS)))
+        .bitOr(select(custom.and(wears('bob')).and(wears('longHair')), uint(1 << LAYERED_BIT), uint(0)))))
       // The fragment stage reads the code dissolve's amount from this varying (both passes: the shadow map drops the
       // same cells).
       vDissolve.assign(dissolve)
@@ -1001,7 +1014,12 @@ export class CrowdView {
     const skinAt = field('skin').bitOr(gene(LOOK_FIELD_HIGH.skin!).shiftLeft(uint(LOOK_FIELD.skin[2])))
     const lastSkin = uint(PALETTE.skin.length + PALETTE.monk.length - 1)
     const ownSkin = colour(PALETTE.skin, select(skinAt.lessThan(lastSkin), skinAt, lastSkin))
-    const ownHair = select(hairAt.greaterThanEqual(uint(PALETTE.hair.length)), grey, at(PALETTE.hair, hairAt))
+    // The hair's sixteen colours (look.ts lookOptions): the eight natural ones, grey, then the dyes (DYE_FROM). A dye is
+    // on the head's hair alone: `ownHair` is the natural colour the brows and the beard are drawn in (a dyed head's is
+    // DYED_BROW), and the head's own colour is read below, where the age has greyed it.
+    const dyed = custom.and(hairAt.greaterThanEqual(uint(DYE_FROM)))
+    const natural = (i: U1): V3 => select(i.greaterThanEqual(uint(PALETTE.hair.length)), grey, at(PALETTE.hair, i))
+    const ownHair = select(dyed, at(PALETTE.hair, uint(DYED_BROW)), natural(hairAt))
     const ownTop = at(cloth(outfit.top), field('top'))
     // Trousers that may match the jacket (option 0 of a matching outfit): the cloth at i - 1 otherwise.
     const bottomAt = field('bottom')
@@ -1019,6 +1037,8 @@ export class CrowdView {
     const tone = select(custom, field('undertone'), uint(h(LOOK_HASHED_COLOUR.undertone).mul(WARDROBE.undertone.length - 0.001)))
     const tint = select(tone.equal(uint(1)), vec3(1.04, 1.0, 0.94), select(tone.equal(uint(2)), vec3(0.97, 0.99, 1.05), select(tone.equal(uint(3)), vec3(0.98, 1.02, 0.92), vec3(1, 1, 1))))
     const toned = pickedSkin.mul(tint)
+    // Its luminance with nothing on it yet (the age's fade below keeps it): a scar's tone goes by it (faceMarks.ts SCAR_SPLIT).
+    const plain = near ? dot(toned, vec3(...LUMA)).toVar() as unknown as F1 : null
     // Vitiligo and freckles (look.ts WARDROBE.vitiligo, WARDROBE.freckles: the skin word's, or the fragment chain's as
     // lookFromSeed draws them), painted over the skin from the rest position so they keep their place as the body
     // moves; where they fall on a person is the person's own (an offset from their seed, like the iris).
@@ -1055,8 +1075,36 @@ export class CrowdView {
     // The hair's paint and the headwear the vertex stage resolved (the look's, or the hash's), above the wardrobe's bits.
     const hairTexture = wardrobe.shiftRight(uint(8)).bitAnd(uint((1 << HAIR_TEXTURE_BITS) - 1))
     const headwear = wardrobe.shiftRight(uint(8 + HAIR_TEXTURE_BITS)).bitAnd(uint(7))
+    const layered = wardrobe.shiftRight(uint(LAYERED_BIT)).bitAnd(uint(1)).equal(uint(1))
     const curl = select(custom, gene(LOOK_FIELD.curl), uint(h(LOOK_HASHED_COLOUR.curl).mul(WARDROBE.curl.length - 1 - 0.001)).add(uint(1)))
-    const wornHair = hairPaint(greyed, wornSkin, hairTexture, curl, rig, slot, near).toVar() as unknown as V3
+    // The head's hair: a dye as it is (the age greys natural hair alone), then the look's second colour by its pattern
+    // (look.ts HIGHLIGHT, crowdFace.ts faceHair: the cloth word's, so both bodies wear it, in the same pattern and with
+    // the same average). The brows (the face's piece) and a beard keep the natural colour. A layered cut's bob lies over
+    // long hair, whose ends hang below it: dipped ends are the long hair's, and the bob over them stays as it is.
+    const hairTone = (i: U1): V3 => select(i.greaterThanEqual(uint(DYE_FROM)), at(PALETTE.dyes, i.sub(uint(DYE_FROM))), mix(natural(i), grey, smoothstep(0.5, 1, age)))
+    const pieceIs = (p: number) => rig.z.greaterThan(p - 0.5).and(rig.z.lessThan(p + 0.5))
+    const ownFace = pieceIs(PIECE.FACE).or(pieceIs(PIECE.BEARD))
+    const dye = select(dyed, at(PALETTE.dyes, hairAt.sub(uint(DYE_FROM))), greyed).toVar() as unknown as V3
+    const chosenHighlight = select(custom, gene(LOOK_FIELD.highlight), uint(0))
+    const highlight = select(ownFace.or(layered.and(pieceIs(PIECE.BOB)).and(chosenHighlight.equal(uint(HIGHLIGHT.ends)))), uint(0), chosenHighlight).toVar() as unknown as U1
+    const headHair = select(highlight.equal(uint(0)), select(ownFace, greyed, dye), faceHair(dye, hairTone(gene(LOOK_FIELD.highlightColour)), positionGeometry, rig.z, highlight, footprint) as unknown as V3).toVar() as unknown as V3
+    const wornHair = hairPaint(headHair, wornSkin, hairTexture, curl, rig, slot, near).toVar() as unknown as V3
+    // The makeup word and the marks word (look.ts LOOK_FIELD's words 9 and 10), the near body's alone: past the flat
+    // varying's four words, so read from crowd.figure (the person's third quad, beside word 8 below), and zero for
+    // anyone who wears no chosen look, which is every mark and all makeup off.
+    const faceWords = b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS)).add(uint(2)))
+    const word9 = near ? select(custom, faceWords.y, uint(0)).toVar() as unknown as U1 : uint(0)
+    const word10 = near ? select(custom, faceWords.z, uint(0)).toVar() as unknown as U1 : uint(0)
+    const made = (word: U1, [, shift, width]: readonly [number, number, number]): U1 => word.shiftRight(uint(shift)).bitAnd(uint((1 << width) - 1))
+    // The face word (the person's first quad), read only for someone who wears a mark or makeup: how far the brow's and
+    // the eyes' sliders have moved them over skin that stays (humanoid.ts FACE), which the paint on them follows.
+    const painted = word9.bitOr(word10).notEqual(uint(0))
+    const faceWord = near ? select(painted, b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS))).y, uint(0)).toVar() as unknown as U1 : uint(0)
+    const moved = (slot: 'brow' | 'eyes', most: number): F1 => float(made(faceWord, LOOK_FIELD[slot])).sub(LOOK_SLIDER_MIDDLE.slider).mul(most / LOOK_SLIDER_MIDDLE.slider)
+    // A scar through a brow parts it (crowdFace.ts faceScar): the brow's hair gives way to the healed line, where the
+    // brow now lies over it.
+    const browScar = SCAR_BROWS.map((k) => made(word10, LOOK_FIELD.scar).equal(uint(k))).reduce((on, one) => on.or(one))
+    const browCut = plain ? (select(pieceIs(PIECE.FACE).and(browScar), faceScar(wornSkin, positionGeometry.add(vec3(0, moved('brow', FACE.brow.lift), 0)), word10, footprint, plain), vec4(wornSkin, 0)) as unknown as V4).toVar() as unknown as V4 : null
     // The headwear's cloth (the look's, or the colours' chain's), a head wrap's print in two shades of it, a beanie's
     // ribs; a kippah painted on the crown over the hair or the scalp; on the far body, which has no headwear pieces,
     // the hair's cap under any cover in the cloth.
@@ -1065,13 +1113,13 @@ export class CrowdView {
     const print = step(0.5, positionGeometry.y.mul(48).add(positionGeometry.x.mul(30)).add(positionGeometry.z.mul(30)).fract())
     const ribs = positionGeometry.x.mul(160).add(positionGeometry.z.mul(160)).sin().mul(0.05).add(1)
     const fabric = select(hw(HEADWEAR.headWrap), mix(headCloth, headCloth.mul(1.35).min(vec3(1)), print.mul(0.6)), select(hw(HEADWEAR.beanie), headCloth.mul(ribs), headCloth))
-    const pieceIs = (p: number) => rig.z.greaterThan(p - 0.5).and(rig.z.lessThan(p + 0.5))
     const onHead = rig.x.greaterThan(BONE.HEAD - 0.5).and(rig.x.lessThan(BONE.HEAD + 0.5))
     const crownDisc = vec3(positionGeometry.x, 0, positionGeometry.z.add(0.015)).length().lessThan(0.058).and(positionGeometry.y.greaterThan(1.735))
     const kippah = hw(HEADWEAR.kippah).and(onHead).and(crownDisc).and(pieceIs(PIECE.TOP_BUN).not()).and(pieceIs(PIECE.FACE).not())
     const covered = headwear.notEqual(uint(HEADWEAR.none)).and(hw(HEADWEAR.kippah).not())
     const farCover = near ? float(0) : select(covered.and(pieceIs(PIECE.HAIR_CAP)), float(1), float(0))
-    const hairShown = mix(select(kippah, headCloth, wornHair), fabric, farCover)
+    const hairOrCut = browCut ? mix(wornHair, browCut.xyz, browCut.w) : wornHair
+    const hairShown = mix(select(kippah, headCloth, hairOrCut), fabric, farCover)
     // Facial hair (the look's, or a man's from the colours' chain: stubble to a full beard) in the hair's colour.
     const facialHair = select(custom, gene(LOOK_FIELD.facialHair), woman ? uint(0)
       : select(h(LOOK_HASHED_COLOUR.facialHair).greaterThanEqual(LOOK_ODDS.facialHair), uint(h(LOOK_HASHED_COLOUR.facialHairStyle).mul(FACIAL_HAIR.fullBeard - 0.001)).add(uint(1)), uint(0)))
@@ -1159,7 +1207,14 @@ export class CrowdView {
     // the street's needs none.
     const word8 = select(custom, b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS)).add(uint(2))).x, uint(0))
     const inked = near ? (tattoo(wornSkin, positionGeometry, rig.x, inkSlot, select(custom, genome.w, uint(0x80000000)), word8, vSeed, footprint) as unknown as V4).toVar() as unknown as V4 : null
-    const skinShown = select(kippah, headCloth, facialPaint(inked ? inked.xyz : wornSkin, greyed, facialHair, rig, slot, near)).toVar() as unknown as V3
+    // The face's marks and makeup and the studs (crowdFace.ts faceSkin), the near body's alone, over the inked skin and
+    // under the facial hair: the look's blush, eye shade and stud metal from the palette, and how far the eyes' slider
+    // has moved each eye outward, so the eye makeup stays round the eye. Its fourth component is how much of the fragment
+    // is a stud's metal, for the sheen below. The colours are read inside the branch: a passer-by, who wears none of it,
+    // pays for one test.
+    const madeUp = inked && plain ? (select(painted, faceSkin(inked.xyz, positionGeometry, rig.x, slot, word9, word10, moved('eyes', FACE.eyes.spread), at(PALETTE.blushes, made(word9, LOOK_FIELD.blush).sub(uint(1))),
+      at(PALETTE.shades, made(word9, LOOK_FIELD.eyeShade)), at(PALETTE.metals, made(word10, LOOK_FIELD.studMetal)), footprint, plain), vec4(inked.xyz, 0)) as unknown as V4).toVar() as unknown as V4 : null
+    const skinShown = select(kippah, headCloth, facialPaint(madeUp ? madeUp.xyz : wornSkin, greyed, facialHair, rig, slot, near)).toVar() as unknown as V3
     const weave = step(0.5, positionGeometry.x.add(positionGeometry.z).mul(140).fract()).add(step(0.5, positionGeometry.y.mul(140).fract())).mod(2)
     const fin = (k: number) => finish.equal(uint(k))
     const finishColour = select(fin(0), vec3(0.23, 0.24, 0.26), select(fin(1), mix(vec3(0.07, 0.075, 0.08), vec3(0.14, 0.145, 0.15), weave), select(fin(2), vec3(0.72, 0.74, 0.77), wornSkin.mul(0.96))))
@@ -1481,10 +1536,19 @@ export class CrowdView {
     const byFinish = [FRAMES.tortoiseshell, FRAMES.steel, FRAMES.goldTone, FRAMES.navy, FRAMES.burgundy, FRAMES.clear].reduceRight(
       (others: V3, k) => select(frames.equal(uint(k)), k === FRAMES.tortoiseshell ? tortoise : finishOf(k), others), vec3(0.05, 0.05, 0.055) as V3)
     const frame = near ? select(frames.equal(uint(FRAMES.browline)).and(rest.y.lessThan(1.681)), finishOf(FRAMES.steel), byFinish) : vec3(0.05, 0.05, 0.055)
-    // The eyes: their whites, an iris the hash picks (the words have no room for it), and the lips a shade of the skin.
+    // The eyes: their whites, and an iris the hash picks unless the look names one (the makeup word's iris, and its
+    // left eye's where that differs: the person's own left is +x); the lips a shade of the skin, under the look's lip
+    // colour as far as its finish covers (look.ts LIP_FINISH_COVER).
     const white = vec3(0.88, 0.86, 0.84)
-    const iris = pick(PALETTE.iris, h(LOOK_HASHED_COLOUR.iris))
-    const lip = wornSkin.mul(vec3(0.82, 0.55, 0.55))
+    const irisLeft = made(word9, LOOK_FIELD.irisLeft)
+    const irisAt = select(rest.x.greaterThan(0).and(irisLeft.notEqual(uint(0))), irisLeft, made(word9, LOOK_FIELD.iris))
+    const hashedIris = pick(PALETTE.iris, h(LOOK_HASHED_COLOUR.iris))
+    const iris = near ? select(irisAt.equal(uint(0)), hashedIris, at(PALETTE.eyes, irisAt.sub(uint(1)))) : hashedIris
+    const bareLip = wornSkin.mul(vec3(...LIP_BARE))
+    const lipAt = made(word9, LOOK_FIELD.lipColour)
+    const lipFinish = made(word9, LOOK_FIELD.lipFinish)
+    const byLipFinish = (table: readonly number[]): F1 => select(lipFinish.equal(uint(1)), float(table[1]), select(lipFinish.equal(uint(2)), float(table[2]), float(table[0])))
+    const lip = near ? mix(bareLip, at(PALETTE.lips, lipAt.sub(uint(1))), select(lipAt.equal(uint(0)), float(0), byLipFinish(LIP_FINISH_COVER))) : bareLip
     // The turtleneck's knit up the neck (the trunk's skin and the neck's: bone HEAD below the chin ring, humanoid.ts
     // SKULL's first ring at 1.575), under a jacket or a coat.
     const turtleNeck = cutIs(CUT.turtleneck).and(layer.notEqual(uint(LAYER.shirt))).and(onTrunk.or(boneIs(BONE.HEAD).and(rest.y.lessThan(1.578))))
@@ -1499,6 +1563,7 @@ export class CrowdView {
       roughOf[SLOT.SHOES] = byShoeFinish(SHOE_FINISH_ROUGHNESS)
       roughOf[SLOT.ACCENT] = tieRough
       roughOf[SLOT.PROP] = select(rig.z.greaterThan(PIECE.CUP - 0.5), float(rough[SLOT.PROP]), bagRough)
+      roughOf[SLOT.LIP] = byLipFinish(LIP_FINISH_ROUGHNESS)
     }
     let color: V3 = slots[slots.length - 1]
     let roughness: F1 = roughOf[roughOf.length - 1]
@@ -1522,7 +1587,7 @@ export class CrowdView {
     // shows) and the hair as painted, the shirt's, the bottom's and the top's cloths, the colour. Each paint still pays
     // for its marks under its own branches.
     // (The variables are the call's inputs, so the colour graph is still walked from colorNode: lookWiring.test.ts.)
-    const shared = [footprint, ...links.values(), cut, bottomCut, footwear, shoeCloth, ...(near ? [frames, watch, lapelPin, shoeFinish, bagStyle, finishedShoe] : []), ...(near && variant === 0 ? [tieStyle] : []), skinSlot, veil, wornSkin, ...(inked && inkShown ? [inked, inkShown] : []), greyed, wornHair, skinShown, shirt, bottom, topCloth, woven, sheen, color.toVar()] as unknown as Node[]
+    const shared = [footprint, ...links.values(), cut, bottomCut, footwear, shoeCloth, ...(near ? [frames, watch, lapelPin, shoeFinish, bagStyle, finishedShoe] : []), ...(near && variant === 0 ? [tieStyle] : []), skinSlot, veil, wornSkin, ...(plain ? [plain] : []), ...(inked && inkShown ? [inked, inkShown] : []), greyed, dye, highlight, headHair, wornHair, ...(near ? [word9, word10, faceWord] : []), ...(browCut ? [browCut] : []), ...(madeUp ? [madeUp] : []), skinShown, shirt, bottom, topCloth, woven, sheen, color.toVar()] as unknown as Node[]
     const declared = Fn((nodes: Node[]) => {
       for (const n of nodes) (n as unknown as { toStack(): unknown }).toStack()
       return nodes[nodes.length - 1]
@@ -1551,6 +1616,14 @@ export class CrowdView {
       m.metalnessNode = mix(m.metalnessNode as F1, float(0.7), gold)
       // Six tenths of the luminescent ink's albedo (tattoo.ts TATTOO_INKS).
       m.emissiveNode = vec3(0.33, 0.57, 0.48).mul(select(inkNo.equal(uint(TATTOO_INK.luminescent)), inkShown, float(0))).mul(float(1).sub(vDissolve))
+    }
+    // A stud is metal (look.ts STUD_ROUGHNESS by its metal, faceMarks.ts STUD_METALNESS) as far as it covers the
+    // fragment, where the head's own skin shows.
+    if (madeUp) {
+      const stud = select(skinSlot.greaterThan(SLOT.SKIN - 0.5).and(skinSlot.lessThan(SLOT.SKIN + 0.5)).and(kippah.not()), madeUp.w, float(0))
+      const studMetal = made(word10, LOOK_FIELD.studMetal)
+      m.roughnessNode = mix(m.roughnessNode as F1, STUD_ROUGHNESS.reduceRight((r: F1, v, k) => (k === STUD_ROUGHNESS.length - 1 ? r : select(studMetal.equal(uint(k)), float(v), r)), float(STUD_ROUGHNESS[STUD_ROUGHNESS.length - 1]) as F1), stud)
+      m.metalnessNode = mix(m.metalnessNode as F1, float(STUD_METALNESS), stud)
     }
     // Rain mode (matrixMode.ts), over the body's own colour; the dissolve below reads the dimmed colour as its base.
     if (this.matrixMode) applyMatrixMode(m, this.matrixMode)
