@@ -189,7 +189,11 @@
  *   hand, the arrows move the cursor and Enter places it, each piece one more collider in the physics realm; after a
  *   real mouse click on View, Enter still reaches the card (it picks up the sofa under the cursor) and never presses
  *   View again, and Z puts the sofa back; Done closes the view, the layout is saved in this browser, and after a
- *   reload both pieces are still solid and placed;
+ *   reload both pieces are still solid and placed. Then the furniture is used, from where the avatar stands: with the
+ *   look on the sofa the prompt says Rest and E rests, in the loft's own words and in the record, and a real click on
+ *   the prompt is refused while that rest lasts; with the look over the sofa on the bookcase behind it the prompt says
+ *   Open the lessons and E opens the console on them, the key still held typing nothing there; and B opens the
+ *   furnishing view all the same, whose strip scrolls to its last line;
  * - rest: a rest at home in the Brownstone (level 3, a bookcase standing there, given by hand and reloaded): B inside
  *   opens the furnishing view, 4 its Rest tab, which offers +1 for one kind of furniture beside a Rest button at least
  *   48 px tall that the panel describes; Enter rests (a hero point, a new round, word 40 of the record), a real click
@@ -246,6 +250,8 @@ import { parseShard, shardOf } from './shard.mjs'
 import { APP_NAME, build as buildWeb, CACHED, ICONS } from '../web/pwa.mjs'
 import { placeModel } from '../web/siteModel.mjs'
 import { MODEL_MANIFEST, readModels, respond } from '../web/launch.mjs'
+import { toWorld } from '../../src/01_Initialize_World/interiors.ts'
+import { cellCentre } from '../../src/02_Define_The_Rules/homeGrid.ts'
 import { eligible, onRoad, skillsOf } from '../../src/03_Spawn_Agents/skills.ts'
 import { CHAT_MAX } from '../../src/07_Execute_Actions/onboarding/voice.ts'
 import { GUARD_KEY } from '../../src/09_Cognition/inPage.ts'
@@ -5263,16 +5269,20 @@ const SCENARIOS = {
 
   /**
    * Furnishing (HomeCard.tsx's furnishing view, slice 2b) in the loft, by keyboard. The loft is claimed through the
-   * shopkeeper, and the operator's record then gets level 2 and 3,000 credits by hand (a new operator has 150, and no
-   * furniture costs less than 1,100): the record in this browser rewritten and sealed again as progression.ts sealOf
-   * does, then the page reloaded, which is the only way a record changes outside the page's own keeper. In the loft B
-   * opens the furnishing view; the strip's Order buys a bookcase and a sofa; E takes the bookcase in hand, the arrows
-   * move the cursor and Enter places it; Q takes the sofa and it is placed the same way. Each piece is one more
-   * collider in the physics realm. A real mouse click on View leaves that button focused, and Chromium counts the next
-   * key as keyboard use (:focus-visible) before the key's own handlers run: Enter must still be the card's Place (with
-   * the sofa in hand over the sofa, it picks that sofa up), never a second press of View; Z undoes it. Done closes the
-   * view, the layout is saved in this browser, and after a reload the loft still has both pieces, both solid, and the
-   * view says so.
+   * shopkeeper, and the operator's record then gets level 2 and 3,000 credits by hand (a new operator's 150 buy the bed,
+   * the table and the lamp, not the bookcase and the sofa placed here): the record in this browser rewritten and sealed
+   * again as progression.ts sealOf does, then the page reloaded, which is the only way a record changes outside the
+   * page's own keeper. In the loft B opens the furnishing view; the strip's Order buys a bookcase and a sofa; E takes
+   * the bookcase in hand, the arrows move the cursor and Enter places it; Q takes the sofa and it is placed the same
+   * way. Each piece is one more collider in the physics realm. A real mouse click on View leaves that button focused,
+   * and Chromium counts the next key as keyboard use (:focus-visible) before the key's own handlers run: Enter must
+   * still be the card's Place (with the sofa in hand over the sofa, it picks that sofa up), never a second press of
+   * View; Z undoes it. Done closes the view, the layout is saved in this browser, and after a reload the loft still has
+   * both pieces, both solid, and the view says so.
+   * Last, the two pieces are used (homeUse.ts, engine.ts useHome, homeUseHost.ts, HomeUsePrompt.tsx) from where the
+   * avatar stands, the look turned onto each by the cells it was placed on: the snapshot and the prompt name the use,
+   * E on the sofa rests by the home card's own rest (the loft's deed adds nothing to checks), a click on the prompt asks
+   * again and is refused, E on the bookcase opens the console with the lessons listed, and B still has the card.
    */
   async furnish(chrome, origin) {
     const p = await open(chrome)
@@ -5313,6 +5323,25 @@ const SCENARIOS = {
       }
       return (await p.eval(`${at(view)}?.getAttribute('data-piece')`)) === String(id)
     }
+    // Turns the look onto the point `high` m over (c, r) of the loft's plan (a half is the line between two cells), by
+    // the plan's own frame and the head as it is: never by what the engine says of its pieces, which is what is tried.
+    const lookAt = async (c, r, high) => {
+      const { u, v } = cellCentre(c, r)
+      const q = toWorld((await p.eval('window.__SIM__.homes()'))[0], u, v)
+      await p.eval(`(() => { const h = window.__SIM__.engine.rig.pose, x = ${q.x} - h.x, z = ${q.z} - h.z
+        window.__SIM__.look(Math.atan2(-x, -z), Math.atan2(${high} - h.y, Math.hypot(x, z))) })()`)
+    }
+    // What the piece looked at is for, once the prompt says `kind`: the snapshot's use, the prompt, the home chip's key.
+    const atHand = async (kind) => {
+      const met = await p.waitFor(`${at('[data-hint="use"]')}?.dataset.use === '${kind}'`, 20_000).then(() => true, () => false)
+      return { met, ...await p.eval(`(() => { const b = ${at('[data-hint="use"]')}, r = b?.getBoundingClientRect()
+        return { use: window.__SIM__.snapshot().customer.use ?? null, prompt: b?.textContent ?? '', label: b?.getAttribute('aria-label') ?? '', chip: ${at('[data-hint="home"] kbd')}?.textContent ?? '',
+          tall: r?.height ?? 0, x: r ? r.x + r.width / 2 : 0, y: r ? r.y + r.height / 2 : 0 } })()`) }
+    }
+    const isPiece = (use, id, kind, c, r) => use?.room === 0 && use.id === id && use.kind === kind && use.c === c && use.r === r
+    const record = () => p.eval(`(() => { try { return JSON.parse(localStorage.getItem('civic-simulation:progress:v1')).words } catch { return [] } })()`)
+    // The newest notice headed Rest, as the HUD shows it.
+    const notice = `([...document.querySelectorAll('[data-hud="panel"]')].find((x) => x.firstElementChild?.textContent === 'Rest')?.lastElementChild?.textContent ?? '')`
     try {
       await p.goto(`${origin}/?${LIGHT}&seed=1337`)
       await p.booted()
@@ -5346,13 +5375,14 @@ const SCENARIOS = {
       check(/Furnish Metro-Line Micro-Loft/.test(chip ?? ''), 'furnish: the HUD\'s chip says Furnish', chip)
       const base = await colliders()
 
-      // B opens the furnishing view: the strip has all nine lines, none owned, the bookcase and the sofa for sale.
+      // B opens the furnishing view: the strip has all nineteen lines, none owned; the bookcase and the sofa are for sale,
+      // and so are the three that a new operator can buy (the bed, the table and the lamp).
       await p.tap('KeyB', 'b', 66)
       const opened = await p.waitFor(`!!${at(view)}`, 10_000).then(() => true, () => false)
       const strip = await p.eval(`(() => { const s = ${at(view)}; const li = [...(s?.querySelectorAll('li[data-line]') ?? [])]
         return { lines: li.length, owned: li.filter((l) => l.hasAttribute('data-owned')).length, order: li.filter((l) => l.querySelector('[data-action="order"]')).map((l) => l.getAttribute('data-line')),
           saved: ${at('aside[data-home="0"] [data-saved]')}?.textContent ?? '' } })()`)
-      check(opened && strip.lines === 9 && strip.owned === 0 && strip.order.includes('163') && strip.order.includes('164'), 'furnish: B in the owned loft opens the furnishing view, its strip of nine lines offering Order', JSON.stringify(strip))
+      check(opened && strip.lines === 19 && strip.owned === 0 && ['163', '164', '169', '173', '174'].every((id) => strip.order.includes(id)), 'furnish: B in the owned loft opens the furnishing view, its strip of nineteen lines offering Order', JSON.stringify(strip))
       check(strip.saved === 'Saved in this browser · Esc or B to finish', 'furnish: the view says where it saves and how to finish', strip.saved)
       // Order the bookcase (1,100) and the sofa (1,600) from the strip.
       await p.eval(`${at(`${view} li[data-line="164"] [data-action="order"]`)}?.click()`)
@@ -5421,6 +5451,58 @@ const SCENARIOS = {
       check(kept, 'furnish: after a reload the furnishing view has both pieces placed', await p.eval(`${at(view)}?.getAttribute('data-placed') ?? 'no view'`))
       await p.tap('Escape', 'Escape', 27)
       await p.waitFor(`!${at('aside[data-home]')}`, 10_000).catch(() => {})
+
+      // The furniture used, from where the avatar stands. The look on the sofa: the prompt says what it is for, with the
+      // key, and the home's own chip says B, since E is the sofa's now.
+      const stood = await p.snap()
+      await lookAt(9.5, 23.5, 0.6)
+      const sofaUse = await atHand('rest')
+      check(sofaUse.met && isPiece(sofaUse.use, 163, 'rest', 8, 23), 'furnish: with the look on the sofa the snapshot says which piece it is and that it is for a rest', JSON.stringify(sofaUse))
+      check(/^E\s*Rest\s*Sofa$/.test(sofaUse.prompt) && sofaUse.label === 'Rest: Sofa' && sofaUse.tall >= 48 && sofaUse.chip === 'B', 'furnish: the prompt reads E, Rest and Sofa on a button at least 48 px tall, and the home\'s chip shows B', JSON.stringify(sofaUse))
+      await p.shot('furnish-use')
+      const unrested = await record()
+      await p.tap('KeyE', 'e', 69)
+      const rested = await p.waitFor(`/^Rested: /.test(${notice})`, 10_000).then(() => true, () => false)
+      const gave = await p.eval(notice)
+      const after = await record()
+      const noCard = await p.eval(`!${at('aside[data-home]')} && window.__SIM__.snapshot().customer.home?.card === false`)
+      check(rested && gave === `Rested: hero ${unrested[17] + 1} of 3 and a new round.` && (unrested[40] ?? 0) === 0 && after[40] === 120 && after[17] === unrested[17] + 1 && noCard, 'furnish: E on the sofa rests, in the loft\'s words and in the record (word 40: 30 checks, no bonus), and opens no card', `${gave} word 40 ${unrested[40]} -> ${after[40]}, hero ${unrested[17]} -> ${after[17]}, no card ${noCard}`)
+      // A real click on the prompt asks for the same rest: refused in the Rest tab's words, nothing changed.
+      await p.mouse('mousePressed', sofaUse.x, sofaUse.y, 1)
+      await p.mouse('mouseReleased', sofaUse.x, sofaUse.y)
+      const refused = await p.waitFor(`/^You have rested: rest again after 30 more checks/.test(${notice})`, 10_000).then(() => true, () => false)
+      const still = await record()
+      check(refused && still[40] === 120 && still[17] === after[17], 'furnish: a click on the prompt uses the sofa too: refused while the rest lasts, and nothing changes', `${await p.eval(notice)} word 40 ${still[40]}, hero ${still[17]}`)
+
+      // Over the sofa, the bookcase behind it: E opens the console on the lessons. The key is held as the console takes
+      // the keyboard, as a person's still is, and its repeats type nothing there.
+      await lookAt(5, 20, 3)
+      const caseUse = await atHand('lessons')
+      check(caseUse.met && isPiece(caseUse.use, 164, 'lessons', 4, 20) && /^E\s*Open the lessons\s*Bookcase$/.test(caseUse.prompt), 'furnish: with the look over the sofa on the bookcase the prompt reads Open the lessons', JSON.stringify(caseUse))
+      await p.key('keyDown', 'KeyE', 'e', 69)
+      const listed = await p.waitFor(`(() => { const t = ${CONSOLE_LOG}?.innerText ?? ''; return /console lessons, 0 of \\d+ finished/.test(t) && t })()`, 20_000).catch(() => '')
+      for (let i = 0; i < 3; i++) await p.b.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyE', key: 'e', windowsVirtualKeyCode: 69, nativeVirtualKeyCode: 69, text: 'e', autoRepeat: true })
+      const asked = await p.eval(`({ field: document.activeElement?.getAttribute('aria-label') ?? '', typed: document.activeElement?.value ?? null, prompt: !!${at('[data-hint="use"]')} })`)
+      await p.key('keyUp', 'KeyE', 'e', 69)
+      const moved = dist(stood, await p.snap())
+      check(!!listed && asked.field === 'Ring-0 command line' && asked.typed === '' && !asked.prompt && moved < 0.05, 'furnish: E on the bookcase opens the console with the lessons listed, the held key typing nothing in it, and no step taken', JSON.stringify({ listed: (listed || '').split('\n').find((l) => /console lessons/.test(l)) ?? 'no list', ...asked, moved }))
+      await p.tap('Escape', 'Escape', 27)
+      await p.waitFor(`!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).catch(() => {})
+
+      // B has the card whatever is looked at; its strip of nineteen lines is wider than the card, and scrolls to the last.
+      const offered = await atHand('lessons')
+      await p.tap('KeyB', 'b', 66)
+      const card = await p.waitFor(`!!${at(view)}`, 10_000).then(() => true, () => false)
+      check(offered.met && card, 'furnish: B opens the furnishing view with a piece to use at hand', `${JSON.stringify(offered.use)}; view ${card}`)
+      const strip2 = await p.eval(`(() => { const s = ${at(`${view} [data-strip]`)}, last = [...(s?.querySelectorAll('button') ?? [])].at(-1)
+        last?.focus()
+        const a = s?.getBoundingClientRect(), b = last?.getBoundingClientRect()
+        return { line: last?.closest('li')?.dataset.line ?? '', scrolls: !!s && s.scrollWidth > s.clientWidth, inView: !!b && b.left >= a.left - 1 && b.right <= a.right + 1 } })()`)
+      check(strip2.line === '178' && strip2.scrolls && strip2.inView, 'furnish: the strip scrolls, and its last line comes into view when the keyboard reaches it', JSON.stringify(strip2))
+      await p.tap('Escape', 'Escape', 27)
+      await p.waitFor(`!${at('aside[data-home]')}`, 10_000).catch(() => {})
+      const errs2 = (await p.snap()).errors
+      check(errs2.length === 0, 'furnish: after the reload and the uses the engine recorded no error', errs2.join(' | ').slice(0, 300))
       p.health('furnish reloaded')
     } finally { await p.b.close() }
   },

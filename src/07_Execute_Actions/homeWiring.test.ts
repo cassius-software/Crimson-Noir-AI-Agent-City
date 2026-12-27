@@ -9,7 +9,8 @@
  * worker, which takes from them only each home's room frame to check the furniture's solids against (the 'home'
  * command; the city's frames it builds from the seed) and builds no home geometry. The engine keeps the homes with
  * their names, addresses and arrival spots, and opens a home's doorstep card from E (a car in reach keeps E for its
- * door) or B. While that card is open it holds the avatar still: every queued action is dropped right after the poll
+ * door, and a piece of furniture looked at in a home of one's own for its use: homeUseWiring.test.ts) or B. While that
+ * card is open it holds the avatar still: every queued action is dropped right after the poll
  * and the walk is zeroed after the controls are read. Go home is refused in a network room, at the wheel and for a home
  * that is not in this map. The snapshot says which home the avatar stands in and which homes are owned, and the
  * minimaps draw them. App opens the card from the engine and the chip, suspends the game's input while it is open (all
@@ -76,14 +77,15 @@ test('the city and the region: the homes hollowed after the shops; the region\'s
   assert.ok(protocol.includes("| { c: 'home'; index: number; boxes: number[] }"), 'and the command that makes a home\'s furniture solid')
 })
 
-test('the engine: the homes kept with their names and addresses; E (unless a car is in reach) or B opens a home\'s card; the card holds the avatar still', () => {
+test('the engine: the homes kept with their names and addresses; E (unless a car is in reach or a piece\'s use is at hand) or B opens a home\'s card; the card holds the avatar still', () => {
   const raw = read('./engine.ts')
   const src = flat(raw)
   assert.ok(src.includes('homes: hollow ? hollow.homes.map((h) => pageHome(h, places ? places.place(h.door.x, h.door.z) : cityAddress(h.door.x, h.door.z), streets?.lane ?? CITY.lane)) : cityHomes(options.seed).map((h) => pageHome(h, cityAddress(h.door.x, h.door.z), CITY.lane)),'), 'the city\'s homes, or the region\'s at their own addresses')
   assert.ok(src.includes('return { ...h, name: itemById(DEED_BASE + h.home)?.name ?? h.kind, address, arrival: doorFront(h, lane) }'), 'the deed\'s name; the arrival on the sidewalk lane in front of the doorway')
   assert.ok(src.includes('const cityAddress = (x: number, z: number): string => `${ordinal(Math.round(x / CITY.pitch) + 1)} Ave & ${ordinal(Math.round(z / CITY.pitch) + 1)} St`'), 'the snapshot\'s own street words')
-  // E is a car's door first, then a shop's card, then a home's; B asks without the car check.
-  assert.ok(src.includes("if (input.take('interact') && !this.browse(true) && !this.openHome(true)) { this.doorPressedAt = performance.now(); this.interact() }"), 'only a press that went to a door is stamped (progress.ts)')
+  // E is a car's door first, then a shop's card, then the use of a piece looked at in a home of one's own (useHome,
+  // homeUseWiring.test.ts), then a home's card; B asks for the card alone, without the car check.
+  assert.ok(src.includes("if (input.take('interact') && !this.browse(true) && !this.useHome(true) && !this.openHome(true)) { this.doorPressedAt = performance.now(); this.interact() }"), 'only a press that went to a door is stamped (progress.ts)')
   assert.ok(src.includes("if (input.take('browse') && !this.browse()) this.openHome()"))
   const open = between(src, ' openHome(interact = false): boolean {', ' setHomeCard(')
   assert.ok(open.includes('if (this.halted || this.disposed || !this.onHome || st.driving >= 0 || this.rig.headset) return false'), 'on foot, out of a headset (the card is the page\'s), in a city that runs')

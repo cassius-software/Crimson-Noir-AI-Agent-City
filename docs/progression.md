@@ -130,7 +130,7 @@ step on the item-level ladder of an item's bonus to a skill (+1 from item level 
 the deed's level) and the home's comfort, the different furniture lines standing there now (`comfortOf` over what
 the engine draws: +1 from 1 kind, +2 from 3, +3 from 5, this product's own steps). So the Micro-Loft (level 1) rests
 with no bonus, the Brownstone and the Timber Loft give up to +1, the Penthouse and the Villa up to +2, and the Estate
-and the Sky-Mansion up to +3; a bought home starts bare, and 1, 3 and 5 kinds cost at least 1,100, 4,200 and 9,400
+and the Sky-Mansion up to +3; a bought home starts bare, and 1, 3 and 5 kinds cost at least 40, 150 and 1,150
 credits. The bonus is added to the modifier after the die is rolled, so the dice stream is unchanged and only the
 total and the degree move; a hero point's reroll keeps it and uses none of the 30. Every check while it lasts uses
 one: the console's, the city's deeds and the recruiter's events alike; a refused earn does not. Of bonuses of one

@@ -76,7 +76,8 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Run | Shift (either) | left-stick click | Run button |
 | Enter / exit a car | E | south face button | Enter car / Exit car |
 | Browse a shop (on foot inside a storefront) | E (a car in reach keeps E for its door), or B | south face button | tap the Browse chip |
-| Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door), or B | south face button (with no car near) | tap the For sale or Furnish chip |
+| Use the piece of furniture you look at (on foot in a home you own) | E (a car in reach keeps E for its door), or click the prompt | south face button (with no car near) | tap the prompt |
+| Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door, and a piece you look at that has a use keeps it for that use), or B | south face button (with no car near, and looking at no piece that has a use) | tap the For sale or Furnish chip |
 | Open the Garage (at the wheel of a car that stands still) | B, or click the Garage chip | menu button, then Garage | tap the Garage chip, or Menu: Garage |
 | Handbrake | Space | east face button | Handbrake |
 | Right the car | R | north face button | Reset |
@@ -501,11 +502,12 @@ at once. An owned line you are not wearing has **Wear**. What you bought and you
 record (the progression engine's, kept in this browser), so the console's `progress` and the card agree.
 
 - **Credits.** The card's purse line is your operator level and civic credits. A new operator starts at level 1 with
-  150 credits, enough for a first-floor line such as the silk tie; the city's work earns more (see "The operator's
-  progression"). A purchase goes through the progression engine's purchase gate, which takes the price and sets the
-  line's unlock bit in the same saved record or changes nothing (`07_Execute_Actions/shopkeeper.ts` `progressionPurse`
-  over `progress.ts` `pageProgress`): worn lines at look 512 and up, furniture from 0, homes 0 to 6. A line above your
-  level says which level it needs; one you cannot afford says how many more credits.
+  150 credits, enough for a first-floor line such as the silk tie, or for a bed, a table and a lamp (see Furnishing);
+  the city's work earns more (see "The operator's progression"). A purchase goes through the progression engine's
+  purchase gate, which takes the price and sets the line's unlock bit in the same saved record or changes nothing
+  (`07_Execute_Actions/shopkeeper.ts` `progressionPurse` over `progress.ts` `pageProgress`): worn lines at look 512 and
+  up, furniture from 0, homes 0 to 6. A line above your level says which level it needs; one you cannot afford says how
+  many more credits.
 - **On sale now.** The tailor's six overcoats, seven contrast trims, seven scarves and a silk tie; the atelier's smart
   eyewear, tinted hearing processor and four limbs (a brushed-titanium right arm, a matte carbon-fibre left arm, a
   carbon-fibre right lower leg and a skin-matched silicone left leg, each setting the wardrobe's Prosthetic and
@@ -523,10 +525,10 @@ record (the progression engine's, kept in this browser), so the console's `progr
   on order, with no button). Four of the studio's designs carry names that say what each draws (the braided rope band, the
   scalloped arc band, the compass rose and Euler's identity circle); their ids and the bits a purchase sets are as
   they were. The design house's seven property
-  deeds (level 1 to 20, free to 4,500,000 credits) and its nine furniture lines (level 2 to 10, 1,100 to 22,000
+  deeds (level 1 to 20, free to 4,500,000 credits) and its nineteen furniture lines (level 1 to 10, 40 to 22,000
   credits) are on sale (see Homes and Furnishing). A furniture line you own says **Place it at home (B)**, and so does
   the line the card says when you buy one. A deed whose price would leave you less than the cheapest furniture on sale
-  says so on its row ("Leaves 900 cr, less than any furniture"); the free loft never does.
+  says so on its row ("Leaves 30 cr, less than any furniture"); the free loft never does.
 - **Bought is unlocked.** What a shop sells is locked on your own look in the wardrobe card and at the console until
   you buy it there (see "Shop locks" under The character customizer); buying it opens it at once, on the card too.
   The atelier's limbs, glasses and hearing aids are never locked.
@@ -573,12 +575,13 @@ On foot inside a home, the HUD shows **For sale**, the home's name, its level an
 name of a home you own. E (unless a car is in reach), B, the pad's south button (with no car near) or a tap on that chip opens the
 home's doorstep card (`07_Execute_Actions/HomeCard.tsx`): the name and the address, a line about the home, its level
 and price, **Buy** (**Claim (free)** for the Micro-Loft) or the reason the purchase gate refuses, and your purse; once it
-is yours the card says **Yours**. While the card is open you stand still: the game's keys rest, the touch controls step
-aside, and the pad's presses and its walking stick move nothing (the other stick still looks around). Esc, B, × or Done
-closes it; leaving the home, putting on a headset or opening the console closes it too, and it does not open in a
-headset or under the console. On a pad, move to Done with the d-pad and press the south button. In split screen the
-card is player 1's, and only player 1's pads move through it; while an agent's city action waits for your OK, the pad
-answers that card instead.
+is yours the card says **Yours**. In a home of your own, E and the pad's south button go first to the piece of
+furniture you look at, when it has a use (see Using what stands in your home); B and the chip always open the card.
+While the card is open you stand still: the game's keys rest, the touch controls step aside, and the pad's presses and
+its walking stick move nothing (the other stick still looks around). Esc, B, × or Done closes it; leaving the home,
+putting on a headset or opening the console closes it too, and it does not open in a headset or under the console. On a
+pad, move to Done with the d-pad and press the south button. In split screen the card is player 1's, and only player
+1's pads move through it; while an agent's city action waits for your OK, the pad answers that card instead.
 
 - **Buying.** A deed bought on a doorstep or at the design house is the same purchase, through the one shopkeeper, kept
   in the same browser record (homes are property bits 0 to 6). Each deed's row at the design house also says where the
@@ -588,10 +591,11 @@ answers that card instead.
   city but not in this map says so, and its button stays off.
 - **In a network room** Visit and Go home are refused ("not in a shared room: walk there"): the room replays the steps
   it saw and would put you back where you were. Walk there instead; the doorstep card still opens.
-- **What a new operator can own.** At level 1 with 150 credits you can claim the Micro-Loft for nothing at once.
-  The Brownstone (level 3, 4,000 credits) and the rest say which level they need ("needs level 3", 6, 10, 14, 17 and
-  20) until your progression gets there, then how many more credits. Deeds are bought through the same progression
-  purchase gate as the clothes, and so is the furniture (see Furnishing).
+- **What a new operator can own.** At level 1 with 150 credits you can claim the Micro-Loft for nothing at once, and
+  the 150 credits are what the oak bed, the dining table and the floor lamp for it cost together (60, 50 and 40). The
+  Brownstone (level 3, 4,000 credits) and the rest say which level they need ("needs level 3", 6, 10, 14, 17 and 20)
+  until your progression gets there, then how many more credits. Deeds are bought through the same progression purchase
+  gate as the clothes, and so is the furniture (see Furnishing).
 
 ### Furnishing
 
@@ -603,15 +607,14 @@ shared room: it replays your walk and does not know your furniture"), and restin
 keeps applying there. The card switches to furnishing by itself once you leave the room. Walking out of the home or
 putting on a headset closes the card.
 
-- **Five tabs, six in a home with a sky floor.** **Furniture** lists Lintel & Lumen's nine lines: the executive desk,
-  the six-screen console, the holographic city table, the sectional sofa, the bookcase, the espresso and juice bar, the
-  grand piano, the hydroponic green wall and the agent workstation. A line you own says how many stand in this room out
-  of its cap ("2/6 placed"); one you do not says its price and offers **Order**, through the same purchase gate as the
-  design house, or says why the gate refuses ("needs level 3"). A line is bought once and serves every home you own.
-  **Floor** (polished concrete, oak boards, limestone) and **Walls** (glass, exposed brick, oak panelling, limestone,
-  board-formed concrete, blackened steel) are free. **Rest** is a rest at home (below). **Staff** posts your own agents
-  at the agent workstations standing here (below). **Tower** says how far up the sky floor is and rides there or back
-  (Enter, Space, the pad's south button or the button).
+- **Five tabs, six in a home with a sky floor.** **Furniture** lists Lintel & Lumen's nineteen lines (the table at the
+  end of this section). A line you own says how many stand in this room out of its cap ("2/6 placed"); one you do not
+  says its price and offers **Order**, through the same purchase gate as the design house, or says why the gate refuses
+  ("needs level 3"). A line is bought once and serves every home you own. **Floor** (polished concrete, oak boards,
+  limestone) and **Walls** (glass, exposed brick, oak panelling, limestone, board-formed concrete, blackened steel) are
+  free. **Rest** is a rest at home (below). **Staff** posts your own agents at the agent workstations standing here
+  (below). **Tower** says how far up the sky floor is and rides there or back (Enter, Space, the pad's south button or
+  the button).
 - **Rest.** The Rest tab says what a rest gives here, or why not now, and, in a home whose deed can add to checks, how
   many kinds of furniture stand there. Enter, Space, the pad's south button or the **Rest** button rests: a hero point
   (up to three), a new round, and a bonus on the next 30 checks, said under the plan ("Rested: hero 2 of 3, a new
@@ -623,7 +626,8 @@ putting on a headset closes the card.
   another waits for its 30 checks, unless a home gives a higher bonus, which then takes its place; a rest that gave no
   bonus runs its 30 checks too. Every check counts, at the console or in the city; a refused check and a hero point's
   reroll do not. Nothing runs down with time or while you are away, and a reload keeps it. Resting is offered exactly
-  where furnishing is: inside a home you own, on foot, out of a headset and out of a network room.
+  where furnishing is: inside a home you own, on foot, out of a headset and out of a network room. A bed or a sofa rests
+  you the same way without the card (see Using what stands in your home).
 - **Staff.** The Staff tab posts your own agents (the wardrobe card's Agents tab) at the agent workstations standing
   in this home. It shows your agents as a row of buttons, the chosen one pressed, each with where that agent is under
   the name: Free, Workstation 2 (one here), another home's name, or Workstation moved or put away, and "· out with
@@ -656,10 +660,10 @@ putting on a headset closes the card.
   in front of the doorway hatched, since nothing ever stands there. Each piece is drawn in its finish's colour with
   its initial, a workstation's seat is dotted, and anyone standing in the home is a dot. The cursor carries the piece
   in hand, green where it fits and red where it does not, and the line under the plan says why: "Something is already
-  there", "Keeps the doorway clear", "Goes against a wall" (the bookcase, the bar and the green wall stand against a
-  wall), "3 of these is the most for one home", "16 pieces is the most a home holds", "You are standing there", "Would
-  cut off part of the room", "Would block a workstation's seat" or "Not yours yet: Order it". The room shows the same
-  piece as a ghost where it would go.
+  there", "Keeps the doorway clear", "Goes against a wall" (as six of the lines do, see the table), "3 of these is the
+  most for one room", "16 pieces is the most a room holds", "You are standing there", "Would cut off part of the room",
+  "Would block a workstation's seat" or "Not yours yet: Order it". The room shows the same piece as a ghost where it
+  would go.
 - **Placing.** **Place** puts the piece in hand down where it fits. On a piece already placed, with nothing picked up,
   it picks that piece up: it leaves the home and goes with the cursor until you place it again. **Remove** takes the
   piece under the cursor (or the one picked up) out of the home. **Rotate** turns the piece in hand a quarter.
@@ -697,6 +701,73 @@ putting on a headset closes the card.
 
 H still hides the HUD and `~` still opens the console (which puts the card away). A pad button held as the card opens
 counts only from its next press, and in split screen the card is player 1's.
+
+Lintel & Lumen's nineteen furniture lines, by level and price (`07_Execute_Actions/storeCatalog.ts`,
+`02_Define_The_Rules/homeLayout.ts`). The cells are across × deep, before any quarter turn, and the last column says
+what using the piece is for (the next part):
+
+| Line | On the plan | Level | Credits | Cells | Against a wall | Most in one room | Its use |
+|---|---|---|---|---|---|---|---|
+| Daylight floor lamp | Floor lamp | 1 | 40 | 1 × 1 | | 4 | |
+| Oak dining table and bench | Table | 1 | 50 | 3 × 2 | | 1 | |
+| Oak platform bed | Oak bed | 1 | 60 | 2 × 3 | | 2 | rests you |
+| Jade plant in a stone planter | Jade plant | 2 | 300 | 1 × 1 | | 6 | |
+| Wool lounge armchair | Lounge chair | 2 | 700 | 1 × 1 | | 4 | |
+| Floor-to-ceiling bookcase | Bookcase | 2 | 1,100 | 3 × 1 | yes | 6 | the lessons |
+| Modular sectional sofa | Sofa | 2 | 1,600 | 4 × 2 | | 3 | rests you |
+| Agent workstation | Workstation | 3 | 1,500 | 2 × 2 | | 8 | |
+| Mirrored oak armoire | Armoire | 3 | 1,800 | 2 × 1 | yes | 2 | the wardrobe |
+| Curved walnut executive desk | Desk | 3 | 2,400 | 3 × 2 | | 2 | your progress |
+| Galley kitchen counter | Kitchen | 4 | 2,600 | 3 × 1 | yes | 2 | |
+| Hydroponic green wall | Green wall | 4 | 2,800 | 4 × 1 | yes | 4 | |
+| Limestone kitchen island | Island | 5 | 3,400 | 2 × 1 | | 1 | |
+| Espresso and juice bar | Espresso bar | 5 | 4,200 | 3 × 2 | yes | 1 | |
+| Six-screen console station | Console | 6 | 7,500 | 3 × 2 | | 2 | the console |
+| Quiet server rack | Rack | 7 | 9,000 | 1 × 2 | | 2 | the hardware |
+| Wall display and credenza | Media wall | 8 | 12,000 | 3 × 1 | yes | 1 | the team at work |
+| Acoustic grand piano | Piano | 9 | 16,000 | 2 × 3 | | 1 | |
+| Holographic city table | Holo table | 10 | 22,000 | 3 × 3 | | 1 | your next home |
+
+### Using what stands in your home
+
+In a home you own, nine of the nineteen lines do something. Look at the piece from anywhere in the room, without
+walking over to it: a prompt a little under the middle of the screen names the use and the piece ("E Rest Sofa"), and
+one press does it (`02_Define_The_Rules/homeUse.ts`, `07_Execute_Actions/homeUseHost.ts`). A line has the same use in
+every home and on every device.
+
+| Look at | The prompt says | What it does |
+|---|---|---|
+| Oak platform bed, modular sectional sofa | Rest | Takes the Rest tab's rest and shows its sentence as a notice: what it gave ("Rested: hero 2 of 3 and a new round.") or why it waits |
+| Six-screen console station | Open the console | Opens the Ring-0 console |
+| Curved walnut executive desk | Read your progress | Opens the console on `progress`: level, credits, attributes and skills |
+| Floor-to-ceiling bookcase | Open the lessons | Opens the console on `tutorial`: the console lessons, and which you have finished |
+| Wall display and credenza | See the team at work | Opens the console on `lanes`: the team at your last goal, lane by lane, or that nobody is dispatched |
+| Quiet server rack | Read the hardware | Opens the console on `hardware`: your machine's class, its adapter and the frame times |
+| Mirrored oak armoire | Open the wardrobe | Opens the wardrobe card, as **Look** on Sloane's chip does |
+| Holographic city table | Go to, and a home's name | Puts you on the doorstep of the next home you own in this map, as **Go home** on its deed's row does: in the deeds' order, and from the last to the first. With no other home here it says "No other home of yours in this map" |
+
+| Using a piece | Keyboard and mouse | Gamepad | Touch |
+|---|---|---|---|
+| Use the piece you look at | E, or click the prompt | south face button | tap the prompt |
+| Open the home's card while you look at one | B, or click the Furnish chip | look away from the piece, then the south face button | tap the Furnish chip |
+
+- **Nothing is only here.** The rest is on the home's card, the console on its key and the Menu, the four reports are
+  console commands, the wardrobe is on Sloane's chip, and the way home is on the deed's row at the design house. A piece
+  is a reminder and a shorter way: a home without furniture loses no function.
+- **What the look picks.** The nearest piece in the middle of your view. A piece in front hides the one behind it, with
+  a use or without one. You need not aim exactly: each piece counts 12 cm past its sides, and a low one up to 1.2 m
+  over the floor. The other ten lines have no use; all nineteen count for comfort (Rest, under Furnishing).
+- **With a car in reach** E is its door's, as everywhere: the prompt then shows no key, and a click or a tap on it still
+  uses the piece.
+- **With no prompt there is no use,** and E does what it always did there. No prompt shows in a home you do not own (a
+  show home's pieces are only for show), in a network room, which knows nothing of the furniture, in a headset, with the
+  HUD hidden, or while a card, the console, the pad's menu, a conversation or the first walk's card is open. In split
+  screen the pieces are player 1's to use.
+- **One press, one use.** A key held on types nothing into the console it opened. A use costs no credits and wears
+  nothing out, and the piece stays where it stands. What you had typed at the console's prompt stays there; while a
+  command there still reads what is typed, the report is not run and the console says so.
+- **Why it works this way.** Each choice here, the study or the trade norm behind it and what that does not show are in
+  `docs/homes-practical-use.md`.
 
 ## The surveyed map
 
@@ -1425,8 +1496,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   menu is open (a pad cannot press a panel, so its menu button is its way to see them all). A control under a finger
   is lit while held and 1.2 s more, alone: a thumb on the stick does not bring the buttons up. A latch that is on
   (Run), the open Menu's button and whatever holds the keyboard's focus stay lit. Walking, looking and steering are
-  not news. **What never rests:** a card, a prompt that applies now (Enter vehicle, Browse, a home's chip, Talk), a
-  toast, the captions, the recording's chip, an open microphone's pill and badge, ghost view's and render off's
+  not news. **What never rests:** a card, a prompt that applies now (Enter vehicle, Browse, a home's chip, a piece's
+  use, Talk), a toast, the captions, the recording's chip, an open microphone's pill and badge, ghost view's and render off's
   chips, a ping's chip, the first walk's marker, a fresh progress cue, and, while the first walk lends its hand, the
   controls and Sloane's chip. **Off, with every piece at full strength:** under high contrast, single-switch scanning
   and the dwell click (`access` says which holds it off), where the system asks for reduced transparency or forces

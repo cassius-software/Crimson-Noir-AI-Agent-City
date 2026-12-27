@@ -340,8 +340,9 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // Inside a storefront (storefronts.ts), on foot, its catalogue closed, the console shut: the shop's name and the way
   // in, a button a tap or a click opens. Its key is E (the pad's interact button), or B when a car in reach keeps E for
   // its door (a pad has no B: the chip itself is the way in then).
+  // A home's chip has the same key, and a piece of furniture looked at that has a use keeps E as a car does (HomeUsePrompt.tsx).
   const shop = c.shop
-  const shopGlyph = touch || family === 'touch' ? null : !s.input.nearVehicle ? glyph('interact', family) : family === 'keyboard' ? 'B' : null
+  const shopGlyph = touch || family === 'touch' ? null : !s.input.nearVehicle && !c.use ? glyph('interact', family) : family === 'keyboard' ? 'B' : null
   const shopChip = shop && !shop.showroom && !driving && !terminalOpen && (
     <button type="button" onClick={() => onBrowse?.(shop.index)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="shop">
       {shopGlyph && <><GlyphKey glyph={shopGlyph} kind={glyphKind('interact', family)} />{' '}</>}

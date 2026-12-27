@@ -11,7 +11,9 @@
  * piece in hand is drawn as a ghost where it would go and a marker shows the cursor's cells, lit when the piece fits.
  * All of it is a list of city boxes in the building material's styles for the world's one HomeFurniture mesh
  * (world.ts setHomes). It also gives each home's solid boxes for the realm's 'home' command, the draft camera's eye
- * for the furnishing card, the homes' taglines and the finish-name to style-number map.
+ * for the furnishing card, the homes' taglines and the finish-name to style-number map, and it lists an owned room's
+ * pieces as a look meets them (homeUses), so the engine can say which piece the player looks at and what it is for
+ * (02_Define_The_Rules/homeUse.ts).
  *
  * Every box is made in the room frame (homeLayout.ts) and turned into the city by interiors.ts toWorld, as properties.ts
  * turns a home's shell, so what is drawn, what is solid and what the worker checks (properties.ts checkHomeBoxes) are
@@ -30,6 +32,7 @@ import {
   FLOORS, FURNITURE_BASE, GLASS, OVERLAY, WALLS, fitLayout, floorOverlay, footprint, renderBoxes, solidBox, stagingOf, stationOf, stationsIn, wallPanels,
   type Finish, type Piece, type RoomBox,
 } from '../02_Define_The_Rules/homeLayout.ts'
+import { lineUse, lookBox, pickUse, type UseKind, type UseRay } from '../02_Define_The_Rules/homeUse.ts'
 import { finishOf, type HomeRecord } from '../05_Observe_Environment/homeStore.ts'
 
 /** A finish's name (homeLayout.ts FINISHES) to the building material's style number (city.ts STYLE) it is drawn in. */
@@ -199,6 +202,65 @@ export function staffFigures(seats: readonly HomeSeat[], posts: readonly StaffPo
     if (p) out.push({ ...s.at, body: p.body, ink: p.ink, scale: p.scale })
   }
   return out
+}
+
+/**
+ * A piece's use as the page is told of it (engine.ts homeUse and onUse, the snapshot's customer.use): the room the
+ * piece stands in (a hall's property index, or 7 and 8 for the sky floors), its furniture line, what the line is for
+ * (02_Define_The_Rules/homeUse.ts USE_OF) and the piece's cell.
+ */
+export interface HomeUse { readonly room: number; readonly id: number; readonly kind: UseKind; readonly c: number; readonly r: number }
+
+/**
+ * One placed piece of an owned room as a look meets it (homeUses), read-only. `box` and `use` are what homeUse.ts
+ * pickUse takes (its UseTarget): the piece's look box in the city (lookBox, turned through the room frame), from the
+ * room's floor to the piece's top or USE.top over the ground the pieces are drawn from, and the line's use, null for a
+ * piece that only hides the one behind it. room, id, c and r say which piece it is, and `offer` is what the page is
+ * told while the look rests on it (null when it has no use), made once here so that reading it allocates nothing.
+ */
+export interface LookPiece {
+  readonly room: number
+  readonly id: number
+  readonly c: number
+  readonly r: number
+  readonly use: UseKind | null
+  readonly box: Readonly<Box>
+  readonly offer: HomeUse | null
+}
+
+/**
+ * Every piece the homes draw (homePlaced) in each room whose deed is owned, as a look meets it: the halls first and
+ * then the sky floors, a room's pieces in the order they are drawn. Every piece is listed, with a use or without,
+ * because a piece without one still hides the piece behind it (homeUse.ts pickUse). None in a network room, whose realm
+ * keeps every piece off, and a show home's pieces are never listed (its deed is not owned). `o.base` is the floor the
+ * halls stand on (0 in the city, the paved floor in a region); a sky floor's pieces are raised to its floor.
+ */
+export function homeUses(homes: readonly Home[], record: HomeRecord, deedMask: number, lineMask: number, o: { room: boolean; base: number }): readonly LookPiece[] {
+  const out: LookPiece[] = []
+  for (const { h, room, base, lift } of o.room ? [] : roomsOf(homes, o.base)) {
+    if (!has(deedMask, h.home)) continue
+    for (const p of homePlaced(room, record, deedMask, lineMask)) {
+      const b = lookBox(p)
+      if (!b) continue
+      const use = lineUse(p.id)
+      out.push(Object.freeze({
+        room, id: p.id, c: p.c, r: p.r, use,
+        box: Object.freeze(worldBoxOf(h, [b[0], b[1], b[2], b[3], base, b[5] + lift])),
+        offer: use === null ? null : Object.freeze({ room, id: p.id, kind: use, c: p.c, r: p.r }),
+      }))
+    }
+  }
+  return Object.freeze(out)
+}
+
+/**
+ * What the look `look` is offered among one room's `pieces` (homeUses, that room's own: a look reaches further than a
+ * room, so another home's pieces must not be among them): the offer of the nearest piece it meets (homeUse.ts pickUse),
+ * or null when it meets none, or meets first a piece that has no use. It allocates nothing, so it can run every frame.
+ */
+export function offerAt(pieces: readonly LookPiece[], look: UseRay): HomeUse | null {
+  const i = pickUse(pieces, look)
+  return i < 0 ? null : pieces[i].offer
 }
 
 /**

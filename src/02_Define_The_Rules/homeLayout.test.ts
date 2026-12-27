@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It holds the furnishing rules (homeLayout.ts) to their promises. The nine shapes are the
- * catalogue's nine furniture lines and are shipped data, pinned here; each is whole cells, at most four boxes, under
- * the slab, with a derived solid that covers what a person could walk into. A piece turned four times comes back as it
- * was, and turns as a rotation, never a mirror. canPlace gives every verdict where it should (the wall rule for each
- * turn among them); the apron is never used; and 2,000 seeded runs of placing, removing and fitting never use the
+ * Why does this file exist? It holds the furnishing rules (homeLayout.ts) to their promises. The nineteen shapes are
+ * the catalogue's nineteen furniture lines and are shipped data, pinned here; each is whole cells, at most four boxes,
+ * under the slab, with a derived solid that covers what a person could walk into. A piece turned four times comes back
+ * as it was, and turns as a rotation, never a mirror. canPlace gives every verdict where it should (the wall rule for
+ * each turn among them); the apron is never used; and 2,000 seeded runs of placing, removing and fitting never use the
  * apron, never cut off a workstation's seat, and never refuse a removal. Someone standing inside a piece that is not
  * yet solid is never ringed in (400 more seeded runs take the piece away and find them a way out), and people standing
  * by only ever add refusals. The seven show homes fit their own homes, and comfortOf counts the kinds of furniture
  * standing in a home (a rest at home's comfort). A workstation's station (where a posted agent stands, stationOf) turns
  * with the piece, lies on the edge between its two seat cells and faces the desk; stationsIn lists workstations in
- * reading order. No
- * two boxes of a home (the shell, the fill block, the planters, the floor overlay, the wall panels and a full layout)
- * share a face in the same plane facing the same way, in every home, facing every way; and every name passes the 14A
- * screen.
+ * reading order. No two boxes of a home (the shell, the fill block, the planters, the floor overlay, the wall panels
+ * and a full layout) share a face in the same plane facing the same way, in every home, facing every way; and every
+ * name passes the 14A screen. The second collection's ten lines stand in one room with the first nine, and the caps,
+ * the wall rule, a workstation's seat and the count of kinds hold for the mix.
  * What breaks if it is removed? A shape could change under a saved layout, a turn could mirror a piece, a layout could
  * wall a player out of their own home or shut a split-screen partner inside it, and the finishes could flicker against
  * the glass, with nothing to say so.
@@ -52,6 +52,23 @@ function build(home: number, pieces: readonly Piece[]): Piece[] {
   }
   return placed
 }
+
+/**
+ * A lived-in hall, sixteen pieces: every line of the second collection (169 to 178) among six of the first nine. The
+ * rows count from the hall's back wall, so the same room stands in every home: the bookcase, the kitchen, the armoire, a
+ * workstation, the wall display and the bed along the back wall with a plant in the corner; then the table and the
+ * island, a sofa facing the display with an armchair and a lamp beside it, the piano, the rack and the desk, and a
+ * green wall on the −v wall.
+ */
+function lived(home: number): Piece[] {
+  const top = first(home)
+  return [
+    P(164, 1, top), P(171, 5, top), P(170, 9, top), P(168, 12, top), P(175, 20, top), P(169, 26, top), P(177, 0, top),
+    P(173, 5, top + 3), P(172, 5, top + 6), P(163, 19, top + 4, 2), P(174, 24, top + 4), P(178, 17, top + 4, 1),
+    P(176, 30, top + 4, 1), P(160, 26, top + 5, 2), P(166, 10, top + 4), P(167, 0, top + 3, 3),
+  ]
+}
+const SECOND = [169, 170, 171, 172, 173, 174, 175, 176, 177, 178]
 
 /** Everything a sound layout keeps: within the caps and the count, every footprint in the plan and off the apron, wall pieces backed, no shared cell, every seat reachable. */
 function assertSound(home: number, placed: readonly Piece[], what: string): Uint8Array {
@@ -95,8 +112,19 @@ test('the shapes are the plan\'s table, frozen: footprints, wall pieces, caps an
     166: [2, 3, false, 1, [0.1, 0.3, 1.9, 3], 1.0],
     167: [4, 1, true, 4, [0, 0, 4, 0.55], 2.4],
     168: [2, 2, false, 8, [0, 0.05, 2, 0.95], 1.45],
+    // The second collection.
+    169: [2, 3, false, 2, [0, 0, 2, 3], 1.1],
+    170: [2, 1, true, 2, [0, 0, 2, 0.79], 2.1],
+    171: [3, 1, true, 2, [0, 0, 3, 0.8], 2.2],
+    172: [2, 1, false, 1, [0, 0.05, 2, 0.95], 0.91],
+    173: [3, 2, false, 1, [0.15, 0.05, 2.85, 1.85], 0.76],
+    174: [1, 1, false, 4, [0.3, 0.3, 0.7, 0.7], 1.75],
+    175: [3, 1, true, 1, [0.1, 0, 2.9, 0.6], 1.95],
+    176: [1, 2, false, 2, [0.12, 0.1, 0.88, 1.43], 2.0],
+    177: [1, 1, false, 6, [0.15, 0.15, 0.85, 0.85], 1.5],
+    178: [1, 1, false, 4, [0.02, 0.05, 0.98, 0.95], 0.85],
   }
-  assert.deepEqual(SHAPE_IDS, [160, 161, 162, 163, 164, 165, 166, 167, 168])
+  assert.deepEqual(SHAPE_IDS, [160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178])
   for (const id of SHAPE_IDS) {
     const s = SHAPES[id], [w, d, wall, cap, rect, top] = table[id]
     assert.deepEqual([s.id, s.w, s.d, s.wall, s.cap], [id, w, d, wall, cap], `line ${id}`)
@@ -109,7 +137,7 @@ test('the shapes are the plan\'s table, frozen: footprints, wall pieces, caps an
   assert.deepEqual(SHAPES[168].station, [1, 1.5], 'slice 3\'s station point')
   assert.ok(SHAPE_IDS.every((id) => id === 168 ? SHAPES[id].station !== null : SHAPES[id].station === null), 'only the workstation has a seat')
   assert.equal(shapeOf(159), null)
-  assert.equal(shapeOf(169), null)
+  assert.equal(shapeOf(179), null)
   assert.equal(solidOf(224), null)
   assert.equal(shapeOf(Number.NaN), null)
 })
@@ -431,6 +459,91 @@ test('comfortOf counts the different furniture lines standing in a home: copies 
   assert.equal(comfortOf(fitLayout(0, HOME_STAGING[0], (id) => id === 164).placed), 1)
 })
 
+test('the second collection stands with the first in one room: sixteen pieces in every hall, each rule holding across the two', () => {
+  assert.deepEqual(SHAPE_IDS.filter((id) => id > 168), SECOND)
+  for (const home of HOMES) {
+    const room = build(home, lived(home))
+    assert.equal(room.length, HOME_PIECES)
+    assertSound(home, room, `the lived-in room in home ${home}`)
+    for (const id of SECOND) assert.ok(room.some((p) => p.id === id), `home ${home}: no line ${id}`)
+    assert.equal(comfortOf(room), 16, 'sixteen pieces of sixteen lines')
+    assert.deepEqual(fitLayout(home, room, () => true), { placed: room, stored: [] })
+    // The room is full: a seventeenth piece of either collection is refused for that before anything else.
+    assert.equal(canPlace(home, room, P(174, 2, first(home) + 3)), 'full')
+    assert.equal(canPlace(home, room, P(165, 14, first(home))), 'full')
+  }
+  const home = 0, top = first(home), room = lived(home)
+  const but = (...ids: number[]) => room.filter((p) => !ids.includes(p.id))
+  // overlap, either way round: a new piece on an old one's cells, and an old one on a new one's.
+  assert.equal(canPlace(home, but(174), P(174, 20, top + 5)), 'overlap', 'the lamp on the sofa')
+  assert.equal(canPlace(home, but(160), P(160, 4, top + 3)), 'overlap', 'the desk on the table')
+  assert.equal(canPlace(home, but(160), P(160, 25, top + 1)), 'overlap', 'the desk on the bed')
+  // copies: the lines whose cap is one, and a bed past its two.
+  for (const id of [172, 173, 175]) assert.equal(canPlace(home, but(160), P(id, 14, top + 2)), 'copies', `line ${id}`)
+  assert.equal(canPlace(home, [P(169, 2, top), P(169, 6, top)], P(169, 10, top)), 'copies')
+  // the wall rule: the armoire, the kitchen and the wall display one row off the wall, with pieces of both collections round them.
+  for (const id of [170, 171, 175]) assert.equal(canPlace(home, but(id, 160), P(id, 14, top + 2)), 'wall', `line ${id}`)
+  // the doorway, outside and unowned read the same for a new line.
+  assert.equal(canPlace(home, [], P(174, 15, 29)), 'doorway')
+  assert.equal(canPlace(home, [], P(169, 31, top)), 'outside')
+  assert.equal(canPlace(home, [], P(174, 4, top - 1)), 'outside')
+  assert.equal(canPlace(home, [], P(178, 4, top + 2), null, (id) => id <= 168), 'unowned')
+  assert.equal(canPlace(home, [], P(178, 4, top + 2), null, (id) => id === 178), 'ok')
+  // you: someone standing where the armchair would go.
+  assert.equal(canPlace(home, [], P(178, 4, top + 2), cellsNear([cellCentre(4, top + 2)], 0.35)), 'you')
+  assert.equal(canPlace(home, [], P(178, 4, top + 2), cellsNear([cellCentre(6, top + 2)], 0.35)), 'ok')
+  // sealed: a one-cell piece closes the corner behind a bookcase as a sofa does; in the corner itself it closes nothing.
+  assert.equal(canPlace(home, [P(164, 1, top)], P(174, 0, top + 1)), 'sealed')
+  assert.equal(canPlace(home, [P(164, 1, top)], P(177, 0, top)), 'ok')
+  // seat: a bed that would shut a workstation's seat in is refused; a column further over it is not.
+  const station = build(home, [P(168, 1, top), P(160, 0, top + 2)])
+  assert.equal(canPlace(home, station, P(169, 3, top)), 'seat')
+  assert.equal(canPlace(home, station, P(169, 4, top)), 'ok')
+})
+
+test('each line of the second collection stands up to its cap in one home, and no further', () => {
+  // Along the estate's back wall, four columns apart, so the wall pieces are backed and nothing is closed off.
+  for (const id of SECOND) {
+    const cap = SHAPES[id].cap
+    const row = build(5, Array.from({ length: cap }, (_, k) => P(id, 1 + 4 * k, 0)))
+    assert.equal(canPlace(5, row, P(id, 1 + 4 * cap, 0)), 'copies', `line ${id}: one past its ${cap}`)
+    assert.equal(comfortOf(row), 1, `line ${id}: ${cap} of one kind`)
+  }
+  assert.deepEqual(SECOND.map((id) => SHAPES[id].cap), [2, 2, 2, 1, 1, 4, 1, 2, 6, 4])
+})
+
+test('fitLayout over a room of both collections: what is not owned is stored in order, and comfort counts what stands', () => {
+  for (const home of HOMES) {
+    const room = lived(home)
+    const first9 = room.filter((p) => p.id <= 168), second = room.filter((p) => p.id > 168)
+    // An operator who owns only the first nine lines, and one who owns only the second collection.
+    assert.deepEqual(fitLayout(home, room, (id) => id <= 168), { placed: first9, stored: second }, `home ${home}`)
+    assert.deepEqual(fitLayout(home, room, (id) => id > 168), { placed: second, stored: first9 }, `home ${home}`)
+    assert.equal(comfortOf(fitLayout(home, room, (id) => id <= 168).placed), 6)
+    assert.equal(comfortOf(fitLayout(home, room, (id) => id > 168).placed), 10)
+    assert.deepEqual(fitLayout(home, room, () => false), { placed: [], stored: room })
+  }
+  // The three basics alone in the micro-loft are three kinds; a second lamp adds a piece, not a kind.
+  const top = first(0)
+  const basics = build(0, [P(169, 2, top), P(173, 8, top + 2), P(174, 5, top)])
+  assert.equal(comfortOf(basics), 3)
+  assert.equal(comfortOf(build(0, [...basics, P(174, 12, top)])), 3)
+  assert.equal(comfortOf([...basics, P(163, 20, top + 2), P(999, 0, top)]), 4, 'a sofa is a fourth kind; what is no line is none')
+  // Saved order decides between two pieces on the same cells, whichever collection each is from.
+  const bed = P(169, 2, 24), sofa = P(163, 2, 24)
+  assert.deepEqual(fitLayout(0, [bed, sofa], () => true), { placed: [bed], stored: [sofa] })
+  assert.deepEqual(fitLayout(0, [sofa, bed], () => true), { placed: [sofa], stored: [bed] })
+  // A layout of the second collection drawn in the shallower micro-loft: what stands behind its back row is stored.
+  const moved = fitLayout(0, lived(1), () => true)
+  assert.deepEqual(moved.stored, lived(1).filter((p) => p.r < first(0)))
+  assert.ok(moved.stored.length > 0 && moved.placed.length > 0)
+  assertSound(0, moved.placed, 'the brownstone\'s lived-in room in the micro-loft')
+  // Upstairs too: a bed, an armoire on the glass and a lamp on the Penthouse's sky floor.
+  const sky = build(7, [P(169, 8, SKY.r0), P(170, 12, SKY.r0), P(174, 16, SKY.r0 + 2)])
+  assert.equal(comfortOf(sky), 3)
+  assert.equal(canPlace(7, sky, P(170, 12, SKY.r0 + 3)), 'wall')
+})
+
 test('2,000 seeded runs of placing, removing and fitting keep the apron free, every seat reachable, and every removal allowed', () => {
   const t0 = performance.now()
   const rng = createRng(0x2b5eed)
@@ -470,7 +583,7 @@ test('2,000 seeded runs of placing, removing and fitting keep the apron free, ev
       } else {
         const saved = [...placed, ...stored, randomPiece(home)]
         for (let i = saved.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [saved[i], saved[j]] = [saved[j], saved[i]] }
-        const mask = Math.floor(rng() * 512)
+        const mask = Math.floor(rng() * 2 ** SHAPE_IDS.length)
         const owns = (id: number) => ((mask >>> (id - FURNITURE_BASE)) & 1) === 1
         const fit = fitLayout(home, saved, owns)
         assert.equal(fit.placed.length + fit.stored.length, saved.length, 'nothing dropped')
@@ -677,7 +790,7 @@ test('canPlace upstairs: outside past the plan, doorway on the arrival, walls ba
 test('renderBoxes and solidBox: in the room frame, inside the footprint by 1 cm, and within what the worker accepts', () => {
   const apron = { u0: -GRID_HALF + APRON.r0 * CELL, u1: -GRID_HALF + (APRON.r1 + 1) * CELL, v0: -GRID_HALF + APRON.c0 * CELL, v1: -GRID_HALF + (APRON.c1 + 1) * CELL }
   for (const home of HOMES) {
-    for (const p of [...HOME_STAGING[home], ...dense(home)]) {
+    for (const p of [...HOME_STAGING[home], ...dense(home), ...lived(home)]) {
       const f = footprint(p)!
       const u0 = -GRID_HALF + f.r * CELL, v0 = -GRID_HALF + f.c * CELL, u1 = u0 + f.rows * CELL, v1 = v0 + f.cols * CELL
       for (const { box } of renderBoxes(p)) {
@@ -780,7 +893,7 @@ test('no two boxes of a home share a face: the shell, the fill, the planters, th
       const fixed: [string, Box][] = [...built.shell.map((b, i): [string, Box] => [`shell ${i}`, b.box]), ...built.fixtures.map((b, i): [string, Box] => [`fixture ${i}`, b.box])]
       const panels = wallPanels(home, 1).map((b, i): [string, Box] => [`panel ${i}`, cityBox(room, b)])
       const finishes: [string, Box][] = [['overlay', cityBox(room, floorOverlay(home))], ['overlay on a paved floor', cityBox(room, floorOverlay(home, 0.035))], ...panels]
-      for (const [name, layout] of [['show home', HOME_STAGING[home]], ['full layout', dense(home)]] as const) {
+      for (const [name, layout] of [['show home', HOME_STAGING[home]], ['full layout', dense(home)], ['lived-in room', lived(home)]] as const) {
         const pieces = layout.flatMap((p, i) => renderBoxes(p).map(({ box }, j): [string, Box] => [`${name} piece ${i} box ${j}`, cityBox(room, box)]))
         const all = [...fixed, ...finishes.filter(([n]) => n !== 'overlay on a paved floor'), ...pieces]
         for (let i = 0; i < all.length; i++) {
@@ -812,7 +925,7 @@ test('no two boxes of a home share a face: the shell, the fill, the planters, th
       for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert.equal(sharedFace(boxes[i], boxes[j]), null, `line ${id} turn ${rot}: boxes ${i} and ${j}`)
     }
   }
-  assert.ok(pairs > 50000, `${pairs} pairs`)
+  assert.ok(pairs > 100000, `${pairs} pairs`)
   // The test itself: two boxes side by side share no face; a box on another's top face, flush at one side, does.
   assert.equal(sharedFace([0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]), null)
   assert.ok(sharedFace([0, 0, 0, 2, 1, 1], [0, 0, 0, 1, 0.5, 1]))
@@ -845,7 +958,7 @@ const SHIPPED_PLACES = /\b(?:Toronto|Ontario|Mississauga|Brampton|Scarborough|Et
 
 test('every line and finish name passes the 14A screen, is unarmed, names no real place and avoids the banned word', () => {
   const names = [...SHAPE_IDS.map((id) => SHAPES[id].name), ...FLOORS.map((f) => f.name), ...WALLS.map((f) => f.name)]
-  assert.equal(names.length, 9 + 3 + 6)
+  assert.equal(names.length, 19 + 3 + 6)
   for (const name of names) {
     assert.ok(screen(name).admissible, `${name} fails the screen`)
     assert.equal(name.match(ARMED), null, name)

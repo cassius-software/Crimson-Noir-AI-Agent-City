@@ -205,7 +205,11 @@ export interface TerminalHandle {
    * keyboard does not rise for it). Enter (or `run`) submits it.
    */
   type(text: string): void
-  /** Opens the console and submits `line` as if typed (the prompt's own text is left as it is); with no line, submits the prompt's text. */
+  /**
+   * Opens the console and submits `line` as if typed (the prompt's own text is left as it is); with no line, submits the
+   * prompt's text. While an earlier command still reads what is typed (a program's input, the rest of a command), `line`
+   * would be its input: the console says so in its place and runs nothing.
+   */
   run(line?: string): void
   /**
    * Adds `lines` to the scrollback as the console's own lines, open or not, without running anything or touching the
@@ -271,6 +275,7 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
   const onOpenChangeRef = useRef(onOpenChange)
   const fullRef = useRef(fullscreen)
   const onLineRef = useRef(onLine)
+  const readingRef = useRef(reading)
   /** The console's R0 machine (commands.ts `r0`), made on the first line that needs it. */
   const session = useRef<ReplSession | null>(null)
   /** `submit` as of the latest render, for the handle's `run` (the handle is built once). */
@@ -335,7 +340,18 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
     },
     run(line) {
       if (!fullRef.current) flushSync(() => setOpen(true))
+      if (line !== undefined && readingRef.current) {
+        append([{ kind: 'sys', text: `'${line}' was not run: an earlier command still reads what is typed here. Ctrl+C or Stop ends it.` }])
+        return
+      }
+      const typed = inputRef.current?.value ?? ''
       submitRef.current(line ?? inputRef.current?.value ?? '')
+      // A line of the host's own leaves what the operator was typing where it was: submitting empties the prompt.
+      if (line !== undefined && typed !== '') {
+        setValue(typed)
+        setSel([typed.length, typed.length])
+        caretTo.current = typed.length
+      }
     },
     print(lines) {
       append(lines.map((text): Line => ({ kind: 'sys', text })))
@@ -348,6 +364,7 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
     onOpenChangeRef.current = onOpenChange
     fullRef.current = fullscreen
     onLineRef.current = onLine
+    readingRef.current = reading
     diskRef.current = disk
   })
 

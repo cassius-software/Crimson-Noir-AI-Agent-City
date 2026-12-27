@@ -16,7 +16,9 @@
  * saved record (05_Observe_Environment/homeStore.ts), saved on every edit the home card commits and handed to the engine
  * with what the shopkeeper says is owned, which draws the homes and makes their furniture solid. A rest at home (the
  * home card's Rest tab) goes through the same keeper, where the engine allows furnishing, with the deed's level and the
- * kinds of furniture the engine draws there. The person near the player can be talked to here too: the conversation
+ * kinds of furniture the engine draws there. What a piece of furniture the player uses opens is handed to it here (the
+ * console, the wardrobe card, a rest, the way to the next home), and its prompt is mounted here, both only while the HUD
+ * is shown and nothing else of the page stands over the city. The person near the player can be talked to here too: the conversation
  * (07_Execute_Actions/talk.ts) is built with the engine, ticked after each frame, offered every heard line before Sloane,
  * blocked by the page's own cards, and drawn as a label over their head and a panel where Sloane's card stands.
  * What breaks if it is removed? Nothing is mounted: the page is blank.
@@ -104,6 +106,9 @@ import { itemById, type StoreItem } from './07_Execute_Actions/storeCatalog.ts'
 import { DEED_BASE, PROPERTY_KINDS } from './01_Initialize_World/properties.ts'
 import { FURNITURE_BASE, SHAPE_IDS, comfortOf } from './02_Define_The_Rules/homeLayout.ts'
 import { homePlaced, roomName } from './07_Execute_Actions/homeView.ts'
+import type { HomeUse } from './07_Execute_Actions/homeView.ts'
+import { dropHeldRepeats, runUse, type UseHost } from './07_Execute_Actions/homeUseHost.ts'
+import { HomeUsePrompt } from './07_Execute_Actions/HomeUsePrompt.tsx'
 import { deedOf } from './02_Define_The_Rules/homeGrid.ts'
 import { loadHomes, saveHomes, type HomeRecord } from './05_Observe_Environment/homeStore.ts'
 import { carry, loadStaff, postOf, postTo, saveStaff, standDownAt, type StaffRecord } from './05_Observe_Environment/staffStore.ts'
@@ -1449,10 +1454,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const closeStore = useCallback(() => { setStoreOpen(null); setTrying(null) }, [])
   const onTry = useCallback((id: number | null, next: Look | null) => setTrying(id !== null && next ? { id, look: next } : null), [])
   useEffect(() => { engine?.setShowroom(storeOpen) }, [engine, storeOpen])
-  // A home's doorstep card: E, B or the HUD's chip inside a home opens it (the engine's onHome, the chip's tap). The
-  // engine holds the avatar still while it is open, and refuses it unless the avatar stands in that home on foot in a
-  // city that runs: then nothing opens. The effect keeps the engine's hold on the card as it is (a close from anywhere
-  // lets go); a card left open out of its home (a teleport, a new engine) is closed by the HUD's tick below.
+  // A home's doorstep card: E, B or the HUD's chip inside a home opens it (the engine's onHome, the chip's tap), E only
+  // while no piece of furniture with a use is looked at (homeHost, below). The engine holds the avatar still while it is
+  // open, and refuses it unless the avatar stands in that home on foot in a city that runs: then nothing opens. The
+  // effect keeps the engine's hold on the card as it is (a close from anywhere lets go); a card left open out of its home
+  // (a teleport, a new engine) is closed by the HUD's tick below.
   const openHome = useCallback((home: number) => {
     // Never under the console: the card would be hidden there while the engine held the avatar still.
     if (termOpenRef.current || engineRef.current?.setHomeCard(home) !== true) return
@@ -1548,6 +1554,35 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     // roster (made once with the shell) and commitStaff (no deps) never change, so the hooks stay keyed on these two.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   } : null), [engine, keeper])
+  // What using a piece of furniture asks of the page (homeUseHost.ts runUse), over what the page already has: the console,
+  // the wardrobe's card, the Rest tab's own rest, and the way home of a deed's row below, with the reason when the engine
+  // refuses it (engine.goHome). A pad's press that opens the console asks for the on-screen keys, as its menu's does.
+  const homeHost = useMemo((): UseHost | null => {
+    const { rest, staff } = furnishHooks ?? {}
+    if (!engine || !rest || !staff) return null
+    const terminal = () => { if (engine.input.device === 'gamepad') expectKeys(); return termRef.current }
+    return {
+      console: { open: () => terminal()?.open(), run: (line) => terminal()?.run(line) },
+      look: () => { closeHome(); openLook() },
+      rest: rest.take,
+      travel: (home) => (engine.goHome(home) ? null : engine.homeWhere(home).why ?? (engine.halted ? 'the city has stopped' : 'step out of the car first')),
+      homeName: staff.homeName,
+      owned: () => ownedHomes(keeper),
+      onMap: () => engine.homes.map((h) => h.home),
+      toast: (title, body) => engine.toast(title, body),
+    }
+  }, [engine, keeper, furnishHooks, closeHome, openLook])
+  // Whether the HUD is shown and nothing else of the page's stands over the city: no veil, card, console, menu or
+  // conversation, nor the first walk's card. Then alone a piece's prompt shows and the piece is used, so E never does
+  // what no prompt says: at any other time it is what it was before pieces had uses (the engine adds its own reasons,
+  // engine.ts homeUse: the wheel, a headset, a shared room, a card it holds).
+  const cityClear = veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && !garageOpen && act === null && locked === null && error === null
+    && !sloaneOpen && !padMenu && !talking && !soundCheck && !(walking && fw.card !== null)
+  useEffect(() => {
+    if (engine) engine.onUse = homeHost && cityClear ? (use) => { dropHeldRepeats(window); runUse(use, homeHost) } : null
+  }, [engine, homeHost, cityClear])
+  // The prompt hands back the piece it showed, so a tap on a prompt a moment old never uses another.
+  const onUseTap = useCallback((use: HomeUse) => { if (engineRef.current?.homeUse === use) engineRef.current.useHome() }, [])
   // A deed's row at the design house: Visit (Go home once owned) takes the avatar to the home's doorstep, and says why
   // when it cannot; the row says where the home stands. The store card closes by itself once the avatar is out of the shop.
   const goHome = useCallback((item: StoreItem) => {
@@ -2872,6 +2907,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       <canvas ref={canvasRef} className="block h-full w-full touch-none" />
       {/* The label over the head of the person near (TalkLayer.tsx), under the HUD; its key only where one is pressed. */}
       {talkCtl && <TalkLabel talk={talkCtl} family={hud && !hud.supplier.touch ? hud.supplier.glyphs : undefined} />}
+      {/* The prompt for the piece of furniture looked at in the player's own home (HomeUsePrompt.tsx). */}
+      {hud?.customer.use && homeHost && cityClear && <HomeUsePrompt use={hud.customer.use} host={homeHost} family={hud.supplier.glyphs} overlay={hud.supplier.touch} nearCar={hud.input.nearVehicle} onUse={onUseTap} />}
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />

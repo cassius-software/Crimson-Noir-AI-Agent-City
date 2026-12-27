@@ -7,6 +7,7 @@
  * serialize it as a Sparkplug B metric set without renaming anything.
  * What breaks if it is removed? The HUD loses its readouts and frame-time budgets go unmeasured.
  */
+import type { UseKind } from '../02_Define_The_Rules/homeUse.ts'
 import type { MicPhase } from '../04_Connect_Hardware/microphone.ts'
 import type { XrState } from '../04_Connect_Hardware/xrSystem.ts'
 import type { HardwareClass } from './governor.ts'
@@ -385,6 +386,13 @@ export interface SipocSnapshot {
      * doorstep card is open now. Absent outside every home.
      */
     home?: { index: number; room: number; kind: string; name: string; owned: boolean; card: boolean }
+    /**
+     * What the piece of furniture the player looks at is for, in a home of their own (02_Define_The_Rules/homeUse.ts):
+     * the room it stands in (as `home`), its furniture line, the use's kind and the piece's cell. The same object from
+     * one snapshot to the next while the look rests on that piece. Absent with nothing to use there, outside a home the
+     * player owns, in a network room, under a headset, and while a card or the console is up.
+     */
+    use?: { readonly room: number; readonly id: number; readonly kind: UseKind; readonly c: number; readonly r: number }
     /** The homes the player owns, one bit per property index (bit i: deed 224 + i), as the page's shopkeeper says. */
     ownedHomes?: number
     /** The name the user gave the Concierge ('' until they do). */
