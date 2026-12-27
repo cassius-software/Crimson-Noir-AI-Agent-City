@@ -552,7 +552,7 @@ export const LEVEL = {
   release: 0.8,
   lift: 0.63,
   small: { cut: 110, lift: 1.06, near: 1.6 },
-  six: 2.5,
+  six: 6,
 } as const
 
 /**
@@ -1699,11 +1699,19 @@ interface Reverb {
   cues: Knob
 }
 
+/** A surround output's leveller (levelledSix): the gain all six pass, and the node whose reading it follows. */
+interface Ride {
+  gain: Knob
+  ear: DynamicsCompressorNode
+}
+
 interface Graph {
   /** The volume and the switch, last before the limiter: what the operator turns down is what they hear, whatever the leveller does. */
   master: Knob
   /** The city's own level under a voice (ASIDE): everything in the street and the cabin passes it, no voice does. */
   aside: Knob
+  /** Null on two channels, whose leveller stands in the way itself. */
+  ride: Ride | null
   cabin: Knob
   /** The shared bus every panner joins (the cabin low-pass); peers attach to it later. */
   bus: AudioNode
@@ -1965,6 +1973,7 @@ export class Soundscape {
     }
     const interior = f.interior && player >= 0
     g.cabin.glide(interior ? CABIN.cutoff : CABIN.open, now, 0.12)
+    if (g.ride) g.ride.gain.glide(LEVEL.six * 10 ** (g.ride.ear.reduction / 20), now, LEVEL.attack)
     // Room for whoever speaks: the city steps back while they do, and comes back once they have been quiet for a moment.
     if (g.speech.source || this.talkers.size > 0) {
       this.hushedUntil = now + ASIDE.hold
@@ -2958,12 +2967,8 @@ export class Soundscape {
     cabin.type = 'lowpass'
     cabin.frequency.value = CABIN.open
     cabin.Q.value = 0.707
-    if (six) {
-      const up = ctx.createGain()
-      up.gain.value = LEVEL.six
-      cabin.connect(up)
-      up.connect(aside)
-    } else leveller(ctx, cabin, aside, this.small)
+    const ride = six ? levelledSix(ctx, cabin, aside) : null
+    if (!six) leveller(ctx, cabin, aside, this.small)
     const bus: AudioNode = cabin
     // What is said to the operator goes round it all: voices, the cues of who comes and what was marked, the chime.
     // The volume and the limiter apply to them, and a small speaker's lift; the leveller, the cabin's low-pass and
@@ -3277,7 +3282,7 @@ export class Soundscape {
       ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
       : null
     return {
-      master: new Knob(master.gain, 0.0005), aside: new Knob(aside.gain, 0.002), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
+      master: new Knob(master.gain, 0.0005), aside: new Knob(aside.gain, 0.002), ride, cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
       near,
     }
@@ -3523,17 +3528,42 @@ function leveller(ctx: AudioContext, city: AudioNode, to: AudioNode, small: bool
     from.connect(lows)
     from = lows
   }
+  const level = levellerNode(ctx)
+  from.connect(level)
+  const lift = ctx.createGain()
+  lift.gain.value = small ? LEVEL.small.lift : LEVEL.lift
+  level.connect(lift)
+  lift.connect(to)
+}
+
+/**
+ * The leveller of six speakers: `city` through one gain into `to`. The node that levels two channels takes no more than
+ * two, and one for each pair of speakers would lean every loud sound toward the quieter pair. So one listens to the
+ * city folded into two, unheard, and what it takes off is taken off all six at once by the control pass (control()).
+ */
+function levelledSix(ctx: AudioContext, city: AudioNode, to: AudioNode): Ride {
+  const gain = ctx.createGain()
+  gain.gain.value = LEVEL.six
+  city.connect(gain)
+  gain.connect(to)
+  const ear = levellerNode(ctx)
+  city.connect(ear)
+  const unheard = ctx.createGain()
+  unheard.gain.value = 0
+  ear.connect(unheard)
+  unheard.connect(ctx.destination)
+  return { gain: new Knob(gain.gain, 0, 0.01), ear }
+}
+
+/** The leveller itself, set as LEVEL says. */
+function levellerNode(ctx: AudioContext): DynamicsCompressorNode {
   const level = ctx.createDynamicsCompressor()
   level.threshold.value = LEVEL.threshold
   level.knee.value = LEVEL.knee
   level.ratio.value = LEVEL.ratio
   level.attack.value = LEVEL.attack
   level.release.value = LEVEL.release
-  from.connect(level)
-  const lift = ctx.createGain()
-  lift.gain.value = small ? LEVEL.small.lift : LEVEL.lift
-  level.connect(lift)
-  lift.connect(to)
+  return level
 }
 
 /**

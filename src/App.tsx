@@ -83,7 +83,7 @@ import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
 import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
-import { keptOutput, outputKind, smallSpeaker } from './07_Execute_Actions/speakers.ts'
+import { keptOutput, outputKind, smallSpeaker, soundGrade } from './07_Execute_Actions/speakers.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -795,6 +795,9 @@ function readOptions(): Options {
     // quick one is another output of the phone and one Chrome plays into nothing, without a word, if it will not open.
     // ?output=steady or ?output=quick says otherwise, and so does the choice the sound check kept. Read once, at boot.
     steadyOutput: outputKind(q.get('output'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os, keptOutput()).kind === 'steady',
+    // How much of itself the city sounds with (speakers.ts soundGrade): a light version on Android, whose processors
+    // play the whole of it only in pieces. ?sound=full, ?sound=light or ?sound=least says otherwise. Read once, at boot.
+    soundGrade: soundGrade(q.get('sound'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.
