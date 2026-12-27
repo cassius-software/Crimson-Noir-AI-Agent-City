@@ -81,9 +81,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 - **The Spire is lower and the West Sprawl's main hub has a new name, so neither copies a real place.** The Spire
   now stands 146 floors (481.8 m), a plain square shaft with no observation pod; before, it stood within a metre of a
-  real waterfront tower's height. It is still the tallest building on the map. The hub that was called Transit City,
-  the name of a real light-rail plan, is now Sprawl Central: in the generator, its committed files under
-  `world/lakefront/`, the pack's credit line and the first walk's choice of district. `lakefront.test.ts` pins both.
+  real waterfront tower's height. It is still the tallest building on the map. The hub that carried the name of a
+  real light-rail plan is now Sprawl Central: in the generator, its committed files under `world/lakefront/`, the
+  pack's credit line and the first walk's choice of district. `lakefront.test.ts` pins both, and the licence gate
+  refuses the old name in every text file.
 
 ### Fixed
 
