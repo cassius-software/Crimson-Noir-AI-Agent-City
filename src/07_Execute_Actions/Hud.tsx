@@ -271,7 +271,7 @@ function useFresh(news: number, ms: number): boolean {
   return news !== 0 && news !== over
 }
 
-export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip, onGarage }: {
+export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip, onGarage, onSoundCheck }: {
   s: SipocSnapshot | null
   adapter: string
   visible: boolean
@@ -298,6 +298,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   onTalkChip?: (serial: number) => void
   /** Open the Garage card for the car at the wheel (the chip's tap; B goes through the engine). */
   onGarage?: () => void
+  /** Opens the sound check's card again; given only on a visit that asked for the check (?soundcheck). */
+  onSoundCheck?: () => void
 }) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
@@ -369,6 +371,12 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       {family === 'keyboard' && !touch && <><GlyphKey glyph="B" kind={glyphKind('interact', family)} />{' '}</>}
       <span>Garage</span>
     </button>
+  )
+  // A visit that asked for the sound check: the way back to its card once it is closed, so that its report can be read
+  // after a walk or a drive (what the sound cost shows only while the city is lived in). Finger-sized, first of the
+  // chips in the panels' column, on every layout.
+  const soundChip = onSoundCheck && (
+    <button type="button" onClick={onSoundCheck} className={`pointer-events-auto flex min-h-[var(--noir-hit)] cursor-pointer items-center px-4 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="soundcheck">Sound check</button>
   )
   // Desktop, mouse not captured, player not yet under way: how to look around, plus the controls the
   // Concierge's tips leave out. Never shown to controllers or touch, never over the centre of view.
@@ -601,6 +609,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                 <div className={`text-[11px] ${muted}`}>{skyLabel(c.daylight)}</div>
               </div>
             </div>
+            {soundChip}
             {recChip}
             {micPill}
             {micChip}
@@ -777,6 +786,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
               </div>
               {/* The first walk's strip (onboarding/FirstWalk.tsx, walkSlot.ts), on a phone held upright: empty, the slot takes no room. */}
               {lifted && <div ref={holdWalkSlot} className="max-w-full empty:hidden" data-hud="walk-slot" />}
+              {soundChip}
               {recChip}
               {micChip}
               {ghostChip}

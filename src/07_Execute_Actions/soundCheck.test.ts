@@ -6,9 +6,10 @@
  * (two notes, no click, never over full level) and a sound file a media player will take; four steps for everyone
  * (a sound file, a fast output, a steady output, the city) and two more with the microphone released only where they
  * can tell anything; a verdict that names the right cause for each pattern of answers, the phone that plays one kind
- * of output and not the other among them, and the phone that plays the city as a call; a report that says the build,
- * the output's kind and state, the level and the microphone's echo canceller; routes that say why when the browser
- * gives them nothing; and the card wired to `?soundcheck` and written up in the manual.
+ * of output and not the other among them, the phone that plays the city as a call, and the city whose beep was passed
+ * over while it started; a report that says the build, the output's kind and state, the level, the gaps and the
+ * microphone's echo canceller; routes that say why when the browser gives them nothing; and the card wired to
+ * `?soundcheck`, brought back by the HUD's chip, and written up in the manual.
  * What breaks if it is removed? A wrong verdict sends the next fix after the wrong cause, on a device nobody here
  * can listen to.
  */
@@ -16,8 +17,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  BEEP, STEPS, addressFor, beepSamples, playElement, playFresh, reportOf, stepsFor, verdictOf, wavOf,
-  type Answers, type PlayerLike, type RouteContext, type RouteEnv, type SoundFacts,
+  BEEP, STEPS, addressFor, beepSamples, gapsOf, gapsSaid, gapsSince, playElement, playFresh, reportOf, stepsFor, verdictOf, wavOf,
+  type Answers, type Gaps, type PlayerLike, type RouteContext, type RouteEnv, type SoundFacts,
 } from './soundCheck.ts'
 
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -150,6 +151,24 @@ test('where neither kind of output is heard: the microphone, the output, or the 
   assert.equal(verdictOf(all({ element: 'silent', quick: 'silent', steady: 'silent', city: 'silent' })).cause, 'page')
 })
 
+test('a city beep passed over while the city was starting is not called silent: the verdict sends back to it', () => {
+  const plays = { element: 'heard', quick: 'heard', steady: 'heard' } as const
+  for (const [kind, word] of [['quick', 'fast'], ['steady', 'steady']] as const) {
+    const v = verdictOf(all({ ...plays, city: 'skipped' }), kind, true)
+    assert.equal(v.cause, 'starting')
+    assert.ok(v.headline.includes(`plays the ${word} kind of sound output, the one the city uses`), v.headline)
+    assert.match(v.advice, /has not been asked yet/)
+    assert.match(v.advice, /button below/)
+  }
+  // A beep that was tried and could not be played is the mixer's fault still, as one that was silent is.
+  assert.equal(verdictOf(all({ ...plays, city: 'failed' }), 'steady').cause, 'mixer')
+  // What the other three say outranks a beep nobody played: the wrong kind of output, neither kind, nothing at all.
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'silent', steady: 'heard', city: 'skipped' }), 'quick').cause, 'switch')
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'skipped' }), 'steady').cause, 'output')
+  assert.equal(verdictOf(all({ element: 'silent', quick: 'silent', steady: 'silent', city: 'skipped' }), 'steady').cause, 'page')
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'skipped', freshQuiet: 'heard', cityQuiet: 'skipped' }), 'steady', true).cause, 'microphone')
+})
+
 test('the address the page loads again at, once the city is moved to the output that plays', () => {
   // Kept: the address needs no word, and loses one that would outrank the kept choice.
   assert.equal(addressFor('https://example.test/city/?soundcheck&output=quick', 'steady', true), 'https://example.test/city/?soundcheck=')
@@ -166,7 +185,7 @@ test('the address the page loads again at, once the city is moved to the output 
 
 const FACTS: SoundFacts = {
   build: 'd271f6afc018', version: '1.3.0-stable-beta', worker: 'yes', agent: 'Mozilla/5.0 (Linux; Android 10; K)', device: 'Android 14', os: 'android · chrome',
-  adapter: 'mali', visible: 'visible', touched: 'yes', output: "steady (this system's default)",
+  adapter: 'mali', visible: 'visible', pace: '24 frames a second, Lite', since: null, touched: 'yes', output: "steady (this system's default)",
   city: { state: 'running', kind: 'steady', context: 'running', rate: 48000, baseLatency: 0.01, outputLatency: 0.04, time: 12.34, channels: 2, mostChannels: 2, enabled: true, volume: 0.8, small: true, speakers: 2, hrtf: true, voices: 5, failure: '', level: { rms: -25.4, peak: -11.2 } },
   mic: { phase: 'listening', detail: 'on-device detector in an audio worklet', path: 'worklet', context: 'running', askedEcho: false, tracks: [{ state: 'live', muted: false, echo: 'off', noise: 'on', gain: 'on' }] },
   micOpen: true,
@@ -187,6 +206,8 @@ test('the report says the build, each answer, the output, the level and the micr
   assert.match(text, /city sound: running · on yes · volume 80/)
   assert.match(text, /city output: steady · 48000 Hz · 2 of 2 channels · 2 speakers · small-speaker voicing · delay 10 ms \+ 40 ms · clock 12\.3 s/)
   assert.match(text, /city level: -25 dB \(peak -11 dB\) · 5 voices/)
+  const light = reportOf({ ...FACTS, city: { ...FACTS.city!, grade: 'light' } }, answers, {}).join('\n')
+  assert.match(light, /^city level: .* · head placing yes · grade light$/m, 'how much of itself the city plays')
   assert.match(text, /microphone: listening .* asked for the echo canceller no/)
   assert.match(text, /microphone track: live · echo canceller off · noise on · gain on/)
   assert.match(text, /speech: the page's own recogniser ready/)
@@ -206,6 +227,54 @@ test('the report says the build, each answer, the output, the level and the micr
   assert.match(cut, /city sound stopped: InvalidStateError: nope/)
   assert.match(cut, /city level: no reading/)
   assert.match(cut, /delay not said \+ not said/)
+})
+
+test("the gaps are the browser's own count of them, and nothing where it does not count", () => {
+  const ctx = (playbackStats: unknown): object => ({ playbackStats })
+  assert.deepEqual(gapsOf(ctx({ underrunEvents: 378, underrunDuration: 8.06, totalDuration: 14.61, averageLatency: 0.04 })), { events: 378, seconds: 8.06, of: 14.61 })
+  assert.deepEqual(gapsOf(ctx({ underrunEvents: 0, underrunDuration: 0, totalDuration: 0 })), { events: 0, seconds: 0, of: 0 })
+  const whole = { underrunEvents: 1, underrunDuration: 0.1, totalDuration: 9 }
+  for (const none of [null, {}, ctx(undefined), ctx(null), ctx({}), ctx({ underrunEvents: 1 }), ctx({ ...whole, underrunEvents: Number.NaN }), ctx({ ...whole, underrunDuration: -1 }), ctx({ ...whole, totalDuration: '9' }), ctx({ ...whole, totalDuration: Infinity })]) {
+    assert.equal(gapsOf(none), null)
+  }
+  assert.equal(gapsOf({ get playbackStats() { throw new Error('the output is closed') } }), null)
+})
+
+test('the gaps since the card was closed are a walk\'s own, without those of the city\'s start', () => {
+  const start = { events: 40, seconds: 2.5, of: 30 }
+  assert.deepEqual(gapsSince({ events: 43, seconds: 2.75, of: 75 }, start), { events: 3, seconds: 0.25, of: 45 })
+  assert.deepEqual(gapsSince(start, start), { events: 0, seconds: 0, of: 0 })
+  // A new output since then (the page's sound was made again) counts from nothing: its whole count is the walk's.
+  assert.deepEqual(gapsSince({ events: 1, seconds: 0.1, of: 5 }, start), { events: 1, seconds: 0.1, of: 5 })
+  assert.deepEqual(gapsSince({ events: 41, seconds: 0.2, of: 5 }, start), { events: 41, seconds: 0.2, of: 5 })
+  for (const none of [null, undefined]) {
+    assert.equal(gapsSince(none, start), null)
+    assert.equal(gapsSince(start, none), null, 'the card was never closed, or no city had started then')
+  }
+})
+
+test("the report counts the gaps in the city's sound and says what it is drawn at, and the card says the gaps in words", () => {
+  const withGaps = (gaps: Gaps | null | undefined): string => reportOf({ ...FACTS, city: { ...FACTS.city!, gaps } }, {}, {}).join('\n')
+  assert.match(withGaps({ events: 378, seconds: 8.06, of: 14.61 }), /^city gaps: 378, 8\.1 s of silence in 15 s played$/m)
+  assert.match(withGaps({ events: 1, seconds: 0.021, of: 61.8 }), /^city gaps: 1, 0\.02 s of silence in 62 s played$/m)
+  assert.match(withGaps({ events: 0, seconds: 0, of: 61.8 }), /^city gaps: none in 62 s played$/m)
+  // A card opened again says those since it was closed on a line of their own; a first opening has no such line.
+  assert.doesNotMatch(withGaps({ events: 0, seconds: 0, of: 61.8 }), /since the card was closed/)
+  assert.match(reportOf({ ...FACTS, since: { events: 3, seconds: 0.25, of: 45 } }, {}, {}).join('\n'), /^city gaps since the card was closed: 3, 0\.25 s of silence in 45 s played$/m)
+  // A browser that does not count them is said to, never taken for a city without any.
+  for (const none of [null, undefined]) assert.match(withGaps(none), /^city gaps: this browser does not count them$/m)
+  assert.match(withGaps(null), /^page visible · touched yes · graphics mali · 24 frames a second, Lite$/m)
+  assert.match(reportOf({ ...FACTS, pace: '' }, {}, {}).join('\n'), /^page visible · touched yes · graphics mali$/m)
+  assert.doesNotMatch(reportOf({ ...FACTS, city: null }, {}, {}).join('\n'), /^city gaps/m, 'no city yet, no line of its')
+  assert.equal(gapsSaid({ events: 378, seconds: 8.06, of: 14.61 }), "The city's sound has broken off 378 times so far: 8.1 seconds of silence in 15 seconds of playing.")
+  assert.equal(gapsSaid({ events: 1, seconds: 0.021, of: 40 }), "The city's sound has broken off once so far: 0.02 seconds of silence in 40 seconds of playing.")
+  assert.equal(gapsSaid({ events: 0, seconds: 0, of: 61.8 }), "The city's sound has not broken off so far, in 62 seconds of playing.")
+  for (const unsaid of [null, undefined, { events: 0, seconds: 0, of: 0.4 }]) assert.equal(gapsSaid(unsaid), '')
+  // Opened again, the card says the walk's own count, and the whole one until there is a second of the walk to speak of.
+  const total = { events: 43, seconds: 2.75, of: 75 }
+  assert.equal(gapsSaid(total, { events: 3, seconds: 0.25, of: 45 }), "The city's sound has broken off 3 times since this card was closed: 0.25 seconds of silence in 45 seconds of playing.")
+  assert.equal(gapsSaid(total, { events: 0, seconds: 0, of: 45 }), "The city's sound has not broken off since this card was closed, in 45 seconds of playing.")
+  assert.match(gapsSaid(total, { events: 0, seconds: 0, of: 0.3 }), /broken off 43 times so far/)
 })
 
 // ---------------------------------------------------------------- the routes, on a browser of this test's making
@@ -356,4 +425,37 @@ test('the card is wired to ?soundcheck, and the manual says so', () => {
   const card = read('./SoundCheckCard.tsx')
   assert.match(card, /playFresh\(OUTPUT_HINT\[step\.route === 'fresh' \? cityKind\(host\) : step\.route\]\)/)
   assert.match(card, /const next = addressFor\(window\.location\.href, to, keepOutput\(to\)\)/)
+  // The city's output is waited for as long as the other routes wait for theirs, and its beep, passed over, comes again.
+  assert.match(card, /for \(let t = 0; t < ANSWER_MS && city\.probe\(\)\.state !== 'running'; t \+= WAKE_MS\) await wait\(WAKE_MS\)/)
+  assert.match(card, /\{verdict\.cause === 'starting' && \(/)
+  assert.match(card, /data-sound="city" disabled=\{!cityUp\} onClick=\{toCity\}/)
+  // What the device says is read again as the city comes up under the card.
+  assert.match(card, /\}, \[host, micOpen, at, phase, cityUp, was\]\)/)
+})
+
+test('while the card is open Sloane is not heard over its beeps, and the keyboard stays with the card', () => {
+  const app = read('../App.tsx'), card = read('./SoundCheckCard.tsx')
+  // Her lines all go through onSay (talkLayerWiring.test.ts pins it): shown, never spoken; one under way is cut.
+  assert.match(app, /if \(!talkingRef\.current && !checkingRef\.current\) void speaker\.speak\(text\)/)
+  assert.match(app, /useEffect\(\(\) => \{\n\s*checkingRef\.current = soundCheck\n\s*if \(soundCheck\) speaker\.stop\(\)\n\s*\}, \[soundCheck, speaker\]\)/)
+  // What opens behind the card and asks for focus is given it when the card goes, not before.
+  assert.match(card, /if \(!card \|\| !\(to instanceof HTMLElement\) \|\| card\.contains\(to\)\) return\n/)
+  assert.match(card, /document\.addEventListener\('focusin', keep\)/)
+  assert.match(card, /document\.removeEventListener\('focusin', keep\)\n\s*if \(waits\?\.isConnected\) waits\.focus\(\{ preventScroll: true \}\)/)
+})
+
+test('on a visit that asked for the check a chip of the HUD brings the card back as it was, with the gaps in words', () => {
+  const app = read('../App.tsx'), hud = read('./Hud.tsx'), card = read('./SoundCheckCard.tsx')
+  assert.match(app, /const \[soundCheck, setSoundCheck\] = useState\(soundAsked\)/)
+  assert.match(app, /<Hud s=\{hud\}[^\n]* onSoundCheck=\{soundAsked \? openSoundCheck : undefined\}/)
+  assert.match(app, /pace: \(\) => paceRef\.current,/)
+  assert.match(app, /kept: \(\) => soundKept\.current,\n\s*keep: \(at\) => \{ soundKept\.current = at \},/)
+  // In the panels' column of the wide layout and of the compact one, a finger's size, and only where it was asked for.
+  assert.match(hud, /const soundChip = onSoundCheck && \(\n\s*<button type="button" onClick=\{onSoundCheck\} className=\{`pointer-events-auto flex min-h-\[var\(--noir-hit\)\]/)
+  assert.equal(hud.split('{soundChip}').length, 3, 'once in each layout')
+  assert.match(card, /const \[was\] = useState\(\(\) => host\.kept\(\)\)/)
+  assert.match(card, /useEffect\(\(\) => \(\) => \{\n\s*if \(here\.current\) host\.keep\(\{ \.\.\.here\.current, gaps: host\.city\(\)\?\.probe\(\)\.gaps \?\? null \}\)\n\s*\}, \[host\]\)/)
+  assert.match(card, /since: gapsSince\(city\?\.gaps, closedAt\),/)
+  assert.match(card, /void gather\(host, micOpen, was\?\.gaps \?\? null\)/)
+  assert.match(card, /const gaps = done \|\| was \? gapsSaid\(facts\?\.city\?\.gaps, facts\?\.since\) : ''/)
 })

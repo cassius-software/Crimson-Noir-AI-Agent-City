@@ -131,6 +131,7 @@ import { operatorBridge, type Awareness, type Diary, type Mind, type SimControls
 import type { CityKnobs } from '../06_Make_Decisions/actions.ts'
 import { applyQuality, refitPixelRatio, type QualityTargets } from './quality.ts'
 import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBetween, type AudioFrame, type PeerVoice } from './audio.ts'
+import type { SoundGrade } from './speakers.ts'
 import { bounces, boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
@@ -192,6 +193,11 @@ export interface EngineOptions {
    * outputKind: Android's default; ?output=steady or ?output=quick, or the choice the sound check kept).
    */
   steadyOutput?: boolean
+  /**
+   * How much of itself the city sounds with from the start (speakers.ts soundGrade: Android's 'light', 'full'
+   * everywhere else; ?sound=full, ?sound=light or ?sound=least). It makes itself lighter if the device loses sound.
+   */
+  soundGrade?: SoundGrade
   /**
    * Closed captions of every spatial sound (captions.ts; default on, ?captions=0 off): each sound's start, change and
    * stop as a HUD line with its bearing and distance, speech with its words. setCaptions() turns them at run time.
@@ -1134,6 +1140,7 @@ export class Engine {
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
     if (p.options.steadyOutput === true) this.audio.setOutputKind('steady')
+    if (p.options.soundGrade) this.audio.setGrade(p.options.soundGrade)
     this.captionsOn = p.options.captions !== false
     this.hapticsOn = p.options.haptics !== false
     // Every sound's start, change and stop, captioned from where the head is (HeadRig.pose is the listener).
@@ -1149,6 +1156,7 @@ export class Engine {
       if (!p.options.audio) audio.setEnabled(false)
       if (p.options.speakers === 'stereo') audio.setSpeakers('stereo')
       if (p.options.steadyOutput === true) audio.setOutputKind('steady')
+      if (p.options.soundGrade) audio.setGrade(p.options.soundGrade)
       views.push(this.viewOf(k as Seat, p.world.camera.clone(), new HeadRig(), { x: 0, z: 0, heading: 0 }, { steer: 0, fwd: 0, back: 0, handbrake: false }, audioFrameOf(cars), audio))
     }
     this.views = views
@@ -4212,10 +4220,12 @@ export class Engine {
         const st = audio.status()
         const split = this.views.length > 1 ? ` · ${this.views.length} players` : ''
         const through = st.hrtf ? 'HRTF' : audio.speakers === 6 ? 'six speakers' : 'stereo'
+        // Said only where the city sounds with less than all of itself (audio.ts GRADES), as it started or as it had to.
+        const grade = audio.graded === 'full' ? '' : ` · ${audio.graded}`
         // What reaches the output at this moment, where it can be read: 'running' alone says nothing about that.
         const heard = audio.level()
         const output = heard ? ` · output ${Math.round(heard.rms)} dB (peak ${Math.round(heard.peak)})` : ''
-        return `audio: ${st.state} · ${st.voices} voices · ${through} · volume ${Math.round(st.volume * 100)}%${output}${split}`
+        return `audio: ${st.state} · ${st.voices} voices · ${through}${grade} · volume ${Math.round(st.volume * 100)}%${output}${split}`
       },
       // pair() must stay synchronous up to requestDevice/requestPort: the Enter keydown is the user gesture.
       hal: Object.freeze({ summary: () => hal.summary(), devices: () => hal.devices(), pair: (k: 'hid' | 'serial' | 'bluetooth') => hal.pair(k), get shellHid() { return hal.shellHid } }),
@@ -4304,6 +4314,11 @@ export class Engine {
       else if (arg === 'off') v.audio.setEnabled(false)
       else if (typeof arg === 'number') v.audio.setVolume(arg / 100)
     }
+  }
+
+  /** An open microphone hears the city from this device's loudspeaker, or no longer does (Soundscape.setOverheard): said to every player's sound. */
+  setOverheard(on: boolean): void {
+    for (const v of this.views) v.audio.setOverheard(on)
   }
 
   /**
