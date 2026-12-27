@@ -18,7 +18,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_DYE_ARGS, LOOK_EYE_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SHUFFLE_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, continuationPrompt, formatHardware, formatRecording, formatStats,
+  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_DYE_ARGS, LOOK_EYE_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SHUFFLE_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, completionNames, continuationPrompt, formatHardware, formatRecording, formatStats,
   closesOpenConsole, isToggleKey, motd, recallsHistory, redactForHistory, replSession, run, runsWhole, scrubSecrets, type CommandResult, type Line,
 } from './commands.ts'
 import {
@@ -1959,6 +1959,24 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('  he'), ['  help'])
 })
 
+test('completion of a name of several words: it goes on past each space of the name, and the list printed says only what is still to choose', () => {
+  assert.deepEqual(complete('look mole left'), ['look mole left cheek', 'look mole left cheekbone', 'look mole left upper lip'])
+  assert.deepEqual(complete('look mole left '), ['look mole left cheek', 'look mole left cheekbone', 'look mole left upper lip'])
+  assert.deepEqual(complete('look mole left u'), ['look mole left upper lip'])
+  assert.deepEqual(complete('  look   mole  left  up'), ['  look   mole  left upper lip'], 'the words that open the list keep their blanks')
+  assert.deepEqual(complete('look highlight wide s'), ['look highlight wide streaks'])
+  assert.deepEqual(complete('look mole left x'), [])
+  assert.deepEqual(complete('look mole chin '), [], 'nothing follows a whole name')
+  // The words that open the longest list win: `hal pair` is a list of its own, not an option of `hal` begun.
+  assert.deepEqual(complete('hal pair '), ['hal pair ble', 'hal pair hid', 'hal pair serial'])
+  assert.deepEqual(completionNames('look mole left ', complete('look mole left ')), ['cheek', 'cheekbone', 'upper lip'])
+  assert.deepEqual(completionNames('look mole ', complete('look mole ')), ['chin', 'left cheek', 'left cheekbone', 'left upper lip', 'none', 'right cheek', 'right cheekbone', 'right upper lip'])
+  assert.deepEqual(completionNames('hal pair ', complete('hal pair ')), ['ble', 'hid', 'serial'])
+  assert.deepEqual(completionNames('sta', ['stat', 'stats']), ['stat', 'stats'])
+  // A quoted file name is given back escaped, so its line is not the one typed: cut at the completion's own last blank.
+  assert.deepEqual(completionNames('cat "/tmp/a b', ['cat /tmp/a\\ b1', 'cat /tmp/a\\ b2']), ['b1', 'b2'])
+})
+
 test('the harness names offered by completion are the harnesses that exist', () => {
   assert.deepEqual([...HARNESS_NAMES], harnesses().map((h) => h.name).sort())
   // The providers the console completes are the router's, sorted (the console must not import the router).
@@ -2476,13 +2494,22 @@ test('look save, saved, wear, forget: the look worn put by under the rest of the
   assert.deepEqual(texts(run('look saved', b, [])), ['no looks saved yet'])
   assert.deepEqual(texts(run('look save', b, [])), ["'look 1' kept in place 1"])
   assert.deepEqual(texts(run('look save  Sunday   best', b, [])), ["'Sunday best' kept in place 2"], 'a name may have spaces')
-  assert.deepEqual(texts(run('look save "Mara\'s coat"', b, [])), ["'Mara's coat' kept in place 3"], 'an apostrophe goes in double quotes, as anywhere in the console')
+  assert.deepEqual(texts(run("look save Mara's coat", b, [])), ["'Mara's coat' kept in place 3"], 'an apostrophe in a name is a letter of it')
   assert.deepEqual(texts(run('look saved', b, [])), ['1  look 1  ABCD-EFGH', '2  Sunday best  ABCD-EFGH', "3  Mara's coat  ABCD-EFGH"])
   assert.deepEqual(texts(run('look wear Sunday best', b, [])), WORN)
   assert.deepEqual(texts(run('look wear 1', b, [])), WORN)
   assert.deepEqual(texts(run('look forget Sunday best', b, [])), ["'Sunday best' forgotten: place 2 is free"])
   assert.deepEqual(b.calls, ['look saved', 'look save (no name)', 'look save Sunday best', "look save Mara's coat", 'look saved', 'look wear Sunday best', 'look wear 1', 'look forget Sunday best'])
   assert.deepEqual(b.look.changes, [], 'the host wears it, as the code it is')
+  // Two apostrophes are two letters too, and a name that opens with a quote is read as anywhere in the console.
+  b.look.kept = []
+  assert.deepEqual(texts(run("look save Mira's and Jo's", b, [])), ["'Mira's and Jo's' kept in place 1"])
+  assert.deepEqual(texts(run('look save "Mira\'s  look"', b, [])), ["'Mira's  look' kept in place 2"])
+  assert.deepEqual(texts(run("look wear Mira's and Jo's", b, [])), WORN)
+  assert.deepEqual(texts(run("look forget Mira's and Jo's", b, [])), ["'Mira's and Jo's' forgotten: place 1 is free"])
+  assert.deepEqual(texts(run("look preset 'navy suit", b, [])), ['ash: syntax error: unterminated quoted string'], 'any other line keeps its quotes')
+  b.calls.length = 0
+  b.look.changes.length = 0
   // The host's refusals are lines.
   assert.deepEqual(run('look wear Monday', b, []).lines, [{ kind: 'err', text: "look: no look named 'Monday': look saved lists them" }])
   assert.deepEqual(run('look forget Monday', b, []).lines, [{ kind: 'err', text: "look: no look named 'Monday': look saved lists them" }])
@@ -2519,8 +2546,8 @@ test('look tattoos: the eight zones complete the designs by name, the ink its ei
   assert.deepEqual(complete('look tattooInk g'), ['look tattooInk gold leaf', 'look tattooInk grey wash'])
   assert.deepEqual(complete('look tattooNape n'), ['look tattooNape nautilus shell', 'look tattooNape nested diamonds', 'look tattooNape nested triangles', 'look tattooNape none'])
   assert.deepEqual(complete('look t'), ['look tattooAnkleR', 'look tattooCalf', 'look tattooForearm', 'look tattooForearmR', 'look tattooHand', 'look tattooHandR', 'look tattooInk', 'look tattooNape', 'look tattooNeck', 'look tie', 'look tieStyle', 'look top', 'look topWeave', 'look trim'])
-  // Past a space typed inside a name, nothing more is offered (the words before the last are no key of the table).
-  assert.deepEqual(complete('look tattooHand compass r'), [])
+  // A name goes on past a space typed inside it.
+  assert.deepEqual(complete('look tattooHand compass r'), ['look tattooHand compass rose'])
   const b = fake()
   for (const l of ['look tattooHand compass rose', 'look tattooHand 10', 'look tattooNape none', 'look tattooInk gold leaf', 'look tattoohandr anchor', 'look sleeves rolled', 'look tattooForearm circuit trace', 'look legwear sheer', 'look tattooCalf 12']) run(l, b, [])
   assert.deepEqual(b.look.changes, [

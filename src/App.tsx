@@ -509,7 +509,7 @@ function netBridge(net: NetControls, store: { load(): string | null; save(value:
  * wears (the engine's word, else the hash's look for that index). `random` or `shuffle` without a seed draws one here, so the
  * pure change stays deterministic. Every change passes the shops' lock (lookLock.ts changeLookLocked, over `owns`):
  * a slot or a garment a shop sells and nobody bought is refused in the lock's words, and a preset, a code, a seed's
- * look or the reset is worn with what the shops still hold put back, the first line saying what. The saved looks
+ * look, a shuffle or the reset is worn with what the shops still hold put back, the first line saying what. The saved looks
  * (savedLooks.ts, over `saved`) are worn as their codes, so the lock holds back the same of them.
  */
 function lookBridge(host: { worn(): Look; seed(): number; wear(look: Look): void; lookOf(agent: number): Look | null; agents: number; owns: Owns; saved: SavedLooks }): LookBridge {
@@ -1454,9 +1454,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const seedRef = useRef(PLAYER_INDEX)
   useEffect(() => { wornRef.current = worn; seedRef.current = profile?.seed ?? PLAYER_INDEX }, [worn, profile])
   // Whether this visit to the wardrobe has earned its check yet: a new visit (openLook, the only way the card opens)
-  // starts again.
+  // starts again. One card at a time: opened from a menu over a shop's or a home's card, it puts that one away.
   const lookDeedRef = useRef(false)
-  const openLook = useCallback(() => { lookDeedRef.current = false; setLookOpen(true); noteRef.current('wardrobe') }, [])
+  const openLook = useCallback(() => { lookDeedRef.current = false; setLookOpen(true); setStoreOpen(null); setTrying(null); setHomeOpen(null); noteRef.current('wardrobe') }, [])
   const closeLook = useCallback(() => setLookOpen(false), [])
   // A shop's card: E, B or the HUD's chip inside a storefront opens it (the engine's onBrowse, the chip's tap); the
   // mirror camera turns round the body while it is open, and closing it gives the eye back and takes any try-on off.
@@ -2808,6 +2808,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onModelFile: PAGE_MODEL_REFUSAL() === null ? onModelFile : undefined,
     onHud: () => setHudVisible((v) => !v),
     hudVisible,
+    // The wardrobe card; not from over the console, which would hide it.
+    onLook: termOpen ? undefined : openLook,
     // The Garage's card, at the wheel (on foot, or with the car still moving, the engine says what to do first).
     onGarage: hud.input.mode === 'vehicle' ? askGarage : undefined,
     ghost: hud.output.ghost === true,

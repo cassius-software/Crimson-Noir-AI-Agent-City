@@ -34,7 +34,7 @@ import {
   HEADPHONES, HEARING, LOOK_CODED_PIECE, LOOK_HASHED_HEADPHONES, LOOK_HASHED_UMBRELLA, UMBRELLA,
   HEEL, LOOK_HASHED_HEEL, STREET_HEEL_BODIES, heelRiseOf,
   BIRTHMARK_TONE, BLUSH_PLACE, DYE_FROM, DYED_BROW, EAR_STUDS, EYE_MAKEUP, foldSeed, HAIR_LENGTH_PIECES, HIGHLIGHT, LIP_FINISH, LIP_FINISH_COVER, LIP_FINISH_ROUGHNESS,
-  LOOK_COLOUR_NAMES, LOOK_SECTIONS, LOOK_SEED_EXACT, LOOK_SHUFFLE_KEEPS, LOOK_SLOT_PARENTS, lookSection, lookSlotActive, NOSE_STUD, SCAR_TONE, shuffleSection, STUD_ROUGHNESS,
+  earsSeen, FACIAL_HAIR, HAIR_TEXTURE, headwearCovers, LOOK_COLOUR_NAMES, LOOK_SECTIONS, LOOK_SEED_EXACT, LOOK_SHUFFLE_KEEPS, LOOK_SLOT_PARENTS, lookCover, looksDiffer, lookSection, lookSlotActive, NOSE_STUD, SCAR_TONE, shuffleSection, STUD_ROUGHNESS,
   type Look, type LookBody, type LookSlot,
 } from './look.ts'
 import {
@@ -2299,9 +2299,12 @@ test('sections: every slot in exactly one, skin first; the skin and the build ar
   for (const x of LOOK_SECTIONS) assert.ok(Object.isFrozen(x) && Object.isFrozen(x.slots))
   // Hearing devices and a limb sit among the ordinary rows.
   assert.ok(lookSection('accessories')!.slots.includes('hearing') && lookSection('build')!.slots.includes('prosthetic'))
-  for (const keep of ['body', 'height', 'skin', 'undertone', 'age', 'vitiligo', 'freckles', 'mole', 'scar', 'birthmark', 'prosthetic', 'hearing', 'headwear', 'facialHair'] as const) assert.ok(LOOK_SHUFFLE_KEEPS.has(keep), `${keep} is never shuffled`)
-  assert.deepEqual(Object.keys(LOOK_SLOT_PARENTS).sort(), ['birthmarkTone', 'blushPlace', 'eyeShade', 'highlightColour', 'scarTone', 'studMetal'])
-  const bare = lookFromSeed(1)
+  for (const keep of ['body', 'height', 'skin', 'undertone', 'age', 'vitiligo', 'freckles', 'mole', 'scar', 'birthmark', 'prosthetic', 'hearing', 'headwear', 'headwearColour', 'facialHair'] as const) assert.ok(LOOK_SHUFFLE_KEEPS.has(keep), `${keep} is never shuffled`)
+  assert.deepEqual(Object.keys(LOOK_SLOT_PARENTS).sort(), ['bagStyle', 'birthmarkTone', 'blushPlace', 'eyeShade', 'frames', 'headwearColour', 'highlightColour', 'prostheticFinish', 'scarTone', 'studMetal', 'tattooInk', 'tieStyle'])
+  // The navy suit with every parent off, its jacket on, its legs out below cropped trousers and no umbrella in the cup's hand.
+  const parentsOff = Object.fromEntries(Object.values(LOOK_SLOT_PARENTS).flat().map((slot) => [slot, 0]))
+  const bare: Look = { ...LOOK_PRESETS[0].look, ...parentsOff, hairStyle: 1, layer: LAYER.jacket, cut: 0, bottomCut: TROUSER_CUT.cropped, umbrella: 0 }
+  assert.notEqual(validateLook(bare), null)
   for (const slot of Object.keys(LOOK_SLOT_PARENTS) as LookSlot[]) {
     assert.equal(lookSlotActive(bare, slot), false, `${slot} changes nothing while its parent is off`)
     for (const parent of LOOK_SLOT_PARENTS[slot]!) assert.equal(lookSlotActive({ ...bare, [parent]: 1 }, slot), true, `${slot} with ${parent}`)
@@ -2309,12 +2312,66 @@ test('sections: every slot in exactly one, skin first; the skin and the build ar
     const sec = LOOK_SECTIONS.find((x) => x.slots.includes(slot))!
     for (const parent of LOOK_SLOT_PARENTS[slot]!) assert.ok(sec.slots.indexOf(parent) >= 0 && sec.slots.indexOf(parent) < sec.slots.indexOf(slot), `${parent} before ${slot}`)
   }
-  for (const slot of LOOK_SLOTS) if (!(slot in LOOK_SLOT_PARENTS)) assert.equal(lookSlotActive(bare, slot), true)
+  for (const slot of LOOK_SLOTS) if (!(slot in LOOK_SLOT_PARENTS)) assert.equal(lookSlotActive(bare, slot), true, slot)
+})
+
+test('a row has something to act on where the piece it sets is there, and says what covers it where one does: the tie, the hair, the ears, a limb', () => {
+  const base: Look = { ...LOOK_PRESETS[0].look, layer: LAYER.jacket, cut: 0, headwear: 0, headphones: 0, facialHair: 0, highlight: 0, prosthetic: 0, tie: 1 }
+  // A tie is the suit's alone; a cut closed to the neck keeps the row and says so.
+  for (const body of BODIES) assert.equal(lookSlotActive({ ...base, body }, 'tie'), body === 0, `the tie on body ${body}`)
+  for (let cut = 0; cut < lookSize(0, 'cut'); cut++) {
+    const closed = TIELESS_CUTS.includes(cut)
+    assert.equal(lookCover({ ...base, cut }, 'tie') !== null, closed, `cut ${cut}`)
+    assert.equal(lookSlotActive({ ...base, cut }, 'tieStyle'), !closed, `the tie's style under cut ${cut}`)
+    assert.equal(lookCover({ ...base, cut, layer: LAYER.shirt }, 'tie'), null, 'over a shirt the tie shows whatever the jacket was')
+  }
+  // Every style under every headwear, against the pieces the crowd draws (hairBits).
+  const hair = HAIR_PIECES.reduce((bits, piece) => bits | (1 << LOOK_PIECE_BIT[piece]), 0)
+  HAIR_STYLES.forEach((style, hairStyle) => {
+    for (const headwear of Object.values(HEADWEAR)) {
+      const look: Look = { ...base, hairStyle, headwear }
+      const drawn = hairBits(hairStyle, headwear) & hair
+      const at = `${style.name} under ${WARDROBE.headwear[headwear]}`
+      assert.equal(lookSlotActive(look, 'highlight'), drawn !== 0, at)
+      assert.equal(lookSlotActive({ ...look, highlight: 1 }, 'highlightColour'), drawn !== 0, at)
+      assert.equal(lookSlotActive(look, 'curl'), drawn !== 0 && style.texture !== HAIR_TEXTURE.close && style.texture !== HAIR_TEXTURE.waves, at)
+      assert.equal(lookSlotActive(look, 'hairStyle'), true, 'the style is always there to choose')
+      assert.equal(lookCover(look, 'hairStyle'), headwearCovers(headwear) === 'all' ? `the ${WARDROBE.headwear[headwear]} covers it` : null, at)
+      const ears = headwear !== HEADWEAR.hijab && (drawn & (1 << LOOK_PIECE_BIT.volume)) === 0
+      for (const slot of ['earStuds', 'hearing'] as const) assert.equal(lookCover(look, slot) === null, ears, `${slot}, ${at}`)
+      assert.equal(earsSeen(look), ears, at)
+      const long = style.pieces.some((piece) => HAIR_LENGTH_PIECES.includes(piece) && (drawn & (1 << LOOK_PIECE_BIT[piece])) !== 0)
+      assert.equal(lookCover({ ...look, highlight: HIGHLIGHT.ends }, 'highlight') === null, long, `dipped ends, ${at}`)
+    }
+  })
+  const bald = HAIR_STYLES.findIndex((x) => x.name === 'bald')
+  assert.equal(lookSlotActive({ ...base, hairStyle: bald, facialHair: FACIAL_HAIR.longBeard }, 'curl'), true, 'a long beard has the curl too')
+  assert.equal(lookSlotActive({ ...base, hairStyle: bald, facialHair: FACIAL_HAIR.fullBeard }, 'curl'), false, 'a painted one has not')
+  assert.equal(lookCover({ ...base, highlight: 1, highlightColour: base.hairColour }, 'highlightColour'), 'the hair is this colour already')
+  // Cups over the ears hide a stud, earbuds do not; the hearing devices sit behind them.
+  for (const headphones of [HEADPHONES.overEar, HEADPHONES.onEar]) assert.equal(lookCover({ ...base, hairStyle: 0, headphones }, 'earStuds'), 'the headphones cover the ears')
+  assert.equal(lookCover({ ...base, hairStyle: 0, headphones: HEADPHONES.earbuds }, 'earStuds'), null)
+  // A leg under full-length trousers has no finish to show; an arm has a hand.
+  for (const [prosthetic, trousers] of [[PROSTHETIC.leftArm, true], [PROSTHETIC.bothArms, true], [PROSTHETIC.leftLeg, false], [PROSTHETIC.rightLeg, false], [PROSTHETIC.bothLegs, false]] as const) {
+    assert.equal(lookSlotActive({ ...base, prosthetic, bottomCut: TROUSER_CUT.straight }, 'prostheticFinish'), trousers)
+    assert.equal(lookSlotActive({ ...base, prosthetic, bottomCut: TROUSER_CUT.cropped }, 'prostheticFinish'), true)
+    assert.equal(lookSlotActive({ ...base, body: 3, prosthetic, bottomCut: 0 }, 'prostheticFinish'), true)
+  }
+  // What a person could see change: not a shade for makeup nobody wears, nor a design under a sleeve.
+  assert.equal(looksDiffer(base, { ...base, eyeShade: 3 }), false)
+  assert.equal(looksDiffer({ ...base, eyeMakeup: 1 }, { ...base, eyeMakeup: 1, eyeShade: 3 }), true)
+  assert.equal(looksDiffer(base, { ...base, sleeves: 0, tattooForearm: 14 }), false, 'under a sleeve')
+  assert.equal(looksDiffer(base, { ...base, tattooHand: 14 }), true, 'on a hand')
+  assert.equal(looksDiffer({ ...base, sleeves: 0, tattooForearm: 14 }, { ...base, sleeves: 0, tattooForearm: 14, tattooInk: 2 }), false, 'the ink of a design under a sleeve')
+  assert.equal(looksDiffer(base, base), false)
 })
 
 test('shuffleSection: one section drawn again, the same from the same seed, always a change, never a kept row or another section; optional rows are empty about half the time', () => {
   const able = LOOK_SECTIONS.filter((x) => x.shuffle)
-  for (const base of [lookFromSeed(0), lookFromSeed(1), lookFromSeed(2), lookFromSeed(3), LOOK_PRESETS[0].look]) {
+  // Among them two eyes set to one colour, a head under a hijab, a bald one, and a suit with nothing but its cloth to change.
+  const covered: Look = { ...lookFromSeed(2), headwear: HEADWEAR.hijab, headwearColour: 2, highlight: 0 }
+  const bald: Look = { ...LOOK_PRESETS[0].look, hairStyle: HAIR_STYLES.findIndex((x) => x.name === 'bald'), headwear: 0 }
+  for (const base of [lookFromSeed(0), lookFromSeed(1), lookFromSeed(2), lookFromSeed(3), LOOK_PRESETS[0].look, { ...lookFromSeed(4), iris: 9, irisLeft: 9 }, covered, bald]) {
     assert.equal(shuffleSection(base, 'skin', 1), null, 'the skin is never shuffled')
     assert.equal(shuffleSection(base, 'build', 1), null, 'nor the build')
     assert.equal(shuffleSection(base, 'nothing', 1), null)
@@ -2326,7 +2383,8 @@ test('shuffleSection: one section drawn again, the same from the same seed, alwa
         assert.deepEqual(shuffleSection(base, sec.name, seed), next, 'pure')
         assert.ok(validateLook(next) !== null, 'inside the wardrobe')
         const moved = LOOK_SLOTS.filter((slot) => next![slot] !== base[slot])
-        assert.ok(moved.length > 0, 'a shuffle always changes something')
+        assert.ok(looksDiffer(next!, base), `${sec.name} seed ${seed}: a shuffle always changes something a person could see`)
+        if (sec.name === 'hair' && next!.highlight !== 0) assert.ok(next!.highlightColour !== next!.hairColour && (next!.highlight !== HIGHLIGHT.ends || HAIR_STYLES[next!.hairStyle].pieces.some((p) => HAIR_LENGTH_PIECES.includes(p))), 'highlights that show')
         for (const slot of moved) {
           assert.ok(sec.slots.includes(slot), `${sec.name} moved ${slot}, a row of another section`)
           assert.ok(!LOOK_SHUFFLE_KEEPS.has(slot), `${sec.name} moved ${slot}, a kept row`)
@@ -2336,14 +2394,15 @@ test('shuffleSection: one section drawn again, the same from the same seed, alwa
   }
   const base = lookFromSeed(2)
   const n = 3000
-  const rate = (section: string, test: (l: Look) => boolean) => { let k = 0; for (let seed = 0; seed < n; seed++) if (test(shuffleSection(base, section, seed)!)) k++; return k / n }
+  const rate = (section: string, test: (l: Look) => boolean, from: Look = base) => { let k = 0; for (let seed = 0; seed < n; seed++) if (test(shuffleSection(from, section, seed)!)) k++; return k / n }
   const near = (got: number, want: number, name: string, tol = 0.04) => assert.ok(Math.abs(got - want) < tol, `${name}: ${got.toFixed(3)} vs ${want}`)
   near(rate('makeup', (l) => l.lipColour === 0), 0.5, 'no lip colour')
   near(rate('makeup', (l) => l.eyeMakeup === 0), 0.5, 'no eye makeup')
   near(rate('makeup', (l) => l.blush === 0), 0.5, 'no blush')
   near(rate('hair', (l) => l.highlight === 0), 0.5, 'no highlight')
   near(rate('accessories', (l) => l.earStuds === 0), 0.5, 'no ear studs')
-  near(rate('tattoos', (l) => l.tattooNeck === 0), 0.75, 'a bare neck')
+  // From a hand with a design on it, whose going is a change to see: from bare skin a draw that shows none is drawn again.
+  near(rate('tattoos', (l) => l.tattooNeck === 0, { ...base, tattooHand: 14 }), 0.75, 'a bare neck')
   near(rate('face', (l) => l.irisLeft !== 0), 0.02, 'two eye colours', 0.012)
   assert.equal(rate('face', (l) => l.iris === 0), 0, 'a shuffled face always has a chosen eye colour')
   assert.equal(rate('face', (l) => l.irisLeft !== 0 && l.irisLeft === l.iris), 0, 'a left eye the colour of the right is matching, said one way')

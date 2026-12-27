@@ -41,7 +41,8 @@ aged 45 to 65 had some grey, but on average only about a quarter of their hair [
 Dye is ordinary: an estimated 50 to 80% of women and 10% of men aged 40 and over use it in the United States and
 Europe [9]. No figure was found for plainly artificial colours. The seven dyes (platinum, copper, burgundy, rose,
 violet, blue and teal) were chosen to stay apart: the closest two, blue and teal, differ by 9.8 in the worst
-simulated case. A dye colours the head's hair; brows and beard stay dark brown.
+simulated case. A dye colours the head's hair. The brows and beard under it are a very dark brown, which greys with
+the age slider as natural hair does.
 
 There are six highlight patterns: streaks, wide streaks, front pieces, split, crown and dipped ends. They follow
 salon convention, and their widths are judgement.
@@ -77,8 +78,8 @@ is "mole", because "beauty mark" passes a verdict.
 **Scars.** Of 11,100 adults in five countries, 48.5% reported at least one scar, and the face was the place of the
 latest one for 18.7% of men and 15.9% of women [16]. In a Korean hospital's record of 3,234 facial cuts, the
 forehead, eyebrows and upper eyelids were the most common sites, and most cuts came from slips and knocks [17]. The
-card's eight places are a brow, the right of the forehead, the bridge of the nose, a cheek, the upper lip or the
-chin. Each is one thin healed line, 2.5 mm wide.
+card's eight places are either brow, the right of the forehead, the bridge of the nose, either cheek, the upper lip
+and the chin. Each is one thin healed line, 2.5 mm wide. Which eight places, and the width, are judgement.
 
 Healed skin can settle paler or darker, and the change is more marked in people with darker skin [18]. The card
 offers both. "By skin" picks the darker line on lighter skin and the paler line on deeper skin. That default was
@@ -125,8 +126,8 @@ wanted to combine every option freely, at any time [30]. Each new row holds the 
 was about an editor like this one. The card is still sorted into eight sections.
 
 **What a shuffle leaves alone.** Shuffling a section redraws only that section. It never changes skin, undertone,
-age, body, build, headwear, facial hair, hearing aids or implants, prosthetics, vitiligo, freckles, moles, scars or
-birthmarks. People decide for themselves whether to show a disability, a difference or a faith, and a shuffle should
+age, body, build, headwear or its colour, facial hair, hearing aids or implants, prosthetics, vitiligo, freckles,
+moles, scars or birthmarks. People decide for themselves whether to show a disability, a difference or a faith, and a shuffle should
 neither add one nor take one away. The interviews support that freedom [26, 27]; applying it to a shuffle is
 judgement.
 
@@ -147,7 +148,9 @@ person, skin and body included, but never one of the new marks, makeup or studs.
 - **Anything sold.** Shops in the city sell some clothes and tattoos. No row in this note is for sale. One interview
   study with disabled players advises against charging for features close to identity [26].
 - **Symbols of a faith, a people or a group.** No mark, makeup shape or name in these rows borrows one. Headwear
-  with religious meaning was already in the wardrobe; a person chooses it, and a shuffle never touches it.
+  with religious meaning was already in the wardrobe, and a few people on the street wear it. A shuffle never adds,
+  removes or recolours it. A visitor's first look and the Randomise button are drawn the way the street is, so they
+  can include it; one press takes it off.
 - **Shimmer.** It would sparkle and flicker at the distances the game is seen from.
 
 The first two rest on respect and care, not on a study.

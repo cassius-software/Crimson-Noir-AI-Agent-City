@@ -6,18 +6,20 @@
  * the card so that they can be tested without a page: what each row is called, which rows a look hides (a row that would
  * change nothing on this look is not shown), whether a section is seen on the head or on the body, what the options of a
  * colour row are called where the catalogue has only their codes, what a closed section says is chosen in it, and what a
- * shuffle says it did. Pure: the catalogue (03_Spawn_Agents/look.ts) and nothing else of the page.
+ * shuffle says it did. Pure: the catalogue (03_Spawn_Agents/look.ts), the shops' words for what they sell
+ * (storeCatalog.ts) and nothing else of the page.
  * What breaks if it is removed? The card has rows with no names, offers a scar's tone to a face without a scar, and asks
  * a person who cannot tell two swatches apart to pick between them by eye.
  */
 import {
-  DYE_FROM, EAR_STUDS, HAIR_LENGTH_PIECES, HAIR_STYLES, HIGHLIGHT, LAYER, LIP_FINISH, LOOK_FACE_SLIDERS, LOOK_PALETTE, LOOK_SHUFFLE_KEEPS, NOSE_STUD, TIE_STYLE, TROUSER_CUT,
-  faceShapeNameOf, garmentOf, lookFromSeed, lookOptions, lookSection, lookSlotActive, lowerGarmentOf, LOOK_PRESETS,
+  DYE_FROM, EAR_STUDS, HAIR_STYLES, HEADWEAR, HIGHLIGHT, LAYER, LIP_FINISH, LOOK_FACE_SLIDERS, LOOK_PALETTE, LOOK_SHUFFLE_KEEPS, NOSE_STUD, TIE_STYLE, TROUSER_CUT,
+  faceShapeNameOf, garmentOf, lookFromSeed, lookCover, lookOptions, lookSection, lookSlotActive, lowerGarmentOf, LOOK_PRESETS,
   type Look, type LookBody, type LookSlot,
 } from '../03_Spawn_Agents/look.ts'
 import { TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { NATURAL_HAIR_NAMES } from './facePreview.ts'
 import { sameLook } from './lookHistory.ts'
+import { SHOP_COLOURS } from './storeCatalog.ts'
 
 // --- What a row is called, and when it is there --------------------------------------------------------------------
 
@@ -113,27 +115,18 @@ export function slotLabel(slot: LookSlot, body: LookBody, layer: number = LAYER.
   }
 }
 
-/** Whether a row is on the card for `worn`: never one that would change nothing on it. (Tattoo zones are the Tattoos section's.) */
-export function rowShown(worn: Look, slot: LookSlot): boolean {
-  // Under shirt sleeves the jacket is off: its cut, its cloth, its weave, its trim and the pin on its lapel are not seen, so their rows are not shown.
-  if (worn.layer === LAYER.shirt && (slot === 'cut' || slot === 'top' || slot === 'topWeave' || slot === 'trim' || slot === 'lapelPin')) return false
-  // The frames are the glasses' finish: without glasses there is nothing to finish.
-  if (slot === 'frames' && worn.eyewear === 0) return false
-  // A style is the tie's or the bag's: without one there is nothing to style, and only the suit wears a tie.
-  if (slot === 'tieStyle' && (worn.tie === 0 || worn.body !== 0)) return false
-  if (slot === 'bagStyle' && worn.bag === 0) return false
-  // An umbrella takes the cup's hand (look.ts lookMask): the cup's row comes back when the umbrella is put away.
-  if (slot === 'cup' && worn.umbrella !== 0) return false
-  // A coat keeps its sleeves down (its own piece covers the arm), so under a coat there are no sleeves to roll.
-  if (slot === 'sleeves' && worn.layer === LAYER.coat) return false
-  // The legs show on the skirt suit and below cropped trousers and culottes; full-length trousers hide them.
-  if (slot === 'legwear' && worn.body !== 3 && worn.bottomCut !== TROUSER_CUT.cropped && worn.bottomCut !== TROUSER_CUT.culottes) return false
-  // A row that only says how another is worn waits for it (look.ts LOOK_SLOT_PARENTS): no scar tone without a scar.
-  return lookSlotActive(worn, slot)
-}
+/**
+ * Whether a row is on the card for `worn`: only one with something to act on (look.ts lookSlotActive). Under shirt
+ * sleeves there is no jacket to trim, without glasses no frames to finish, under a turban no hair to streak, and a scar's
+ * tone waits for a scar. (Tattoo zones are the Tattoos section's.)
+ */
+export const rowShown = (worn: Look, slot: LookSlot): boolean => lookSlotActive(worn, slot)
 
-/** Dipped ends on hair with no length to dip: the highlight's row says why nothing shows. */
-export const endsNeedLength = (look: Look): boolean => look.highlight === HIGHLIGHT.ends && !HAIR_STYLES[look.hairStyle].pieces.some((p) => HAIR_LENGTH_PIECES.includes(p))
+/** What a row says under it where its choice cannot be seen (look.ts lookCover), as a sentence, or null: "The hijab covers it." */
+export function coverWords(worn: Look, slot: LookSlot): string | null {
+  const why = lookCover(worn, slot)
+  return why === null ? null : `${why[0].toUpperCase()}${why.slice(1)}.`
+}
 
 /** Where a section's rows are seen: the head up close, or the whole body. */
 export type PreviewView = 'head' | 'body'
@@ -168,17 +161,28 @@ export function colourWords(hex: number): string {
   return `${light > 0.7 ? 'light ' : light < 0.3 ? 'dark ' : ''}${name}`
 }
 
+/** What the tailor calls an option it sells by its colour (a coat's cloth, a trim, a scarf), or null: "camel", "tan". */
+function shopWord(slot: LookSlot, i: number, layer: number): string | null {
+  switch (slot) {
+    case 'top': return layer === LAYER.coat ? SHOP_COLOURS.coats[i] ?? null : null
+    // The first trim is "matching" and the first scarf none: no shop's.
+    case 'trim': return SHOP_COLOURS.trims[i - 1] ?? null
+    case 'scarf': return SHOP_COLOURS.scarves[i - 1] ?? null
+    default: return null
+  }
+}
+
 /**
  * What each option of a row is called on the card, in index order: the catalogue's own name, or words where it has only
- * a colour's code (a skin is its number, a natural hair colour its word, a cloth colourWords). No two in a row are
- * called the same: a second dark grey is "dark grey 2".
+ * a colour's code (a skin is its number, a natural hair colour its word, a cloth the tailor sells the tailor's word for
+ * it, any other cloth colourWords). No two in a row are called the same: a second dark grey is "dark grey 2".
  */
 export function optionNames(body: LookBody, slot: LookSlot, layer: number = LAYER.jacket): readonly string[] {
   const seen = new Map<string, number>()
   return lookOptions(body, slot, layer).map((o, i) => {
     const name = slot === 'skin' ? (i < LOOK_PALETTE.skin.length ? `tone ${i + 1}` : o.name.toUpperCase())
       : (slot === 'hairColour' || slot === 'highlightColour') && i < DYE_FROM ? NATURAL_HAIR_NAMES[i]
-        : o.hex !== null && o.name.startsWith('#') ? colourWords(o.hex) : o.name
+        : o.hex !== null && o.name.startsWith('#') ? shopWord(slot, i, layer) ?? colourWords(o.hex) : o.name
     const n = (seen.get(name) ?? 0) + 1
     seen.set(name, n)
     return n === 1 ? name : `${name} ${n}`
@@ -193,8 +197,11 @@ type Phrase = readonly [slot: LookSlot, words: string]
 const lowerFirst = (s: string): string => `${s[0].toLowerCase()}${s.slice(1)}`
 const zoneOf = (slot: string) => TATTOO_ZONES.find((z) => z.slot === slot)
 
-/** What `section`'s rows say of `look`, the most telling first and only what is worn: "long", "copper hair", "wide streaks in teal". */
-function phrases(look: Look, section: string): Phrase[] {
+/**
+ * What `section`'s rows say of `look`, the most telling first and only what is worn: "long", "copper hair", "wide streaks
+ * in teal". What something else covers (look.ts lookCover: hair under a hijab) is left out, unless `covered` asks for it.
+ */
+function phrases(look: Look, section: string, covered = false): Phrase[] {
   const body = look.body as LookBody
   // In a sentence a second dark grey is a dark grey: the number is for telling two swatches of a row apart.
   const say = (slot: LookSlot): string => {
@@ -209,6 +216,8 @@ function phrases(look: Look, section: string): Phrase[] {
       add('undertone', `${say('undertone')} undertone`)
       break
     case 'hair': {
+      if (look.headwear !== HEADWEAR.none) add('headwear', `${say('headwearColour')} ${say('headwear')}`)
+      if (!covered && lookCover(look, 'hairStyle') !== null) break
       add('hairStyle', say('hairStyle'))
       if (HAIR_STYLES[look.hairStyle].pieces.length > 0) {
         add('hairColour', say('hairColour'))
@@ -241,7 +250,8 @@ function phrases(look: Look, section: string): Phrase[] {
       break
     case 'clothes': {
       if (look.layer === LAYER.shirt) add('shirt', `${say('shirt')} shirt sleeves`)
-      else add('top', `${say('top')} ${garmentOf(look)?.name ?? say('layer')}`)
+      // The smart casual body's jacket is a blazer, as its row is called.
+      else add('top', `${say('top')} ${garmentOf(look)?.name ?? (body === 1 && look.layer === LAYER.jacket ? 'blazer' : say('layer'))}`)
       const lower = lowerGarmentOf(look)?.name ?? (look.body === 3 ? `${say('bottomCut')} skirt` : look.bottomCut === TROUSER_CUT.culottes ? 'culottes' : `${say('bottomCut')} trousers`)
       add('bottomCut', lower)
       const shoe = say('footwear')
@@ -279,14 +289,16 @@ export const sectionHint = (look: Look, section: string): string => phrases(look
 const NAMED = 4
 /**
  * What a shuffle did, said beside its button: "Hair shuffled: long, copper, wide streaks in teal." Only the rows a
- * shuffle moves are named (never the headwear or the hearing devices it left alone).
+ * shuffle moves are named (never the headwear or the hearing devices it left alone), and hair drawn under a hijab, a
+ * turban or a head wrap says that it is.
  */
 export function shuffleWords(look: Look, section: string): string {
-  const moved = phrases(look, section).filter(([slot]) => !LOOK_SHUFFLE_KEEPS.has(slot))
+  const over = section === 'hair' ? coverWords(look, 'hairStyle') : null
+  const moved = phrases(look, section, true).filter(([slot]) => !LOOK_SHUFFLE_KEEPS.has(slot))
     .map(([slot, words]) => ((LOOK_FACE_SLIDERS as readonly string[]).includes(slot) ? 'new features' : words))
   const more = moved.length - NAMED
   const words = moved.length === 0 ? 'none this time' : more > 0 ? `${moved.slice(0, NAMED).join(', ')} and ${more} more` : moved.join(', ')
-  return `${section[0].toUpperCase()}${section.slice(1)} shuffled: ${words}.`
+  return `${section[0].toUpperCase()}${section.slice(1)} shuffled: ${words}.${over === null ? '' : ` ${over}`}`
 }
 
 // --- What a step is called ------------------------------------------------------------------------------------------------

@@ -97,6 +97,8 @@ export interface TouchMenuHost {
   onModelFile?: () => void
   /** Opens the Garage's card (07_Execute_Actions/GarageCard.tsx); absent on foot (it opens at the wheel). */
   onGarage?: () => void
+  /** Opens the wardrobe card (07_Execute_Actions/Customizer.tsx), where a pad or a thumb changes the player's look. */
+  onLook?: () => void
   /** Shows or hides the HUD (the H key). */
   onHud(): void
   hudVisible: boolean

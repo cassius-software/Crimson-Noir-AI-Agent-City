@@ -10,12 +10,14 @@
  * word, the face word and the wardrobe word). The wardrobe is closed by construction: every slot is an index into the
  * four bodies crowd.ts draws, the optional pieces it carries (a tie, a bag, a cup, the hair in its styles, glasses,
  * the face itself, a coat, a scarf), the colour palettes it already paints people with and the steps of each slider, so no stored value, no
- * typed command and no shared code can dress anyone in anything the crowd does not wear today. Those four words are
+ * typed command and no shared code can dress anyone in anything outside this catalogue. Those four words are
  * the first of a look genome of sixteen (LOOK_WORDS): the words after them hold what the catalogue has grown since
  * (word 4, the skin word: the ten tones of the Monk Skin Tone Scale beside the eight older ones, vitiligo, freckles;
- * word 5, the cloth word: the weaves and the cuts; word 6, the accessory word: the shoe's style, the frames' finish, a
- * watch, a lapel pin; word 7, the tattoo word: a design on each hand, the neck and the nape, and their ink, from the
- * tables of tattoo.ts), and every field of them is 0 for "as before", so a look of the older layouts is the same look with those words
+ * word 5, the cloth word: the weaves, the cuts and the hair's highlights; word 6, the accessory word: the shoe's style,
+ * the frames' finish, a watch, a lapel pin; words 7 and 8, the tattoo words: a design on each hand, the neck and the
+ * nape, and their ink, then the forearms, a calf and an ankle, from the tables of tattoo.ts; word 9, the makeup word:
+ * the eyes' colours, the lips, the eye makeup and the blush; word 10, the marks word: a mole, a scar, a birthmark and
+ * the studs), and every field of them is 0 for "as before", so a look of the older layouts is the same look with those words
  * zero, its code is the same code, and the crowd draws it the same. The same module
  * reproduces the choice the shader's hash makes for an agent (lookFromSeed), so a returning visitor's look and an
  * agent's hashed look are the same kind of record; a short code with a checksum lets a look be written down and
@@ -542,7 +544,7 @@ export const LEGWEAR_VEIL = 0.35
  * A second colour in the hair (the cloth word's [5, 20, 3], its colour at [5, 23, 4]: any of the sixteen hair
  * colours): none (0, as before), thin streaks or wide ones round the head, the two pieces that frame the face, one
  * half of the head (the person's own left), the crown, or the ends of hair that has length (HAIR_LENGTH_PIECES; a
- * crop has none to dip, and the card says so). Salon conventions, painted from the rest position (crowd.ts hairDye).
+ * crop has none to dip, and the card says so). Salon conventions, painted from the rest position (crowdFace.ts faceHair).
  */
 export const HIGHLIGHT = Object.freeze({ none: 0, streaks: 1, wideStreaks: 2, frontPieces: 3, split: 4, crown: 5, ends: 6 })
 /** The hair pieces that hang or are gathered: what dipped ends colour. */
@@ -699,8 +701,8 @@ export const LONG_HAIR_BIT = 2 + LOOK_PIECE_BIT.longHair
  * four (0 matching), the lip colour at four (0 none) and its finish at two, the eye makeup at three and its shade at
  * three, the blush at three and its place at two; bits 25 to 31 are spare. Word 10 is the marks word: a mole's place
  * at four bits, a scar's at four and its tone at two, a birthmark at three, the ear studs at two, the nose stud at two
- * and the studs' metal at three (each 0 none, as before), then the birthmark's tone at two; bits 22 to 31 are spare. Words 11 to 15 (LOOK_WORDS) are
- * spare, and unpackGenome requires every spare bit of the words from 4 on to be zero, so
+ * and the studs' metal at three (0 is none for the places and the studs; for the scar's tone it is by the skin, for the
+ * metal yellow gold), then the birthmark's tone at two; bits 22 to 31 are spare. Words 11 to 15 (LOOK_WORDS) are spare, and unpackGenome requires every spare bit of the words from 4 on to be zero, so
  * a reader older than a field refuses a look that sets it rather than drop it. Every width is pinned to hold its
  * slot's largest option count (with its high bits, for a slot that has them).
  */
@@ -806,7 +808,7 @@ export const LOOK_FIELD_HIGH: Readonly<Partial<Record<LookSlot, readonly [word: 
   hairStyle: [4, 7, 2],
 })
 
-/** The genome's length in u32 words: the look, figure, face and wardrobe words, the skin word, the cloth word, the accessory word, the two tattoo words, and seven spare. */
+/** The genome's length in u32 words: the look, figure, face and wardrobe words, the skin word, the cloth word, the accessory word, the two tattoo words, the makeup word, the marks word, and five spare. */
 export const LOOK_WORDS = 16
 
 /** The legacy look word's height and build fields (three bits each), read by the upgrade alone. */
@@ -995,8 +997,16 @@ export function lookOptions(body: LookBody, slot: LookSlot, layer: number = LAYE
   }
 }
 
-/** How many options a slot has for a body. */
-export const lookSize = (body: LookBody, slot: LookSlot): number => lookOptions(body, slot).length
+/** Each body's sizes, counted as they are first asked for: the lists never change. */
+const SIZES: readonly Map<LookSlot, number>[] = LOOK_BODIES.map(() => new Map())
+/** How many options a slot has for a body. (A look is checked slot by slot, so the lists are not built again for it.) */
+export function lookSize(body: LookBody, slot: LookSlot): number {
+  const have = SIZES[body].get(slot)
+  if (have !== undefined) return have
+  const size = lookOptions(body, slot).length
+  SIZES[body].set(slot, size)
+  return size
+}
 
 /**
  * The cloth a matching option wears: matching trousers the jacket's, whatever layer is over it (the shader reads the
@@ -1208,18 +1218,21 @@ export function withLookSlot(look: Look, slot: LookSlot, value: number): Look | 
   return validateLook({ ...look, [slot]: value })
 }
 
-const packWord = (look: Look, word: number): number => {
-  let out = word === 0 ? 1 : 0
+/** A valid look's words, all of them, in one pass over its slots. */
+function packWords(look: Look): number[] {
+  const out = new Array<number>(LOOK_WORDS).fill(0)
+  out[0] = 1
   for (const slot of LOOK_SLOTS) {
-    const [w, shift, width] = LOOK_FIELD[slot]
-    if (w === word) out |= (look[slot] & ((1 << width) - 1)) << shift
+    const [word, shift, width] = LOOK_FIELD[slot]
+    out[word] |= (look[slot] & ((1 << width) - 1)) << shift
     const high = LOOK_FIELD_HIGH[slot]
-    if (high && high[0] === word) out |= (look[slot] >>> width) << high[1]
+    if (high) out[high[0]] |= (look[slot] >>> width) << high[1]
   }
   // The long-hair piece's bit, from the style (the shader and lookMask build the hair bits from the style itself).
-  if (word === 0 && look.hairStyle === HAIR.long) out |= 1 << LONG_HAIR_BIT
-  return out >>> 0
+  if (look.hairStyle === HAIR.long) out[0] |= 1 << LONG_HAIR_BIT
+  return out.map((w) => w >>> 0)
 }
+const packWord = (look: Look, word: number): number => packWords(look)[word]
 
 /** The look word (crowd.look): bit 0 set, the body, the pieces, the colours, the age and the undertone. Only a valid look packs (else LOOK_NONE). */
 export function packLook(look: Look): number {
@@ -1246,12 +1259,13 @@ export function packWardrobe(look: Look): number {
 }
 
 /**
- * The whole genome, LOOK_WORDS words: the look, figure, face and wardrobe words, then the skin word and the spare
- * words (zero). An older look's words 4 and up are all zero. LOOK_NONE and zeros for a look outside the wardrobe.
+ * The whole genome, LOOK_WORDS words: the look, figure, face and wardrobe words, the later words from the skin word to
+ * the marks word, then the spare ones (zero). An older look's words 4 and up are all zero. LOOK_NONE and zeros for a
+ * look outside the wardrobe.
  */
 export function packGenome(look: Look): number[] {
   const valid = validateLook(look)
-  return Array.from({ length: LOOK_WORDS }, (_, w) => (valid === null ? 0 : packWord(valid, w)))
+  return valid === null ? new Array<number>(LOOK_WORDS).fill(0) : packWords(valid)
 }
 
 const isWord = (word: number): boolean => Number.isInteger(word) && word >= 0 && word <= 0xffffffff
@@ -1526,7 +1540,8 @@ export function tattooCover(look: Look, slot: LookSlot): string | null {
 /**
  * The seeds the hash chains tell apart exactly: a link is `hash(float32(seed) + k × step)`, and past 2^24 a float32
  * no longer holds every integer, so the links of a large seed (a profile's is any 32-bit number, a Randomise draw
- * too) ran together: most such looks had one value on every face slider and one colour on every cloth.
+ * too) ran together: most such looks had one value on every face slider and took every cloth from the same place in
+ * its palette.
  */
 export const LOOK_SEED_EXACT = 2 ** 24
 /**
@@ -1547,9 +1562,10 @@ export function foldSeed(seed: number): number {
 /**
  * The look the crowd's hash gives an agent of this index (any non-negative integer; a profile seed does as well):
  * body = index mod 4, pieces, the figure and the face from the vertex chain, colours, the age, the undertone, the
- * Monk tone, vitiligo and freckles from the fragment chain, exactly as crowd.ts chooses them, each slider rounded to its step. What the words cannot carry
- * (the tie's cloth, the bag's leather, the iris, and the hose or sock of legs left as hashed) stays hashed in the
- * shader, so it is not here.
+ * Monk tone, vitiligo and freckles from the fragment chain, exactly as crowd.ts chooses them, each slider rounded to its
+ * step. What the words cannot carry (the tie's cloth, the bag's leather, and the hose or sock of legs left as hashed)
+ * stays hashed in the shader, so it is not here; nor is the iris, which the makeup word could carry but the street
+ * leaves to its hash (0, as hashed). The street wears no dye, highlights, makeup, marks or studs: those are all 0.
  * The tattoos are the street's draw (streetTattoos) on the zones the wardrobe has, with the drawn ink only when one of
  * them is inked (else black, as before). A person whose draw inks a forearm rolls their sleeves, unless they wear a
  * coat (crowd.ts's street sleeve rule), and one of the skirt suit's whose draw inks the calf and the ankle goes
@@ -2138,10 +2154,10 @@ export function describeLook(look: Look): string[] {
 // --- Sections ---------------------------------------------------------------------------------------------------
 
 /**
- * The card's sections: every slot in exactly one, in the order the card shows them (skin first: the row people look
- * for first and most often cannot find in a character editor). Hearing devices and a prosthetic limb sit among the
- * ordinary rows, not in a section of their own. `shuffle` says whether the section may be shuffled (shuffleSection):
- * the skin and the build never are, since a random draw of a person's skin or body is not a choice of theirs.
+ * The card's sections: every slot in exactly one, in the order the card shows them, the skin first. Hearing devices
+ * and a prosthetic limb sit among the ordinary rows, not in a section of their own. `shuffle` says whether the section
+ * may be shuffled (shuffleSection): the skin and the build never are, since a random draw of a person's skin or body is
+ * not a choice of theirs.
  */
 export interface LookSection {
   readonly name: string
@@ -2166,24 +2182,90 @@ export function lookSection(name: string): LookSection | null {
 }
 
 /**
- * The rows a shuffle never moves, whatever section they are in: the ones that say who a person is, not what they wear
- * today (the body and its sliders, the skin and everything on it, a limb, hearing devices, headwear, facial hair).
+ * The rows a shuffle never moves, whatever section they are in: the body and its sliders, the skin and everything on
+ * it, a limb, hearing devices, facial hair, and headwear with its cloth (a hijab, a turban or a kippah is the wearer's
+ * own, and so is its colour).
  */
 export const LOOK_SHUFFLE_KEEPS: ReadonlySet<LookSlot> = new Set<LookSlot>([
-  ...LOOK_SECTIONS.filter((x) => !x.shuffle).flatMap((x) => x.slots), 'headwear', 'facialHair', 'hearing',
+  ...LOOK_SECTIONS.filter((x) => !x.shuffle).flatMap((x) => x.slots), 'headwear', 'headwearColour', 'facialHair', 'hearing',
 ])
 /**
- * The rows that only say how another row is worn, and the rows they follow: each shows on the card only while one of
- * its parents is on (a shade with no eye makeup, a metal with no stud, would be a row that changes nothing).
+ * The rows that only say how another row is worn, and the rows they follow: each is on the card only while one of its
+ * parents is on (a shade with no eye makeup, a metal with no stud, a cloth with no headwear, an ink with no design,
+ * would be a row that changes nothing).
  */
 export const LOOK_SLOT_PARENTS: Readonly<Partial<Record<LookSlot, readonly LookSlot[]>>> = Object.freeze({
-  highlightColour: ['highlight'], eyeShade: ['eyeMakeup'], blushPlace: ['blush'], scarTone: ['scar'], birthmarkTone: ['birthmark'], studMetal: ['earStuds', 'noseStud'],
+  highlightColour: ['highlight'], headwearColour: ['headwear'], eyeShade: ['eyeMakeup'], blushPlace: ['blush'], scarTone: ['scar'], birthmarkTone: ['birthmark'],
+  prostheticFinish: ['prosthetic'], tieStyle: ['tie'], frames: ['eyewear'], studMetal: ['earStuds', 'noseStud'], bagStyle: ['bag'],
+  tattooInk: ['tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooForearm', 'tattooForearmR', 'tattooCalf', 'tattooAnkleR'],
 })
-/** Whether a row changes what is seen on `look`: false for a follower (LOOK_SLOT_PARENTS) whose parents are all off. */
+/** The pieces of the head's own hair seen on `look`: its style's, less what the headwear covers. */
+const hairPiecesSeen = (look: Look): readonly HairPiece[] => {
+  const covers = headwearCovers(look.headwear)
+  return covers === 'all' ? [] : HAIR_STYLES[look.hairStyle].pieces.filter((piece) => covers === 'none' || BELOW_CROWN.has(piece))
+}
+/** Whether the ears are out on `look`: a hijab and a full rounded style cover them. */
+export const earsSeen = (look: Look): boolean => look.headwear !== HEADWEAR.hijab && !hairPiecesSeen(look).includes('volume')
+/** Whether a stud in the lobe is out: the ears are, and no headphones' cups are over them (earbuds leave the lobe bare). */
+export const studsSeen = (look: Look): boolean => earsSeen(look) && look.headphones !== HEADPHONES.overEar && look.headphones !== HEADPHONES.onEar
+/** The skirt suit's legs, and the ankle below cropped trousers and culottes, are seen; full-length trousers hide them. */
+const legsSeen = (look: Look): boolean => look.body === 3 || look.bottomCut === TROUSER_CUT.cropped || look.bottomCut === TROUSER_CUT.culottes
+/** A turtleneck, or a jacket or a coat closed to the neck, leaves no tie to see (TIELESS_CUTS). */
+const tieless = (look: Look): boolean => look.layer !== LAYER.shirt && TIELESS_CUTS.includes(look.cut)
+/**
+ * Whether a row has anything to act on in `look`: false where the thing it sets is not there at all (a jacket's cloth
+ * under shirt sleeves, a tie on a body that wears none, highlights on a bald head), and for a follower
+ * (LOOK_SLOT_PARENTS) whose parents are all off. The card shows no such row (lookRows.ts rowShown). A thing that is
+ * there and only covered keeps its row, which says so (lookCover).
+ */
 export function lookSlotActive(look: Look, slot: LookSlot): boolean {
+  switch (slot) {
+    // Under shirt sleeves the jacket is off, and its cut, cloth, weave, trim and lapel pin with it.
+    case 'cut': case 'top': case 'topWeave': case 'trim': case 'lapelPin': return look.layer !== LAYER.shirt
+    // A coat keeps its sleeves down: its own piece covers the arm.
+    case 'sleeves': return look.layer !== LAYER.coat
+    case 'legwear': return legsSeen(look)
+    // Only the suit wears a tie.
+    case 'tie': return look.body === 0
+    case 'tieStyle': return look.body === 0 && look.tie !== 0 && !tieless(look)
+    // An umbrella takes the cup's hand (lookMask).
+    case 'cup': return look.umbrella === UMBRELLA.none
+    // The curl pattern is painted on the hair and on a long beard, not on hair cropped close or laid in waves (crowd.ts hairPaint).
+    case 'curl': {
+      const { texture } = HAIR_STYLES[look.hairStyle]
+      return texture !== HAIR_TEXTURE.close && texture !== HAIR_TEXTURE.waves && (hairPiecesSeen(look).length > 0 || look.facialHair === FACIAL_HAIR.longBeard)
+    }
+    case 'highlight': return hairPiecesSeen(look).length > 0
+    case 'highlightColour': return hairPiecesSeen(look).length > 0 && look.highlight !== HIGHLIGHT.none
+    case 'studMetal': return look.noseStud !== NOSE_STUD.none || (look.earStuds !== EAR_STUDS.none && studsSeen(look))
+    case 'prostheticFinish': return look.prosthetic === PROSTHETIC.leftLeg || look.prosthetic === PROSTHETIC.rightLeg || look.prosthetic === PROSTHETIC.bothLegs ? legsSeen(look) : look.prosthetic !== PROSTHETIC.none
+  }
   const parents = LOOK_SLOT_PARENTS[slot]
   return parents === undefined || parents.some((p) => look[p] !== 0)
 }
+/**
+ * What keeps a row's choice from being seen on `look`, in the card's words, or null: the row stays, because hair under a
+ * hijab and studs behind a pair of headphones are still the person's to choose, and says why nothing shows. A tattoo
+ * zone's is tattooCover's.
+ */
+export function lookCover(look: Look, slot: LookSlot): string | null {
+  switch (slot) {
+    case 'hairStyle': return headwearCovers(look.headwear) === 'all' ? `the ${WARDROBE.headwear[look.headwear]} covers it` : null
+    case 'highlight': return look.highlight === HIGHLIGHT.ends && !hairPiecesSeen(look).some((piece) => HAIR_LENGTH_PIECES.includes(piece)) ? 'dipped ends show on longer hair' : null
+    case 'highlightColour': return look.highlight !== HIGHLIGHT.none && look.highlightColour === look.hairColour ? 'the hair is this colour already' : null
+    case 'earStuds': case 'hearing':
+      if (!earsSeen(look)) return look.headwear === HEADWEAR.hijab ? 'the hijab covers the ears' : 'this hair covers the ears'
+      return slot === 'earStuds' && !studsSeen(look) ? 'the headphones cover the ears' : null
+    case 'tie': return tieless(look) ? 'this cut closes to the neck, so no tie shows' : null
+    default: return isTattooZone(slot) ? tattooCover(look, slot) : null
+  }
+}
+/** Whether a row's choice is seen on `look`: it has something to act on and nothing covers it; an ink, where a design of it is. */
+const lookSlotSeen = (look: Look, slot: LookSlot): boolean => slot === 'tattooInk'
+  ? LOOK_SLOT_PARENTS.tattooInk!.some((zone) => look[zone] !== 0 && tattooCover(look, zone) === null)
+  : lookSlotActive(look, slot) && lookCover(look, slot) === null
+/** Whether a person could see the difference between two looks: a row that differs is seen on one of them (lookSlotSeen). */
+export const looksDiffer = (a: Look, b: Look): boolean => LOOK_SLOTS.some((slot) => a[slot] !== b[slot] && (lookSlotSeen(a, slot) || lookSlotSeen(b, slot)))
 
 /** How often a shuffle leaves an optional row empty: half the time, a tattoo zone three times in four (eight zones). */
 const SHUFFLE_NONE = Object.freeze({ row: 0.5, tattoo: 0.75 })
@@ -2210,8 +2292,10 @@ const draws = (seed: number): (() => number) => {
  * `look` with one section's rows drawn again from `seed` (pure: the same look, section and seed give the same look),
  * or null for a section that is not shuffled or a look outside the wardrobe. Every other section stays as it is, and
  * so do the kept rows (LOOK_SHUFFLE_KEEPS). An optional row is left empty half the time; the eye colour is always one
- * of the twelve and the left eye matches it but one time in fifty. The result always differs from `look` (the draw is
- * repeated from the next seed until it does), so pressing the button is never a press that did nothing.
+ * of the twelve and the left eye matches it but one time in fifty. Highlights are drawn so that they show: never in the
+ * hair's own colour, nor as dipped ends on hair with no length to dip. The result always differs from `look` in
+ * something a person could see (looksDiffer; the draw is repeated from the next seed until it does): a shade drawn for
+ * no eye makeup is no change, so pressing the button is never a press that did nothing.
  */
 export function shuffleSection(look: Look, section: string, seed: number): Look | null {
   const sec = lookSection(section)
@@ -2230,10 +2314,14 @@ export function shuffleSection(look: Look, section: string, seed: number): Look 
       else if (isTattooZone(slot) || SHUFFLE_OPTIONAL.has(slot)) out[slot] = r < (isTattooZone(slot) ? SHUFFLE_NONE.tattoo : SHUFFLE_NONE.row) ? 0 : 1 + Math.min(n - 2, Math.floor(pick * (n - 1)))
       else out[slot] = Math.min(n - 1, Math.floor(pick * n))
     }
-    // A left eye drawn the colour of the right is matching, said the one way.
-    if (out.irisLeft === out.iris) out.irisLeft = 0
+    // A left eye drawn the colour of the right is matching, said the one way (in the eyes' own section alone).
+    if (sec.slots.includes('irisLeft') && out.irisLeft === out.iris) out.irisLeft = 0
+    if (sec.slots.includes('highlight') && out.highlight !== HIGHLIGHT.none) {
+      if (out.highlight === HIGHLIGHT.ends && !HAIR_STYLES[out.hairStyle].pieces.some((piece) => HAIR_LENGTH_PIECES.includes(piece))) out.highlight = HIGHLIGHT.crown
+      if (out.highlightColour === out.hairColour) out.highlightColour = (out.highlightColour + 1) % lookOptions(body, 'highlightColour', out.layer).length
+    }
     const valid = validateLook(out)
-    if (valid !== null && LOOK_SLOTS.some((slot) => valid[slot] !== look[slot])) return valid
+    if (valid !== null && looksDiffer(valid, look)) return valid
   }
   return null
 }

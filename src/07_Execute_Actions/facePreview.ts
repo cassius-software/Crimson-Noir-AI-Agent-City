@@ -9,8 +9,8 @@
  * the sliders have shaped. A mark's rest place is moved as the skull's rings moved, and paint on a feature (the eyes,
  * the nose, a brow, an ear) as that feature's own rings did, so it stays on it at either end of a slider. The hair's
  * second colour is one linear gradient per hair piece: a stripe is an angle round the head, and an angle is a place
- * along the gradient, so nothing is ever clipped. describeFace() is the same picture in one sentence, for its text
- * alternative.
+ * along the gradient, so nothing is ever clipped. describeFace() and describeProfile() say the two pictures in words, for
+ * their text alternatives, with a sentence of their own for what only the street shows.
  *
  * Everything returned is in the picture's own space: the rig's metres with y negated (across, and down), ready to be
  * written into an SVG beside the rings' bands. Pure: no React, no three, no DOM.
@@ -24,7 +24,7 @@ import {
 import { FACE_NEUTRAL, HAIRLINE, PIECE, SHAPE_NEUTRAL, SLOT, faceRings, skullFront, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
 import {
   BLUSH_PLACE, DYED_BROW, DYE_FROM, EAR_STUDS, EYE_MAKEUP, FACIAL_HAIR, HAIR_LENGTH_PIECES, HAIR_STYLES, HEADPHONES, HEADWEAR, HEARING, HIGHLIGHT, LIP_FINISH,
-  LIP_FINISH_COVER, LOOK_PALETTE, LOOK_PIECE_BIT, NOSE_STUD, WARDROBE, bodyShapeOf, faceShapeOf, headwearCovers, lookOptions, lookSwatch, lookWears, shaderHash,
+  LIP_FINISH_COVER, LOOK_PALETTE, LOOK_PIECE_BIT, NOSE_STUD, WARDROBE, bodyShapeOf, earsSeen, faceShapeOf, headwearCovers, lookOptions, lookSwatch, lookWears, shaderHash, studsSeen,
   type Look, type LookBody, type LookSlot,
 } from '../03_Spawn_Agents/look.ts'
 
@@ -489,9 +489,6 @@ const EAR_DEPTH = 3.5
 const DEVICES: ReadonlySet<number> = new Set([PIECE.AID_L, PIECE.AID_R, PIECE.COIL_L, PIECE.COIL_R])
 const inSpan = (i: number, s: Span): boolean => i >= s[0] && i < s[1]
 
-/** Whether the ears are out: a full rounded style and a head scarf cover them. */
-const earsOut = (look: Look): boolean => !lookWears(look, PIECE.VOLUME) && !lookWears(look, PIECE.WRAP)
-
 /**
  * The rings a look wears, each with its paint, and the gradients they name. Three depths are set right on the way. From
  * the front, a full rounded style and a head scarf are open at the face under the hairline (their fronts are inside
@@ -503,7 +500,7 @@ function dressed(look: Look, view: FaceSide | 'front', rings: Rings, features: F
   const colours = faceColours(look)
   const front = restOfBody(look.body, false), side = restOfBody(look.body, true)
   const base = parseInt(colours.hair.slice(1), 16)
-  const ears = earsOut(look)
+  const ears = earsSeen(look)
   const gradients: FaceGradient[] = []
   const hair = new Map<number, { fill: string; gradient: string | null }>()
   const paintOf = (r: SilhouetteRing, i: number): { fill: string | null; gradient: string | null } => {
@@ -544,15 +541,13 @@ function dressed(look: Look, view: FaceSide | 'front', rings: Rings, features: F
 /** The look's marks and hair from the front. */
 export function frontOf(look: Look): FaceView {
   const rings = ringsOf(look, false), features = featuresOf(look.body)
-  return { ...dressed(look, 'front', rings, features), marks: frontMarks(look, rings, features, studsOut(look)), mirrored: false }
+  return { ...dressed(look, 'front', rings, features), marks: frontMarks(look, rings, features, studsSeen(look)), mirrored: false }
 }
 /** The look's head from one side, the person's left unless said: what is on that side of it. */
 export function profileOf(look: Look, side: FaceSide = 'left'): FaceView {
   const rings = ringsOf(look, true), features = featuresOf(look.body)
-  return { ...dressed(look, side, rings, features), marks: sideMarks(look, side, rings, features, studsOut(look)), mirrored: side === 'left' }
+  return { ...dressed(look, side, rings, features), marks: sideMarks(look, side, rings, features, studsSeen(look)), mirrored: side === 'left' }
 }
-/** Whether an ear stud can be seen: the ears are out, and no headphones' cups are over them (earbuds leave the lobe bare). */
-const studsOut = (look: Look): boolean => earsOut(look) && look.headphones !== HEADPHONES.overEar && look.headphones !== HEADPHONES.onEar
 
 /** Everything the card's face picture draws of a look, and the picture in words. */
 export const facePreview = (look: Look): FacePreview => ({ front: frontOf(look), profile: profileOf(look), description: describeFace(look) })
@@ -585,9 +580,12 @@ const listed = (parts: readonly string[]): string => {
   return parts.length < 2 ? last : `${parts.slice(0, -1).join(', ')}${last.includes(' and ') ? ',' : ' and'} ${last}`
 }
 
-/** The head's hair and what is over it: "short copper hair with wide violet streaks", "long black hair under a beanie", "a hijab over the hair", "a bald head". */
+/**
+ * The head's hair and what is over it: "short copper hair with wide violet streaks", "long black hair under a beanie",
+ * "a hijab over the hair", "a bald head". A kippah is paint on the crown, which the picture leaves to the street (streetWords).
+ */
 function hairWords(look: Look): string {
-  const over = look.headwear === HEADWEAR.none ? null : a(WARDROBE.headwear[look.headwear])
+  const over = look.headwear === HEADWEAR.none || look.headwear === HEADWEAR.kippah ? null : a(WARDROBE.headwear[look.headwear])
   const style = HAIR_STYLES[look.hairStyle]
   if (over !== null && headwearCovers(look.headwear) === 'all') return style.pieces.length === 0 ? over : `${over} over the hair`
   const under = over === null ? '' : ` under ${over}`
@@ -609,14 +607,55 @@ function hairWords(look: Look): string {
   return words + under
 }
 
+const sentence = (parts: readonly string[]): string => {
+  const words = listed(parts)
+  return `${words[0].toUpperCase()}${words.slice(1)}.`
+}
+/** What is worn on the head that the street paints and neither picture draws, as a second sentence, or nothing: " On the street also a kippah and a full beard." */
+function streetWords(look: Look): string {
+  const parts: string[] = []
+  if (look.headwear === HEADWEAR.kippah) parts.push(a(WARDROBE.headwear[HEADWEAR.kippah]))
+  if (look.facialHair !== FACIAL_HAIR.none && look.facialHair !== FACIAL_HAIR.longBeard) parts.push(look.facialHair === FACIAL_HAIR.stubble ? WARDROBE.facialHair[look.facialHair] : a(WARDROBE.facialHair[look.facialHair]))
+  return parts.length === 0 ? '' : ` On the street also ${listed(parts)}.`
+}
+/** The device on one ear in words, or null: the implant is the right ear's where there is one of each (look.ts HEARING). */
+function deviceOn(look: Look, side: FaceSide): string | null {
+  switch (look.hearing) {
+    case HEARING.aids: return 'a hearing aid'
+    case HEARING.implants: return 'a cochlear implant'
+    case HEARING.implant: return side === 'right' ? 'a cochlear implant' : null
+    case HEARING.implantAndAid: return side === 'right' ? 'a cochlear implant' : 'a hearing aid'
+    default: return null
+  }
+}
+
+/**
+ * The profile's picture in one plain sentence: the hair, the glasses, and what is on that ear and that side of the nose.
+ * The eyes, the makeup and the marks are the front view's to say, as they are its to draw (sideMarks).
+ */
+export function describeProfile(look: Look, side: FaceSide = 'left'): string {
+  const metal = lookOptions(look.body as LookBody, 'studMetal')[look.studMetal].name
+  const bit = side === 'left' ? EAR_STUDS.left : EAR_STUDS.right
+  const parts: string[] = [hairWords(look)]
+  if (look.facialHair === FACIAL_HAIR.longBeard) parts.push(a(WARDROBE.facialHair[look.facialHair]))
+  if (look.eyewear !== 0) parts.push('glasses')
+  if ((look.earStuds & bit) !== 0 && studsSeen(look)) parts.push(`${a(metal)} stud in the ear`)
+  if ((look.noseStud & bit) !== 0) parts.push(`${a(metal)} stud on the nose`)
+  const device = earsSeen(look) ? deviceOn(look, side) : null
+  if (device !== null) parts.push(device)
+  if (look.headphones !== HEADPHONES.none) parts.push(HEADPHONE_WORDS[look.headphones])
+  return sentence(parts)
+}
+
 /**
  * The face's picture in one plain sentence, for its text alternative: the hair, the eyes, the makeup, the marks and what
- * is worn on the face, each by its option's name and only where one is chosen. Left and right are the person's own.
+ * is worn on the face, each by its option's name and only where one is chosen. Left and right are the person's own. What
+ * the picture cannot draw and the street does (a kippah, a beard short of a long one) is said apart, in a second.
  */
 export function describeFace(look: Look): string {
   const option = (slot: LookSlot): string => lookOptions(look.body as LookBody, slot, look.layer)[look[slot]].name
   const parts: string[] = [hairWords(look)]
-  if (look.facialHair !== FACIAL_HAIR.none) parts.push(look.facialHair === FACIAL_HAIR.stubble ? option('facialHair') : a(option('facialHair')))
+  if (look.facialHair === FACIAL_HAIR.longBeard) parts.push(a(option('facialHair')))
 
   // The left eye follows the right unless it has a colour of its own; an eye the street colours is not named.
   const right = look.iris === 0 ? null : option('iris')
@@ -641,11 +680,10 @@ export function describeFace(look: Look): string {
 
   const metal = option('studMetal')
   // What is on an ear is said only where the ear is out.
-  if (look.earStuds !== EAR_STUDS.none && studsOut(look)) parts.push(look.earStuds === EAR_STUDS.both ? `${metal} studs in both ears` : `${a(metal)} stud in the ${option('earStuds')} ear`)
+  if (look.earStuds !== EAR_STUDS.none && studsSeen(look)) parts.push(look.earStuds === EAR_STUDS.both ? `${metal} studs in both ears` : `${a(metal)} stud in the ${option('earStuds')} ear`)
   if (look.noseStud !== NOSE_STUD.none) parts.push(`${a(metal)} stud on the ${option('noseStud')} of the nose`)
-  if (look.hearing !== HEARING.none && earsOut(look)) parts.push(HEARING_WORDS[look.hearing])
+  if (look.hearing !== HEARING.none && earsSeen(look)) parts.push(HEARING_WORDS[look.hearing])
   if (look.headphones !== HEADPHONES.none) parts.push(HEADPHONE_WORDS[look.headphones])
 
-  const words = listed(parts)
-  return `${words[0].toUpperCase()}${words.slice(1)}.`
+  return `${sentence(parts)}${streetWords(look)}`
 }

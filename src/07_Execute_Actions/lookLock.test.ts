@@ -18,12 +18,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
-import { LAYER, LOOK_PRESETS, LOOK_SLOTS, WARDROBE, lookFromSeed, lookOptions, withLookSlot, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LAYER, LOOK_PRESETS, LOOK_SECTIONS, LOOK_SLOTS, WARDROBE, lookFromSeed, lookOptions, looksDiffer, shuffleSection, withLookSlot, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import { TATTOO_MOTIFS, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { CATALOGUE, onSale, wearItem, type StoreItem } from './storeCatalog.ts'
 import {
-  FREE_SHOPS, HOW_WORN, LOCKED_LINES, LOOK_LOCKS, changeLookLocked, fitLook, heldBy, heldWords, holding, lockLabel, lockWords, wornFromShops, type Owns,
+  FREE_SHOPS, HOW_WORN, LOCKED_LINES, LOOK_LOCKS, changeLookLocked, fitLook, heldBy, heldWords, holding, lockLabel, lockWords, shuffleLocked, wornFromShops, type Owns,
 } from './lookLock.ts'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -146,6 +146,28 @@ test('the console: a held slot or garment refused in words naming the line, the 
   assert.deepEqual(preset.held.map((i) => i.name), ['Overcoat in navy', 'Silk tie', 'Leather briefcase'])
   assert.equal(changeLookLocked(plain, { kind: 'slot', slot: 'nope', value: '1' }, 1, nothing).error, changeLookLocked(plain, { kind: 'slot', slot: 'nope', value: '1' }, 1, everything).error, 'the wardrobe\'s own refusals pass through')
   assert.equal(changeLookLocked(plain, { kind: 'slot', slot: 'hairColour', value: '2' }, 1, nothing).look?.hairColour, 1)
+})
+
+test('a shuffle through the shops\' lock is still a press that changed something: a draw of nothing but held pieces is drawn again, from the seed alone', () => {
+  let redrawn = 0
+  for (const section of LOOK_SECTIONS.filter((x) => x.shuffle)) for (let seed = 0; seed < 150; seed++) {
+    const look = seed % 3 === 0 ? plain : { ...lookFromSeed(seed), sleeves: 1 }
+    const first = shuffleSection(look, section.name, seed)!
+    const got = shuffleLocked(look, section.name, seed, look, nothing)
+    assert.ok(got, `${section.name} ${seed}`)
+    assert.deepEqual(shuffleLocked(look, section.name, seed, look, nothing), got, 'the same draw twice')
+    assert.ok(looksDiffer(fitLook(got, look, look, nothing).look, look), `${section.name} ${seed}: what the shops leave is a change to see`)
+    if (looksDiffer(fitLook(first, look, look, nothing).look, look)) assert.deepEqual(got, first, 'the first draw, where it shows')
+    else redrawn++
+    // With everything bought there is nothing to put back: the plain shuffle.
+    assert.deepEqual(shuffleLocked(look, section.name, seed, look, everything), first)
+  }
+  assert.ok(redrawn > 0, 'some draws are only what the shops hold')
+  for (const own of ['skin', 'build', 'nowhere']) assert.equal(shuffleLocked(plain, own, 1, plain, nothing), null, `${own} is never shuffled`)
+  // The console's shuffle is the same one.
+  const said = changeLookLocked(plain, { kind: 'shuffle', section: 'tattoos', seed: 5 }, 3, nothing)
+  assert.ok(said.look !== null && looksDiffer(said.look, plain), said.error ?? 'a change to see')
+  assert.deepEqual(said.look, fitLook(shuffleLocked(plain, 'tattoos', 5, plain, nothing)!, plain, plain, nothing).look)
 })
 
 test('the lock\'s words: the shop and the price on the card, the 14A screen passes them all', () => {

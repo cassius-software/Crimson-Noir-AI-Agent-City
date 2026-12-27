@@ -1032,7 +1032,7 @@ export const LOOK_INK_ARGS = ['black', 'brick red', 'forest green', 'gold leaf',
 const LOOK_ACTIONS = ['build', 'code', 'face', 'forget', 'garment', 'preset', 'random', 'reset', 'save', 'saved', 'show', 'shuffle', 'wear'] as const
 /** The sections `look shuffle` draws again (03_Spawn_Agents/look.ts LOOK_SECTIONS' shuffled ones; the skin and the build never are). */
 export const LOOK_SHUFFLE_ARGS = ['accessories', 'clothes', 'face', 'hair', 'makeup', 'tattoos'] as const
-/** The colour names a look's named palettes offer (look.ts LOOK_COLOUR_NAMES), sorted: the eyes, the dyes, the lips, the eye shades, the blushes, the studs' metals. */
+/** The names two of a look's palettes offer (look.ts LOOK_COLOUR_NAMES), sorted, each for two rows: the eyes', and the dyes' with grey before them. */
 export const LOOK_EYE_ARGS = ['amber', 'black brown', 'blue', 'brown', 'dark brown', 'deep blue', 'green', 'grey', 'grey green', 'hazel', 'light blue', 'light brown'] as const
 export const LOOK_DYE_ARGS = ['blue', 'burgundy', 'copper', 'grey', 'platinum', 'rose', 'teal', 'violet'] as const
 /**
@@ -1903,6 +1903,13 @@ function tokenize(line: string): string[] | null {
   if (inWord) words.push(word)
   return words
 }
+
+/**
+ * `look save|wear|forget <name>` split at its blanks alone, or null for any other line: a saved look's name is the rest
+ * of the line as typed, so the apostrophe of `look save Mira's look` is a letter of it, not a quote left open. A name
+ * that starts with a quote is read as anywhere in the console.
+ */
+const savedLookLine = (line: string): string[] | null => (/^\s*look\s+(?:save|wear|forget)\s+[^\s"'][^"\\]*$/.test(line) ? line.trim().split(/\s+/) : null)
 
 type Handler = (args: string[], b: TerminalBridge, history: readonly string[], line: string, session: ReplSession | null) => CommandResult
 
@@ -3213,7 +3220,7 @@ export function run(input: string, bridge: TerminalBridge, history: readonly str
   // with a console command and holds an operator (a pipe, a redirection, a list) is the shell's too, and the shell
   // runs the console command inside it.
   if (os && head && !(head[1] !== 'echo' && Object.hasOwn(HANDLERS, head[1]) && !hasOperator(input))) return shellLine(os, input, bridge, session)
-  const words = tokenize(input)
+  const words = savedLookLine(input) ?? tokenize(input)
   if (!words) return fail('ash: syntax error: unterminated quoted string')
   if (!words.length) return { lines: [] }
   const [name, ...args] = words
@@ -3443,16 +3450,31 @@ export function scrubSecrets(history: string[], secrets: readonly string[]): voi
 }
 
 /**
- * Tab completion over the whole line: returns every full line that completes its last word, sorted
- * ('h' → hal, harness, help, history; 'hal pair ' → the three buses). Empty when nothing matches.
+ * Tab completion over the whole line: returns every full line that completes what is typed, sorted ('h' → hal,
+ * harness, help, history; 'hal pair ' → the three buses). The words are looked up as far as they open a list, and the
+ * rest of the line is one option begun, since an option may be several words ('look mole left ' → its three places on
+ * the left). Empty when nothing matches.
  */
 export function complete(prefix: string): string[] {
   const words = prefix.trimStart().split(/[ \t]+/)
-  const last = words[words.length - 1]
-  const head = prefix.slice(0, prefix.length - last.length)
-  const key = words.slice(0, -1).join(' ')
-  const options = words.length === 1 ? NAMES : Object.hasOwn(ARGS, key) ? ARGS[key] : []
-  return options.filter((o) => o.startsWith(last)).map((o) => head + o)
+  let opens = words.length - 1
+  while (opens > 0 && !Object.hasOwn(ARGS, words.slice(0, opens).join(' '))) opens--
+  if (opens === 0 && words.length > 1) return []
+  const options = opens === 0 ? NAMES : ARGS[words.slice(0, opens).join(' ')]
+  const typed = words.slice(opens).join(' ')
+  // The words that open the list, as they are on the line, blanks and all.
+  const head = new RegExp(String.raw`^\s*(?:[^ \t]+[ \t]+){${opens}}`).exec(prefix)?.[0] ?? ''
+  return options.filter((o) => o.startsWith(typed)).map((o) => head + o)
+}
+
+/**
+ * What the console prints of each completion when there are several: the line from its last blank on, so what is typed
+ * already is not said again ('look mole left ' → cheek, cheekbone, upper lip). A completion that rewrote the line (a
+ * quoted file name, given back escaped) is cut at its own last blank.
+ */
+export function completionNames(line: string, options: readonly string[]): string[] {
+  const typed = line.slice(0, line.lastIndexOf(' ') + 1)
+  return options.map((o) => o.slice(o.startsWith(typed) ? typed.length : o.lastIndexOf(' ') + 1))
 }
 
 /** The words after which a command name is expected, so Tab offers programs there, not files. */
@@ -3537,7 +3559,8 @@ export function completeLine(prefix: string, session: ReplSession | null = null)
     return [...names].sort().map((o) => head + shellWord(o))
   }
   const own = complete(prefix)
-  if (own.length) return own
+  // Nothing a look takes is a file.
+  if (own.length || /^\s*look\s/.test(prefix)) return own
   // The directory part stays as typed (so `~/` is still the home directory); a word begun in quotes is given back
   // escaped instead. What the file system adds is escaped, a directory's slash after it.
   const cut = word.text.lastIndexOf('/') + 1

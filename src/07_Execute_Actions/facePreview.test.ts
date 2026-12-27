@@ -20,12 +20,12 @@ import {
 } from '../03_Spawn_Agents/faceMarks.ts'
 import { FACE, FACE_NEUTRAL, PIECE, SHAPE_NEUTRAL, SLOT, faceRings } from '../03_Spawn_Agents/humanoid.ts'
 import {
-  DYED_BROW, HAIR, HEADPHONES, HEADWEAR, HIGHLIGHT, LIP_FINISH_COVER, LOOK_PALETTE, bodyShapeOf, faceShapeOf, lookFromSeed, lookOptions, lookSwatch, validateLook,
+  DYED_BROW, EAR_STUDS, HAIR, HEADPHONES, HEADWEAR, HEARING, HIGHLIGHT, LIP_FINISH_COVER, LOOK_PALETTE, NOSE_STUD, bodyShapeOf, faceShapeOf, lookFromSeed, lookOptions, lookSwatch, validateLook,
   type Look, type LookBody, type LookSlot,
 } from '../03_Spawn_Agents/look.ts'
 import { compileWgsl } from '../03_Spawn_Agents/wgslHost.ts'
 import {
-  NATURAL_HAIR_NAMES, STREET_IRIS, describeFace, faceColours, facePreview, frontOf, hairMix, profileOf, type FaceMark, type FaceRing, type FaceView,
+  NATURAL_HAIR_NAMES, STREET_IRIS, describeFace, describeProfile, faceColours, facePreview, frontOf, hairMix, profileOf, type FaceMark, type FaceRing, type FaceView,
 } from './facePreview.ts'
 
 /** The rows this picture was made for. */
@@ -354,7 +354,10 @@ test('describeFace() says what is chosen in one plain sentence', () => {
   says({ hairColour: colour('copper'), highlight: 2, highlightColour: colour('violet'), iris: indexOf('iris', 'green'), eyeMakeup: 3, lipColour: indexOf('lipColour', 'true red'), mole: 3, earStuds: 3, studMetal: 2 },
     'Short copper hair with wide violet streaks, green eyes, a winged line, true red lips, a mole on the left cheek and silver studs in both ears.')
   says({ hairStyle: HAIR.bald, iris: indexOf('iris', 'brown'), irisLeft: indexOf('irisLeft', 'blue') }, 'A bald head, a brown right eye and a blue left eye.')
-  says({ hairStyle: HAIR.long, hairColour: 0, headwear: HEADWEAR.beanie, irisLeft: indexOf('irisLeft', 'amber'), facialHair: 2 }, 'Long black hair under a beanie, a moustache and an amber left eye.')
+  says({ hairStyle: HAIR.long, hairColour: 0, headwear: HEADWEAR.beanie, irisLeft: indexOf('irisLeft', 'amber'), facialHair: 6 }, 'Long black hair under a beanie, a long beard and an amber left eye.')
+  // What the picture does not draw is not said to be in it: a moustache, a kippah.
+  says({ facialHair: 2, iris: indexOf('iris', 'green') }, 'Short dark brown hair and green eyes. On the street also a moustache.')
+  says({ hairStyle: HAIR.bald, headwear: HEADWEAR.kippah, facialHair: 5 }, 'A bald head. On the street also a kippah and a full beard.')
   says({ headwear: HEADWEAR.hijab, highlight: 1, highlightColour: 9, eyeMakeup: 4, eyeShade: 3, lipFinish: 1 }, 'A hijab over the hair, smoky eye makeup in plum and matte lips.')
   says({ hairStyle: HAIR.bald, headwear: HEADWEAR.flatCap }, 'A bald head under a flat cap.')
   says({ hairStyle: hair('box braids'), hairColour: 4, highlight: 6, highlightColour: colour('teal'), blush: 2, blushPlace: 1, scar: 2 }, 'Auburn box braids with dipped teal ends, peach blush along the cheekbones and a scar through the right brow.')
@@ -367,8 +370,28 @@ test('describeFace() says what is chosen in one plain sentence', () => {
   for (const slot of [...ROWS, 'hairStyle', 'hairColour', 'headwear', 'facialHair', 'hearing', 'headphones'] as LookSlot[]) for (let i = 0; i < count(slot); i++) {
     const words = describeFace(look({ highlight: 1, highlightColour: 9, eyeMakeup: 1, blush: 1, scar: 1, birthmark: 1, earStuds: 3, lipColour: 1, [slot]: i }))
     assert.doesNotMatch(words, BANNED, `${slot} ${i}: ${words}`)
-    assert.match(words, /^[A-Z][^.]+\.$/)
+    assert.match(words, /^[A-Z][^.]+\.( On the street also [^.]+\.)?$/)
     assert.doesNotMatch(words, / {2}|\ba [aeiou]|\ban [^aeiou]/)
+  }
+})
+
+test('the profile has words of its own: what is on that side of the head, and none of what only the front view draws', () => {
+  const says = (over: Partial<Look>, side: 'left' | 'right', words: string) => assert.equal(describeProfile(look(over), side), words)
+  const face: Partial<Look> = { mole: 4, scar: 2, birthmark: 1, blush: 1, eyeMakeup: 4, lipColour: 11, iris: 9 }
+  says({ ...face, earStuds: EAR_STUDS.right, noseStud: NOSE_STUD.left, studMetal: 2 }, 'left', 'Short dark brown hair and a silver stud on the nose.')
+  says({ ...face, earStuds: EAR_STUDS.right, noseStud: NOSE_STUD.left, studMetal: 2 }, 'right', 'Short dark brown hair and a silver stud in the ear.')
+  says({ ...face, eyewear: 1, hearing: HEARING.implantAndAid }, 'left', 'Short dark brown hair, glasses and a hearing aid.')
+  says({ ...face, eyewear: 1, hearing: HEARING.implantAndAid }, 'right', 'Short dark brown hair, glasses and a cochlear implant.')
+  says({ headwear: HEADWEAR.hijab, earStuds: EAR_STUDS.both, hearing: HEARING.aids }, 'left', 'A hijab over the hair.')
+  // Word for word against the drawing: a stud is said exactly where one is drawn, on either side of 200 looks.
+  for (let seed = 0; seed < 200; seed++) for (const side of ['left', 'right'] as const) {
+    const l = look({ ...lookFromSeed(seed), earStuds: seed % 4, noseStud: seed % 3, headphones: seed % 5 === 0 ? 1 : 0 })
+    const marks = profileOf(l, side).marks.map((m) => m.slot)
+    const words = describeProfile(l, side)
+    assert.equal(/stud in the ear/.test(words), marks.includes('earStuds'), words)
+    assert.equal(/stud on the nose/.test(words), marks.includes('noseStud'), words)
+    assert.doesNotMatch(words, BANNED)
+    assert.match(words, /^[A-Z][^.]+\.$/)
   }
 })
 

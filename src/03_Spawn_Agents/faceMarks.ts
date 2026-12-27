@@ -62,7 +62,7 @@ export const MOLE_COVER = 0.95
  * and its tilt from the horizontal in degrees (anticlockwise as seen facing the person's frame). Through the left
  * brow and the right (the brow's hair is parted along it), across the right of the forehead, across the bridge of
  * the nose, down the left cheek and the right (the upper end toward the nose), on the upper lip beside the centre and
- * across the chin: the places a face is most often cut by a fall or a knock.
+ * across the chin: places a face is commonly cut by accident. Which eight, and how long each line is, is judgement.
  */
 export interface ScarLine { readonly at: FacePoint; readonly length: number; readonly tilt: number }
 export const SCAR_LINES: readonly ScarLine[] = Object.freeze(([

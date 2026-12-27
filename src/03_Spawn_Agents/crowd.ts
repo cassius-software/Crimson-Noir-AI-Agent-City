@@ -598,7 +598,7 @@ export class CrowdView {
    * The figure word, the face word and the wardrobe word per agent (look.ts packFigure: the eight body sliders' steps;
    * packFace: the seven face sliders' steps and the hair style; packWardrobe: the layer, the trim and the scarf; read
    * only where the look word says a look is worn), then the rig slot word, then the genome's words 4 to 15 (look.ts
-   * packGenome: the skin word, the cloth word, the accessory word, and spare words that stay zero): FIGURE_QUADS quads, sixteen u32 per agent, written
+   * packGenome: the skin word to the marks word, and spare words that stay zero): FIGURE_QUADS quads, sixteen u32 per agent, written
    * beside the look word. Page-only like it: the worker's passes never bind it, the cull never reads it, no pedestrian
    * moves for it. One buffer for all of them: the vertex stage binds seven storage buffers already, of the eight
    * WebGPU promises every device.

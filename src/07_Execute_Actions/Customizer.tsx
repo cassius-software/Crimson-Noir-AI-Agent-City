@@ -31,7 +31,7 @@
  * nothing shows them what the wardrobe holds.
  */
 import {
-  Fragment, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  Fragment, createContext, memo, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type ReactNode, type RefObject,
 } from 'react'
 import { PIECE, SLOT, silhouetteRings, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
@@ -46,10 +46,11 @@ import { seedFromName } from '../05_Observe_Environment/profile.ts'
 import { SAVED_LOOK_SLOTS, SAVED_NAME_MAX, type SavedLook, type SavedLooks } from '../05_Observe_Environment/savedLooks.ts'
 import { PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity, type Roster } from '../08_Swarm/roster.ts'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
-import { describeFace, frontOf, profileOf, type FaceMark, type FaceRing, type FaceView as FaceDrawing } from './facePreview.ts'
+import { padLegend, rowKey, settleRow, standOn, usePadCard } from './cardNav.ts'
+import { describeFace, describeProfile, frontOf, profileOf, type FaceMark, type FaceRing, type FaceView as FaceDrawing } from './facePreview.ts'
 import { LookHistory, carried, historyKey, putPlace, sameLook } from './lookHistory.ts'
-import { fitLook, heldBy, heldWords, lockWords, wornFromShops, type Owns } from './lookLock.ts'
-import { endsNeedLength, optionNames, rowShown, sectionHint, shuffleWords, slotLabel, stepWords, viewOf, wholeLookWords, type PreviewView } from './lookRows.ts'
+import { fitLook, heldBy, heldWords, lockWords, shuffleLocked, wornFromShops, type Owns } from './lookLock.ts'
+import { coverWords, optionNames, rowShown, sectionHint, shuffleWords, slotLabel, stepWords, viewOf, wholeLookWords, type PreviewView } from './lookRows.ts'
 import { credits, type StoreItem } from './storeCatalog.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
 
@@ -97,8 +98,11 @@ const rememberSection = (name: string): void => { MEMORY.section = name }
 /** An agent's key among the histories ('you' is the player's), so an agent named You is still their own. */
 const agentKey = (name: string): string => `agent:${name}`
 
-/** Who the open tab dresses, and the saved looks: the same eight places in every tab. */
-const Dressing = createContext<{ readonly who: string; readonly saved: SavedLooks | null }>({ who: 'you', saved: null })
+/** What a pad's west button and shoulders ask of the open tab's editor. */
+interface PadHands { undo(): void; section(by: 1 | -1): void }
+
+/** Who the open tab dresses, the saved looks (the same eight places in every tab), and where its editor answers the pad. */
+const Dressing = createContext<{ readonly who: string; readonly saved: SavedLooks | null; readonly hands: RefObject<PadHands | null> | null }>({ who: 'you', saved: null, hands: null })
 
 const isBodySlider = (slot: LookSlot): slot is LookSlider => (LOOK_BODY_SLIDERS as readonly string[]).includes(slot)
 const isFaceSlider = (slot: LookSlot): slot is LookFaceSlider => (LOOK_FACE_SLIDERS as readonly string[]).includes(slot)
@@ -211,7 +215,7 @@ const UMBRELLA_FILL = '#141416'
 const wears = (look: Look, piece: number): boolean => lookWears(look, piece)
 
 const m = (v: number): string => (Math.round(v * 1000) / 1000).toString()
-/** The head is drawn six times as large, so its edges are kept to a tenth of a millimetre. */
+/** The head is drawn eight or nine times as large, so its edges are kept to a tenth of a millimetre. */
 const mm = (v: number): string => (Math.round(v * 10000) / 10000).toString()
 
 /** One band of a drawing: its corners, its colour, the key of the gradient that paints it instead (a hair's second colour), and its depth. */
@@ -303,10 +307,11 @@ function Mark({ mark, soft }: { mark: FaceMark; soft: string }) {
 }
 
 /**
- * One view of the head, six times the silhouette's scale: the skull and its hair, the features and the rims, as bands
- * like the body's, with the marks, the makeup and the studs between them at their own depths, framed on the skull (the
- * first head tube) from its chin to the top of the hair. The profile's rings face right; the person's left side faces
- * the other way, so it is drawn mirrored. Its gradients' ids are its own, or two pictures on one card would share them.
+ * One view of the head, about nine times the silhouette's scale from the front and eight in profile: the skull and its
+ * hair, the features and the rims, as bands like the body's, with the marks, the makeup and the studs between them at
+ * their own depths, framed on the skull (the first head tube) from its chin to the top of the hair. The profile's rings
+ * face right; the person's left side faces the other way, so it is drawn mirrored. Its gradients' ids are its own, or
+ * two pictures on one card would share them.
  */
 function FaceView({ view, paint, title, label, width }: { view: FaceDrawing; paint: readonly string[]; title: string; label: string; width: number }) {
   const id = useId().replace(/[^\w-]/g, '')
@@ -363,7 +368,7 @@ function FaceView({ view, paint, title, label, width }: { view: FaceDrawing; pai
 /** The face as the city will draw it: from the front and from the person's left, the face sliders and the hair style applied. */
 function Face({ look, t }: { look: Look; t: Theme }) {
   const paint = silhouettePaint(look)
-  const views = useMemo(() => ({ front: frontOf(look), side: profileOf(look), words: describeFace(look) }), [look])
+  const views = useMemo(() => ({ front: frontOf(look), side: profileOf(look), words: describeFace(look), sideWords: describeProfile(look) }), [look])
   return (
     <div className="flex items-end gap-3" data-row="face">
       <div className="flex min-w-0 flex-col items-center gap-1">
@@ -371,9 +376,31 @@ function Face({ look, t }: { look: Look; t: Theme }) {
         <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Face</span>
       </div>
       <div className="flex min-w-0 flex-col items-center gap-1">
-        <FaceView view={views.side} paint={paint} title="Profile" label={`Profile, from the left. ${views.words}`} width={148} />
+        <FaceView view={views.side} paint={paint} title="Profile" label={`Profile, from the left. ${views.sideWords}`} width={148} />
         <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Profile</span>
       </div>
+    </div>
+  )
+}
+
+/**
+ * A row of options, one of them worn. It is one stop for Tab, at the option worn (or the one the keyboard stands on);
+ * the arrow keys, Home and End go between its options, and Enter or Space wears the one they stand on (cardNav.ts).
+ */
+function Options({ label, className, children }: { label: string; className: string; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { settleRow(row.current) })
+  return (
+    <div
+      ref={row}
+      role="radiogroup"
+      aria-label={label}
+      className={className}
+      onFocus={() => settleRow(row.current)}
+      onBlur={(e) => { if (!row.current?.contains(e.relatedTarget)) settleRow(row.current, null) }}
+      onKeyDown={(e) => { if (rowKey(row.current, e)) { e.preventDefault(); e.stopPropagation() } }}
+    >
+      {children}
     </div>
   )
 }
@@ -504,7 +531,7 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
       </div>
       <div className="mb-2 flex items-start gap-3" data-row="tattoo-zone">
         <div className={label}>Zone</div>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Tattoo zone">
+        <Options label="Tattoo zone" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {CARD_ZONES.map((z) => {
             const on = z.slot === zone
             const inked = worn[z.slot] > 0
@@ -526,23 +553,23 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
               </button>
             )
           })}
-        </div>
+        </Options>
       </div>
       <div className="mb-2 flex items-start gap-3" data-row="tattoo-family">
         <div className={label}>Design family</div>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Design family">
+        <Options label="Design family" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <button type="button" role="radio" aria-checked={family === null} onClick={() => set(zone, 0)} className={pill(family === null)}>none</button>
           {TATTOO_FAMILIES.map((name, f) => (
             <button key={name} type="button" role="radio" aria-checked={family === f} onClick={() => { if (family !== f) set(zone, firstOpen(f)) }} className={pill(family === f)}>
               {name}
             </button>
           ))}
-        </div>
+        </Options>
       </div>
       {family !== null && (
         <div className="mb-2 flex items-start gap-3" data-row="tattoo-design">
           <div className={label}>Design</div>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Design">
+          <Options label="Design" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {TATTOO_BY_FAMILY[family].map((id, k) => {
               const line = designLocks[k]
               return (
@@ -551,7 +578,7 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
                 </button>
               )
             })}
-          </div>
+          </Options>
         </div>
       )}
       {note(zone, designLocks.filter((l): l is StoreItem => l !== null))}
@@ -716,7 +743,7 @@ function Chevron({ open }: { open: boolean }) {
 const typesText = (el: Element | null): boolean =>
   el instanceof HTMLElement && (el.isContentEditable || el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== 'range'))
 
-/** A second press of Shuffle within this many milliseconds is the first one's double press. */
+/** A second press of the same Shuffle within this many milliseconds is the first one's double press. */
 const SHUFFLE_PAUSE = 500
 
 /**
@@ -730,7 +757,7 @@ const SHUFFLE_PAUSE = 500
  */
 function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed: number; onChange(look: Look): void; owns?: Owns | null; t: Theme }) {
   const body = worn.body as LookBody
-  const { who, saved } = useContext(Dressing)
+  const { who, saved, hands } = useContext(Dressing)
   const history = historyOf(who)
   const ids = useId()
   // The history is no state of React's: a step that leaves the look as it is (a saved look renamed) redraws the card itself.
@@ -740,7 +767,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
   const [view, setView] = useState<PreviewView>(viewOf(MEMORY.section))
   /** What the card last said it did, and where it says it: under the presets, or by a section's Shuffle. */
   const [said, setSaid] = useState<{ at: string; text: string } | null>(null)
-  const shuffledAt = useRef(-Infinity)
+  const shuffled = useRef({ section: '', at: -Infinity })
   /** A code being typed to wear, and why the last one was refused. */
   const [code, setCode] = useState('')
   const [refused, setRefused] = useState(false)
@@ -811,9 +838,9 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
   /** One section drawn again: worn as any whole look is, and what it did said beside the button. */
   const shuffle = (section: LookSection) => {
     const now = pressedAt()
-    if (now - shuffledAt.current < SHUFFLE_PAUSE) return
-    shuffledAt.current = now
-    const next = shuffleSection(worn, section.name, randomSeed())
+    if (shuffled.current.section === section.name && now - shuffled.current.at < SHUFFLE_PAUSE) return
+    shuffled.current = { section: section.name, at: now }
+    const next = owns ? shuffleLocked(worn, section.name, randomSeed(), kept, owns) : shuffleSection(worn, section.name, randomSeed())
     if (!next) return
     const fit = wearAll(next, `shuffle ${section.name}`)
     // Said here, where the person is looking, not under the presets.
@@ -821,11 +848,19 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
     const did = sameLook(fit.look, worn) ? `Nothing changed in the ${section.name}.` : shuffleWords(fit.look, section.name)
     setSaid({ at: section.name, text: fit.held.length ? `${did} The shops still hold: ${heldWords(fit.held)}.` : did })
   }
-  // Opening a section folds the one before it, which may have stood above: its head is brought back into view.
+  // Opening a section folds the one before it, which may have stood above, and its rows may open past the foot of the
+  // card: its head is brought into view, then as much of it as there is room for.
   const opened = useRef<string | null>(null)
+  /** The section was opened with a pad's shoulder: its head takes the focus, which may have gone with the rows before. */
+  const byPad = useRef(false)
   useLayoutEffect(() => {
-    if (opened.current !== null) document.getElementById(`${ids}-${opened.current}-head`)?.scrollIntoView({ block: 'nearest' })
+    const section = opened.current === null ? null : document.getElementById(`${ids}-${opened.current}-head`)?.closest('section')
+    section?.firstElementChild?.scrollIntoView({ block: 'nearest' })
+    section?.scrollIntoView({ block: 'nearest' })
+    const head = byPad.current ? section?.querySelector<HTMLElement>('[data-section-head]') : null
+    if (head) standOn(head)
     opened.current = null
+    byPad.current = false
   }, [open, ids])
   const unfold = (name: string) => {
     setSaid(null)
@@ -835,6 +870,15 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
     setOpen(name)
     setView(viewOf(name))
   }
+  // What the pad's west button and shoulders do, for as long as this editor is the open tab's.
+  useImperativeHandle(hands, () => ({
+    undo: () => go('undo'),
+    section: (by) => {
+      const at = LOOK_SECTIONS.findIndex((s) => s.name === open)
+      byPad.current = true
+      unfold(LOOK_SECTIONS[at < 0 ? (by > 0 ? 0 : LOOK_SECTIONS.length - 1) : (at + by + LOOK_SECTIONS.length) % LOOK_SECTIONS.length].name)
+    },
+  }))
   const set = (slot: LookSlot, value: number) => choose(withLookSlot(worn, slot, value), slot)
   /** The lock line under row `row`: the shops of its locked options, or what the card said there last. */
   const lockLine = (row: string, lines: readonly StoreItem[]) => <LockLine lines={lines} note={note?.row === row ? note.text : null} t={t} />
@@ -852,6 +896,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
     const names = optionNames(body, slot, worn.layer)
     const current = worn[slot]
     const locks = options.map((_, i) => (i === current ? null : lockOf(withLookSlot(worn, slot, i))))
+    const covered = coverWords(worn, slot)
     // Swatches keep 8px between them (they are smaller than a pill); a row of nothing else has a label as tall as one.
     const swatches = options.some((o) => o.hex !== null)
     const swatchesOnly = options.every((o) => o.hex !== null)
@@ -862,7 +907,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             {slotLabel(slot, body, worn.layer)}
             {options[current].hex !== null && <span className="font-normal tracking-normal normal-case" data-chosen>{names[current]}</span>}
           </div>
-          <div className={`flex min-w-0 flex-1 flex-wrap items-center ${swatches ? 'gap-2' : 'gap-1.5'}`} role="radiogroup" aria-label={slotLabel(slot, body, worn.layer)}>
+          <Options label={slotLabel(slot, body, worn.layer)} className={`flex min-w-0 flex-1 flex-wrap items-center ${swatches ? 'gap-2' : 'gap-1.5'}`}>
             {options.map((o, i) => {
               const on = i === current
               const line = locks[i]
@@ -908,10 +953,10 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                 </button>
               )
             })}
-          </div>
+          </Options>
         </div>
         {lockLine(slot, locks.filter((l): l is StoreItem => l !== null))}
-        {slot === 'highlight' && endsNeedLength(worn) && <p className={`ms-[92px] mb-2 text-[11px] leading-snug ${t.muted}`} data-hint="ends">Dipped ends show on longer hair.</p>}
+        {covered && <p className={`ms-[92px] mb-2 text-[11px] leading-snug ${t.muted}`} data-hint="covered">{covered}</p>}
       </Fragment>
     )
   }
@@ -919,7 +964,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
   const slotRow = (slot: LookSlot) => {
     if (!rowShown(worn, slot)) return null
     // The tattoos are one section, headed where the first zone's row would be: the zones and the ink have no rows of their own.
-    if (slot === 'tattooHand') return <TattooSection key={slot} worn={worn} set={set} ink={optionRow('tattooInk')} lockOf={(zone, id) => lockOf(withLookSlot(worn, zone, id))} note={lockLine} t={t} />
+    if (slot === 'tattooHand') return <TattooSection key={slot} worn={worn} set={set} ink={rowShown(worn, 'tattooInk') && optionRow('tattooInk')} lockOf={(zone, id) => lockOf(withLookSlot(worn, zone, id))} note={lockLine} t={t} />
     if (isTattooSlot(slot)) return null
     const options = lookOptions(body, slot, worn.layer)
     const current = worn[slot]
@@ -950,7 +995,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
           <Fragment key={slot}>
             <div className="mb-2 flex items-start gap-3" data-row="build">
               <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Build</div>
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Build">
+              <Options label="Build" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                 {LOOK_BUILDS.map((b) => (
                   <button
                     key={b.name}
@@ -963,7 +1008,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                     {b.name}
                   </button>
                 ))}
-              </div>
+              </Options>
             </div>
             {row}
           </Fragment>
@@ -976,7 +1021,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
           <Fragment key={slot}>
             <div className="mb-2 flex items-start gap-3" data-row="face-shape">
               <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Face shape</div>
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Face shape">
+              <Options label="Face shape" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                 {LOOK_FACE_SHAPES.map((f) => (
                   <button
                     key={f.name}
@@ -989,7 +1034,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                     {f.name}
                   </button>
                 ))}
-              </div>
+              </Options>
             </div>
             {row}
           </Fragment>
@@ -1010,7 +1055,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
         <Fragment key={slot}>
           <div className="mb-2 flex items-start gap-3" data-row="garment">
             <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Garment</div>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Garment">
+            <Options label="Garment" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {garments.map(({ g, next, line }) => (
                 <button
                   key={g.name}
@@ -1026,7 +1071,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   {line && <><LockGlyph />{' '}</>}{g.name}{line && <span className="ml-1">· {credits(line.price)}</span>}
                 </button>
               ))}
-            </div>
+            </Options>
           </div>
           {lockLine('garment', garments.flatMap(({ line }) => (line ? [line] : [])))}
           {pills}
@@ -1041,7 +1086,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
         <Fragment key={slot}>
           <div className="mb-2 flex items-start gap-3" data-row="lowerGarment">
             <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>{worn.body === 3 ? 'Skirts' : 'Trousers'}</div>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label={worn.body === 3 ? 'Skirts' : 'Trousers'}>
+            <Options label={worn.body === 3 ? 'Skirts' : 'Trousers'} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {LOOK_LOWER_GARMENTS.filter((g) => lowerGarmentFits(worn, g)).map((g) => (
                 <button
                   key={g.name}
@@ -1054,7 +1099,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   {g.name}
                 </button>
               ))}
-            </div>
+            </Options>
           </div>
           {pills}
         </Fragment>
@@ -1209,11 +1254,11 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       </p>
       <div className="mt-3 flex items-start gap-3">
         <div className={`${LABEL} ${label}`}>Pronouns</div>
-        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" role="radiogroup" aria-label="Pronouns">
+        <Options label="Pronouns" className="flex min-w-0 flex-1 flex-wrap gap-1.5">
           {PRONOUNS.map((p) => (
             <button key={p} type="button" role="radio" aria-checked={id.pronouns === p} onClick={() => change('pronouns', p)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.pronouns === p ? t.pillOn : t.pill}`}>{p}</button>
           ))}
-        </div>
+        </Options>
       </div>
       <div className="mt-2 flex items-start gap-3">
         <div className={`${LABEL} ${label}`}>Role</div>
@@ -1232,11 +1277,11 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       <div className="mt-2 flex items-start gap-3">
         <div className={`${LABEL} ${label}`}>Voice</div>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Voice profile">
+          <Options label="Voice profile" className="flex flex-wrap gap-1.5">
             {VOICE_PROFILES.map((p) => (
               <button key={p.name} type="button" role="radio" aria-checked={id.voice === p.name} title={p.blurb} onClick={() => change('voice', p.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${id.voice === p.name ? t.pillOn : t.pill}`}>{p.name}</button>
             ))}
-          </div>
+          </Options>
           <form onSubmit={(e) => { e.preventDefault(); if (voiceText.trim()) change('voice', voiceText) }} className="flex items-center gap-1.5">
             <input
               value={voiceText}
@@ -1275,7 +1320,9 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
   /** Which tab: the player ('you'), or an agent by name. */
   const [tab, setTab] = useState<string>('you')
   const who = tab !== 'you' && roster && agents.some((a) => a.name === tab) ? agentKey(tab) : 'you'
-  const dressing = useMemo(() => ({ who, saved: saved ?? null }), [who, saved])
+  const hands = useRef<PadHands | null>(null)
+  const dressing = useMemo(() => ({ who, saved: saved ?? null, hands }), [who, saved])
+  const pad = usePadCard(cardRef, visible, { close: onClose, undo: () => hands.current?.undo(), section: (by) => hands.current?.section(by) })
   const [newName, setNewName] = useState('')
   const [newRefused, setNewRefused] = useState<string | null>(null)
 
@@ -1337,8 +1384,8 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
             <div className="text-base font-semibold leading-tight">{current ? current.name : 'Your look'}</div>
             <p className={`mt-1 text-[12px] leading-snug ${t.muted}`}>
               {current
-                ? 'One of your own agents. Everything here is what the city already wears; their look is worn the moment they are hired.'
-                : 'Everything here is what the city already wears. Each change is worn at once: your eye never sees itself, but your shadow and everyone else do.'}
+                ? 'One of your own agents, dressed from the city\'s own wardrobe. Their look is worn the moment they are hired.'
+                : 'All of it is from the city\'s own wardrobe, and each change is worn at once: your eye never sees itself, but your shadow and everyone else do.'}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] ${t.pill}`}>×</button>
@@ -1379,7 +1426,12 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
           </Dressing.Provider>
         </div>
 
-        <div className={`flex justify-end border-t px-5 py-3 ${t.rule}`}>
+        <div className={`flex items-center justify-end gap-3 border-t px-5 py-3 ${t.rule}`}>
+          {pad && (
+            <p className={`flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0.5 text-[11px] leading-snug ${t.muted}`} data-pad-legend>
+              {padLegend(pad).map((l) => <span key={l.word}><b className="font-semibold text-noir-titanium-100">{l.buttons}</b> {l.word}</span>)}
+            </p>
+          )}
           <button type="button" onClick={onClose} className={t.primary} data-action="done">Done</button>
         </div>
       </aside>

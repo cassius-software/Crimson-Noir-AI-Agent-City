@@ -20,7 +20,7 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { InstancedMesh, MeshStandardNodeMaterial } from 'three/webgpu'
-import { LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_FIELD, LOOK_NONE, LOOK_PRESETS, LOOK_V2_SLOTS, LOOK_V3_SLOTS, LOOK_V4_SLOTS, LOOK_WORDS, lookFromSeed, packFace, packFigure, packLook, upgradeFaceLook, upgradeFigureLook, upgradeLegacyLook, validateLook, type Look, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LAYER, LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_FIELD, LOOK_NONE, LOOK_PRESETS, LOOK_V2_SLOTS, LOOK_V3_SLOTS, LOOK_V4_SLOTS, LOOK_WORDS, TROUSER_CUT, lookFromSeed, lookSlotActive, packFace, packFigure, packLook, upgradeFaceLook, upgradeFigureLook, upgradeLegacyLook, validateLook, withLookSlot, type Look, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import { faceHair, faceScar, faceSkin } from '../03_Spawn_Agents/crowdFace.ts'
 import { tattoo, tattooZones } from '../03_Spawn_Agents/crowdTattoo.ts'
 import { TATTOO_BY_FAMILY, TATTOO_FAMILIES, TATTOO_FRAMES, TATTOO_LEG_ZONES, TATTOO_SLEEVE, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
@@ -479,11 +479,17 @@ test('app: the player\'s look is kept under its own key, worn on agent 0 from th
   assert.match(card, /data-row="build"/)
   // The accessory word's rows: the pin goes with the jacket under shirt sleeves, the frames with the glasses; the
   // silhouette's rims wear the frames' finish, the black as before.
-  // (The rules of which rows show are lookRows.ts's rowShown, asked before any row is drawn; lookRows.test.ts runs them.)
+  // (The rules of which rows show are look.ts's lookSlotActive, through lookRows.ts's rowShown, asked before any row is
+  // drawn; lookRows.test.ts and look.test.ts run them.)
   const rows = read('./lookRows.ts')
   assert.match(card, /const slotRow = \(slot: LookSlot\) => \{\n\s*if \(!rowShown\(worn, slot\)\) return null/)
-  assert.match(rows, /if \(worn\.layer === LAYER\.shirt && \([^\n]*slot === 'lapelPin'\)\) return false/, 'no pin row under shirt sleeves')
-  assert.match(rows, /if \(slot === 'frames' && worn\.eyewear === 0\) return false/, 'no frames row without glasses')
+  assert.ok(rows.includes('export const rowShown = (worn: Look, slot: LookSlot): boolean => lookSlotActive(worn, slot)'), 'one rule, the catalogue\'s')
+  const shirtSleeves = withLookSlot(LOOK_PRESETS[0].look, 'layer', LAYER.shirt)!
+  assert.equal(lookSlotActive(shirtSleeves, 'lapelPin'), false, 'no pin row under shirt sleeves')
+  assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'eyewear', 0)!, 'frames'), false, 'no frames row without glasses')
+  // What covers a choice is said under its row, in one place for every row.
+  assert.ok(card.includes('const covered = coverWords(worn, slot)'))
+  assert.match(card, /\{covered && <p className=\{`[^`]*`\} data-hint="covered">\{covered\}<\/p>\}/)
   assert.ok(card.includes('out[SLOT.FRAME] = hex6(FRAME_FINISH[look.frames].reduce((n, c) => n * 256 + Math.round(255 * c), 0))'), 'the finish rounded to the nearest byte: the black is #0d0d0e (look.test.ts)')
   // What the card prints (its string literals and JSX text) keeps the house's words.
   for (const src of [card, rows, read('./lookHistory.ts')]) {
@@ -530,14 +536,14 @@ test('the card\'s undo and saved looks: every change of the look is a step, take
   assert.match(editor, /const fit = fitted\(next\)\n\s*history\.wore\(words, worn, fit\.look, \{ mark \}\)/, 'what was worn, not what was asked')
   assert.ok(editor.includes("fitted(way === 'undo' ? carried(worn, s.after, s.before) : carried(worn, s.before, s.after))"), 'a step back passes the lock too')
   assert.ok(editor.includes('const fit = wearAll(next, `shuffle ${section.name}`)'))
-  assert.ok(editor.includes('if (now - shuffledAt.current < SHUFFLE_PAUSE) return'))
+  assert.ok(editor.includes('if (shuffled.current.section === section.name && now - shuffled.current.at < SHUFFLE_PAUSE) return'), 'a double press is one shuffle, and another section\'s Shuffle is never one')
   assert.match(card, /const SHUFFLE_PAUSE = 500\n/)
   before(editor, 'typesText(at)', 'e.preventDefault()', 'a key typed in a field is the field\'s')
   assert.ok(editor.includes("window.addEventListener('keydown', onKey, true)"), 'before the game sees it')
   assert.ok(editor.includes('aria-disabled={label === null || undefined}'), 'off, but still in the keyboard\'s path')
   // The saved looks: none without the store, the same store in every tab, Replace asked once.
   assert.ok(editor.includes('{saved && ('))
-  assert.ok(card.includes('const dressing = useMemo(() => ({ who, saved: saved ?? null }), [who, saved])'))
+  assert.ok(card.includes('const dressing = useMemo(() => ({ who, saved: saved ?? null, hands }), [who, saved])'))
   assert.ok(card.includes('if (asking === slot) keep(slot)\n    else setAsking(slot)'))
   const app = read('../App.tsx')
   assert.match(app, /<Customizer\n(?:\s+\w+=\{[^\n]*\}\n)*\s+saved=\{savedLooks\}\n/)
@@ -553,7 +559,7 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   // The zones the wardrobe has slots for, the section at the first, no row for any zone or the ink.
   assert.ok(card.includes('const CARD_ZONES = TATTOO_ZONES.filter((z) => (LOOK_SLOTS as readonly string[]).includes(z.slot))'))
   assert.ok(card.includes("const isTattooSlot = (slot: LookSlot): boolean => slot === 'tattooInk' || CARD_ZONES.some((z) => z.slot === slot)"))
-  before(card, "if (slot === 'tattooHand') return <TattooSection key={slot} worn={worn} set={set} ink={optionRow('tattooInk')} lockOf={(zone, id) => lockOf(withLookSlot(worn, zone, id))} note={lockLine} t={t} />", 'if (isTattooSlot(slot)) return null', 'the section takes the first zone\'s place before the rows are dropped')
+  before(card, "if (slot === 'tattooHand') return <TattooSection key={slot} worn={worn} set={set} ink={rowShown(worn, 'tattooInk') && optionRow('tattooInk')} lockOf={(zone, id) => lockOf(withLookSlot(worn, zone, id))} note={lockLine} t={t} />", 'if (isTattooSlot(slot)) return null', 'the section takes the first zone\'s place before the rows are dropped')
   before(card, 'if (isTattooSlot(slot)) return null', 'if (isSlider(slot)) {', 'dropped before a row is built')
   assert.equal(TATTOO_ZONES[0].slot, 'tattooHand', 'the first zone heads the section')
   // The ink is the card's own swatch row (the slot row every colour slot draws), inside the section.
@@ -563,7 +569,9 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.ok(section.includes('{ink}'))
   // Three radiogroups of buttons, no select or field: switch scanning offers every button and presses it, and would
   // take a select for a typed field (scanning.ts).
-  for (const name of ['Tattoo zone', 'Design family', 'Design']) assert.ok(section.includes(`role="radiogroup" aria-label="${name}"`), name)
+  for (const name of ['Tattoo zone', 'Design family', 'Design']) assert.ok(section.includes(`<Options label="${name}" `), name)
+  assert.match(card, /function Options\([^\n]*\n[\s\S]{0,300}role="radiogroup"\n\s*aria-label=\{label\}/, 'an Options row is a radiogroup named by its label')
+  assert.equal(card.match(/role="radiogroup"/g)?.length, 1, 'the only one: every row of options is one stop for Tab')
   assert.ok(section.includes('role="group" aria-label="Tattoos"'))
   assert.doesNotMatch(section, /<select|<input|<option|onKeyDown/)
   assert.equal(section.match(/<button\b/g)?.length, 4, 'zone, none, family, design')
@@ -594,9 +602,10 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.ok(rows.includes("case 'sleeves': return 'Sleeves'"))
   assert.ok(rows.includes("case 'legwear': return 'Legs'"))
   // A coat keeps its sleeves down, so the sleeves' row is gone under one (look.ts tattooCover says the same in words).
-  assert.ok(rows.includes("if (slot === 'sleeves' && worn.layer === LAYER.coat) return false"))
+  assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'layer', LAYER.coat)!, 'sleeves'), false)
   // Full-length trousers hide the legs, so the Legs row shows for the skirt suit and below cropped trousers and culottes.
-  assert.ok(rows.includes("if (slot === 'legwear' && worn.body !== 3 && worn.bottomCut !== TROUSER_CUT.cropped && worn.bottomCut !== TROUSER_CUT.culottes) return false"))
+  const legsOn = (body: number, cut: number): boolean => lookSlotActive(withLookSlot(withLookSlot(LOOK_PRESETS[0].look, 'body', body)!, 'bottomCut', cut)!, 'legwear')
+  assert.deepEqual([legsOn(0, TROUSER_CUT.straight), legsOn(0, TROUSER_CUT.cropped), legsOn(0, TROUSER_CUT.culottes), legsOn(3, 0)], [false, true, true, true])
   // The captions promise what this wardrobe shows, no more: rolled sleeves for the forearms, bare or sheer legs for the rest.
   assert.ok(section.includes("Shown on you in the city and in a shop's mirror. Forearms need rolled sleeves; the calf and the ankle bare or sheer legs."))
   assert.doesNotMatch(card + rows, /calves|thigh|knee tattoo/i, 'one calf, one ankle: no zone the wardrobe lacks')
@@ -605,7 +614,7 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.ok(card.includes('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both.'))
   // The umbrella takes the cup's hand: under one the Cup row is gone (look.ts lookMask leaves a chosen cup off), and the
   // outline's box widens to an open canopy's reach, the plain box when nothing passes it.
-  assert.ok(rows.includes("if (slot === 'cup' && worn.umbrella !== 0) return false"))
+  assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'umbrella', 1)!, 'cup'), false)
   // The heel stands the outline up as the street stands the body (humanoid.ts heelPose), from both sides.
   assert.ok(card.includes('front: silhouetteRings(body, shape, false, look.bottomCut, coat, look.heel).filter(keep),'))
   assert.ok(card.includes('side: silhouetteRings(body, shape, true, look.bottomCut, coat, look.heel).filter(keep),'))

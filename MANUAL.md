@@ -78,6 +78,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Browse a shop (on foot inside a storefront) | E (a car in reach keeps E for its door), or B | south face button | tap the Browse chip |
 | Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door), or B | south face button (with no car near) | tap the For sale or Furnish chip |
 | Open the Garage (at the wheel of a car that stands still) | B, or click the Garage chip | menu button, then Garage | tap the Garage chip, or Menu: Garage |
+| Open your wardrobe | **Look** on Sloane's chip | menu button, then Your look | Menu: Your look, or **Look** on Sloane's chip |
 | Handbrake | Space | east face button | Handbrake |
 | Right the car | R | north face button | Reset |
 | Ping (mark a spot or a person where you look) | Q, or the middle mouse button | right shoulder button | Ping |
@@ -196,7 +197,7 @@ and moved with no button held, and as a drag with the mouse free.
   wakes, or a pair of triggers on a four-axis pad, is read as a stick and can turn or spin the view.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
-  holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
+  holds the touch Menu's items (Console, Your look, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
   Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
@@ -1892,7 +1893,7 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   they cannot drift), the ninth hair colour the shader mixes in, and the sliders' steps. The height is 32 steps from 1.50 m to 2.05 m; mass, muscle,
   shoulders, hips, leg length, posture and the seven face sliders are sixteen steps each; the head and the age
   eight. The module ships no colour, piece or body of its own, so nothing stored, typed or shared can dress anyone
-  in anything the crowd does not wear today: `validateLook` accepts nothing but an object with those slots, each
+  in anything outside this catalogue: `validateLook` accepts nothing but an object with those slots, each
   within its body's options (the genome's later slots, vitiligo, freckles, the accessory word's four, the tattoo
   word's five, the sleeves, the forearms, the legs, the calf, the ankle, the highlights, the makeup, the marks and the
   studs among them, may be left out and read as none). A
@@ -1954,7 +1955,8 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   brown, brown, deep blue, light brown, green, blue, grey, hazel, amber, grey green, light blue), after the one the
   street's hash gives; a **Left eye** row gives the left eye (the person's own left) a colour of its own. The **Hair
   colour** row holds the eight natural colours, grey, and seven dyes: platinum, copper, burgundy, rose, violet, blue
-  and teal. A dye is on the head's hair alone and does not grey with the age; the brows and the beard stay dark brown.
+  and teal. A dye is on the head's hair alone and does not grey with the age; the brows and the beard under one are a
+  very dark brown, which does, as natural hair would.
   A **Highlights** row lays a second colour, any of the sixteen from the **Highlight colour** row, over any style:
   streaks (twenty-two round the head), wide streaks (ten), front pieces (the two locks beside the face), split (the
   left half), crown (the top, fading at the temples) and dipped ends (the lower part of a longer style, fading in). The
@@ -1965,8 +1967,9 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   chestnut, berry, wine, plum) with a **Lip finish** (satin, matte, gloss, each with its own sheen and cover); an **Eye
   makeup** row (none, soft wash, upper line, winged line, smoky) with an **Eye shade** (black, dark brown, copper, plum,
   deep blue, forest green, lilac), drawn round the eye where the eyes' slider has set it; and a **Blush** row (none, soft
-  pink, peach, rose, coral, berry) with a **Blush place** (the apples of the cheeks, the cheekbones, or across the nose
-  and cheeks). The same rows are on every body, and each starts at none. A blush is first dimmed to no more than twice
+  pink, peach, rose, coral, berry) with a **Blush placement** (the apples of the cheeks, the cheekbones, or across the nose
+  and cheeks). The same rows are on every body, and the lip colour, the eye makeup and the blush each start at none. A
+  blush is first dimmed to no more than twice
   the skin's own brightness and laid on a little more strongly where the skin is deeper, so every one of the five shows
   on all eighteen tones and none turns to chalk. At the console: `look lipColour wine`, `look eyeMakeup winged line`.
 - **A mole, a scar, a birthmark and studs.** A **Mole** row (none, or one on either side of the upper lip, either cheek,
@@ -1983,7 +1986,7 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   [docs/research/character-options.md](docs/research/character-options.md). At the console: `look mole right upper
   lip`, `look scar left brow`, `look birthmark left cheek`, `look earStuds both`, `look studMetal rose gold`.
 - **Facial hair, hearing devices and prosthetics.** A **Facial hair** row (none, stubble, moustache, goatee, short
-  beard, full beard, long beard) paints the face in the hair's colour, greying with the hair; the long beard is a
+  beard, full beard, long beard) paints the face in the hair's natural colour, greying with the age; the long beard is a
   shape of its own below the chin. A **Hearing devices** row (none, hearing aids, cochlear implant, cochlear implants,
   implant and aid) puts a hearing aid behind the ear, or a cochlear implant's processor behind the ear with its coil
   on the side of the head; on the near body only, the far body is too small to show them. A **Prosthetic** row (none,
@@ -2177,23 +2180,37 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   clothes, accessories and tattoos. A closed section says in a few words what is chosen in it. The sliders are sliders
   (the height read in metres), named options a segmented control, colours swatches from the crowd's palettes with the
   chosen one's name in words beside them (`07_Execute_Actions/lookRows.ts`), and the tattoos a zone, a design family, a
-  design and the ink (see Tattoos). A row that would change nothing on this look is not there: the jacket's and the
-  trim's under shirt sleeves, a scar's tone without a scar, an eye shade without eye makeup.
+  design and the ink (see Tattoos). A cloth the tailor sells goes by the tailor's word for it (camel, sand, cornflower).
+  A row with nothing to act on is not there: the jacket's and the trim's under shirt sleeves, a tie's on a body that
+  wears none, a scar's tone without a scar, an eye shade without eye makeup. One whose choice is only covered stays, and
+  says what covers it: the hair under a hijab, a stud behind headphones, dipped ends on a short cut.
   A picture of the look stands over the rows, of the head or of the body, whichever the open section is seen on, with
   two buttons to see the other. The body is a silhouette from the front and from the left (the body's own rings after
   the sliders, in the look's colours, the coat and the scarf among them; the tie, the bag and the hose keep the street's
-  own colours, and the trim's lines are the street's alone, its row shows the cloth). The head is its own rings six
-  times as large, from the front and in profile from the left, with the hair style, the features and the glasses drawn
-  as the street draws them: under the hairline the hair sits behind the face from the front and covers the side of the
+  own colours, and the trim's lines are the street's alone, its row shows the cloth). The head is its own rings, some
+  nine times as large from the front and eight in profile from the left, with the hair style, the features and the
+  glasses drawn as the street draws them: under the hairline the hair sits behind the face from the front and covers the side of the
   head back from the temple in profile. On it are the eyes' colours, the makeup, the marks, the studs and the hair's
-  second colour, from the numbers the street is painted with (`07_Execute_Actions/facePreview.ts`), and a sentence that
-  says the same to a screen reader. On a tall enough card the picture stays in view while the rows scroll, and a control
+  second colour, from the numbers the street is painted with (`07_Execute_Actions/facePreview.ts`). Each of the two has
+  a sentence of its own that says to a screen reader what is drawn in it, and the front one adds what only the street
+  paints (a kippah, a beard short of a long one). On a tall enough card the picture stays in view while the rows scroll, and a control
   reached by the keyboard is never brought up under it. Every change is worn at once, and the picture moves before the
   shadow shows it. Esc, the close button or Done puts the card away.
+- **The card by keyboard and by gamepad** (`07_Execute_Actions/cardNav.ts`). A row of options is one stop for Tab, at the
+  option worn; the arrow keys, Home and End go between its options, and Enter or Space wears the one they stand on, so
+  passing over an option never wears it. On a gamepad the d-pad or the stick goes to the control that stands beside,
+  above or below, in whatever lines the card's width has wrapped the rows to, and slides a slider; a yellow ring marks
+  where it stands. With both hands south chooses, west undoes, the shoulders open the section before and after, and
+  east, start or the right trigger puts the card away; with the left hand the left trigger chooses, the left shoulder
+  undoes and start puts it away; with the right hand south or the right trigger chooses, west or the right shoulder
+  undoes, and east or start puts it away. Select brings the on-screen keys, for a saved look's name or a code. The
+  card's foot names the buttons as they are printed on the pad in use. While the card is open it has player 1's pads
+  (the microphone's mute aside), so nobody walks off and no car door opens behind it, and the city has them again once
+  every button is let go.
 - **Shuffle, undo and saved looks.** Hair, face, makeup, clothes, accessories and tattoos each have a Shuffle button,
-  which draws that section again and says what it drew. It never moves what says who a person is rather than what they
-  wear today: the skin and the build have no such button, and headwear, facial hair and hearing devices stay as they
-  are in every shuffle. Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd on a Mac) hold the last fifty steps of
+  which draws that section again, until something a person could see has changed, and says what it drew. The skin and
+  the build have no such button, and headwear and its colour, facial hair and hearing devices stay as they are in every
+  shuffle. Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd+Z and Cmd+Shift+Z on a Mac) hold the last fifty steps of
   each person dressed for as long as the page stays open (`07_Execute_Actions/lookHistory.ts`). A step taken back changes
   only the rows it had changed, so a coat bought in between stays on. The saved looks are the eight places the console's
   `look save` fills: each kept look shows its face, its name in a field (letters, digits, spaces, hyphens and
@@ -2630,10 +2647,11 @@ maximised stood scrolled up at an older line until the next Enter.
   `shoeFinish`, `heel`, `tie`, `tieStyle`, `scarf`, `lapelPin`, `eyewear`, `frames`, `headphones`, `watch`, `bag`, `bagStyle`, `cup`, `umbrella`, `tattooHand`, `tattooHandR`, `tattooNeck`,
   `tattooNape`, `tattooInk`, `sleeves`, `tattooForearm`, `tattooForearmR`, `legwear`, `tattooCalf`, `tattooAnkleR`; a height takes a step or metres, `look height 1.80`; a tattoo zone a design's name, which
   Tab completes, `look tattooHand compass rose`, or `none`), `look preset <name>` one of the eight presets,
-  `look code XXXXX-XXXXX-XXXXX` a shared look (an old eight-symbol code still reads), `look random [<seed>]` the
+  `look code XXXXXXX-XXXXXXX-XXXXXXX-XXXXXXX` a shared look, with its tail where it has one (the shorter codes of before
+  still read), `look random [<seed>]` the
   look the hash gives some other number, `look shuffle <section> [<seed>]` a new draw of one section and nothing else
   (`hair`, `face`, `makeup`, `clothes`, `accessories` or `tattoos`; never the skin or the build), `look save [<name>]`
-  the look you wear into one of eight places, `look saved` what they hold, `look wear <name|number>` one of them on,
+  the look you wear into one of eight places (the name is the rest of the line, an apostrophe and all), `look saved` what they hold, `look wear <name|number>` one of them on,
   `look forget <name|number>` one of them gone, and
   `look reset` the look your own seed gives (see The character customizer). Every value is checked against the
   wardrobe, and against the shop locks: a slot or a garment a shop sells and you have not bought is refused in the

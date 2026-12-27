@@ -204,7 +204,7 @@ html[data-contrast='high'] [class*='animate-pulse'] {
     outline-color: #ffd400;
   }
 }
-[data-scan] {
+[data-pad-here], [data-scan] {
   outline: 4px solid #ffd400 !important;
   outline-offset: 3px !important;
   box-shadow: 0 0 0 7px rgba(0, 0, 0, 0.6);

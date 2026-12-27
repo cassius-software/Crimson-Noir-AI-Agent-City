@@ -265,7 +265,8 @@ export function commandSkill(name: string, args: readonly string[]): number {
     case 'time': return any ? OPTICS : -1
     case 'xr': return head === 'vr' || head === 'ar' ? OPTICS : -1
     case 'record': return head === 'start' ? OPTICS : -1
-    case 'look': return any && head !== 'show' ? COMMERCE : -1
+    // Putting something on earns; a look read, listed, put by or forgotten (`show`, `saved`, `save`, `forget`) does not.
+    case 'look': return any && !['show', 'saved', 'save', 'forget'].includes(head) ? COMMERCE : -1
     case 'car': return any && head !== 'show' && head !== 'parts' && head !== 'style' ? COMMERCE : -1
     default: return -1
   }
