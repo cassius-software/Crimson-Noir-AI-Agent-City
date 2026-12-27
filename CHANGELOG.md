@@ -109,8 +109,36 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     it and behind a bar with Reload and Later where someone has. A page from before pages could say so is loaded
     again by the worker (`tools/web/pwa.mjs` `inPage`, `renew`).
   What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
-  checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
-  owner's phone is the test.
+  checks in headless Chrome. What it does not: how any of it sounds on a real phone. The owner has heard it since,
+  and found it too loud and broken up: the next entry.
+- **The city is no longer too loud, and no longer breaks up.** Its first listener (the owner, 2026-12-26) found it
+  both. Each cause was measured on the page as it was published.
+  - *Too loud.* Measured as broadcasters measure loudness (ITU-R BS.1770), the mixer above brought a phone to -17
+    LUFS in a quiet street and to -8 flat out at the wheel, where a broadcast programme sits at -23 and the game
+    industry's recommendation for something held in the hand is -18. The volume stood before the leveller, which gave
+    most of it back: half the volume took 3 dB off a drive. And the leveller pushed the whole street down at every
+    chirp of a walk signal. It is gentler and slower to act now (`LEVEL`), the volume comes after it and half of it is
+    12 dB less whatever plays, and the first press brings the city up softly. A phone comes to -28 in a quiet street
+    and -15 flat out, headphones and full speakers to -31 and -19 (they had -23 and -12). Six speakers, which had no
+    leveller and reached -3, share one for all six and come to -31 and -18.
+  - *Broken up, by the work.* The city's sound took 21 to 27 % of a server's 2.3 GHz core. A sound worked out too
+    late is a gap: with the page's sound held to a quarter of such a core, about what a phone's small one gives,
+    Chrome counted 378 gaps on a walk, more than half of it silent. Three of the parameters of every placed sound
+    were left to be read for each sample, which is seven to seventeen times the work, and voices with no car were
+    worked out all the same, in silence. All of the sound now takes 6 to 9 %. Android starts with a lighter grade of
+    it, at 2.5 to 5 % (three cars with a voice, two beds of the crowd, no echoes off the facades, a short room), and
+    any device that turns out to lose sound is given less of it as it plays, a grade at a time (`GRADES`, `WATCH`).
+    `?sound=full`, `?sound=light` and `?sound=least` choose; `audio` and the sound check's report say which it is.
+  - *Broken up, by the picture's pace.* Every level, place and rev was set once a drawn frame and was there long
+    before the next, so a page at five frames a second gave every sound a stair to climb. A value now goes in a line
+    that arrives as the next frame is due (`PACE`). In Firefox, whose listener can only be set at once, the whole city
+    jolted with every frame; its sounds are now placed against the head, and move smoothly.
+  - *Room for a voice.* While a line is spoken through the city's mixer (a person's in the street, a provider's voice)
+    the city steps back, 9 dB on foot and 12 in a car, and comes back once they have been quiet for a moment; what is
+    said no longer passes the leveller or the driver's own cabin. `Soundscape.makeRoom` does the same for a voice that
+    sounds elsewhere; the browser's own voice, a peer's and the open microphone are to be joined to it next.
+  What was measured is the real sound graph, rendered offline in Chrome from frames logged on the running page, and the
+  running page itself in headless Chrome. What was not: how it sounds on a phone. The owner's is the test.
 - **The sound check opens on a first visit, and a beep nobody played is not called silent.** `?soundcheck` was read
   only by the city's own shell, so a browser new to the city showed the onboarding's questions and no check, and the
   first walk after them speaks its lines aloud, over the beeps. On a visit that asks for the check neither is shown

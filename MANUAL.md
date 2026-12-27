@@ -274,6 +274,9 @@ and moved with no button held, and as a drag with the mouse free.
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
 | `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
 | `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
+| `?sound=full` | Play all of the city's sound whatever the device. The default everywhere but Android (see Spatial audio, Light enough to play) |
+| `?sound=light` | Play a lighter version of it: fewer cars and people with a voice of their own, no echoes, a short room. The default on Android |
+| `?sound=least` | Play the least that is still a street: two cars, one bed of the crowd, no room |
 | `?soundcheck` | Open the sound check over the city as it starts, on a first visit too (the onboarding and the first walk wait for the next one): a beep played four ways, a question after each, and a report of what the device says. Closed, a Sound check button on the HUD opens it again (see Spatial audio, Sound check) |
 | `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
 | `?output=quick` | Ask the browser for the fast kind of sound output. The default everywhere else |
@@ -5217,7 +5220,8 @@ HRTF-panned sources:
   no caption. Before it, a street with no car near was silent.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
-- **Driving:** inside a car, the exterior is muffled.
+- **Driving:** inside a car, the exterior is muffled, and so is a voice in the street; one in the car, or in your ear,
+  is not.
 - **Recruits:** a short two-note cue plays where someone you asked over stands.
 - **Pings:** a short two-note cue (C6, G6) plays where a ping landed, on the recruitment cue's voices.
 - **Speech:** what a tethered person says (`say`) comes from their head, and follows them as they walk.
@@ -5241,27 +5245,72 @@ HRTF-panned sources:
   in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
   worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
   shadow with a depth (see Vehicles, Car sound, Behind the buildings).
-- **Loud enough to hear** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of decibels quieter
-  than a cabin with its engine running, and a loudspeaker has no such range to give. Until 2026-12-24 the city on
-  foot reached the output about 54 dB under full level (the mean; its peaks 39 under), which no phone plays and
-  few rooms let through: the sound's state read `running` and there was nothing to hear. Between the master and
-  the limiter there is now a leveller, a compressor with a low threshold (50 dB under full level), a 4 to 1
-  ratio and slow ears (50 ms in, 0.8 s out): it brings the quiet passages up, as an ear settles into a quiet
-  street, and leaves the loud ones about where they were. A phone's or a tablet's own speaker plays next to
-  nothing under a few hundred hertz, so there (Android and iOS; `?speaker=small` anywhere) the lows under 110 Hz
-  are taken off before the leveller, which would otherwise hold everything down for a rumble nobody hears, and
-  the result is lifted by 6 dB; `?speaker=full` is for headphones on a phone. Six speakers have no leveller (the
-  node takes two channels): their master is trimmed up by 8 dB instead. Measured in Chrome on the page's own
-  meter, which reads what leaves the limiter (a desktop's full voicing; a phone's small one in brackets): a
-  quiet street where the city starts 32 dB under full level as a mean (26), where it was 54 to 55; five or six
-  cars near 27 to 28 (21 to 22), where it was 42; at the wheel with the engine idling 19 (13), where it was 23
-  to 24; driving flat out 14 with peaks 5 under (9, peaks 2 under), no sample over full level. `audio` in the
-  console prints
-  that reading (`output -30 dB (peak -18)`) whenever the sound runs, and on every change the browser job turns the
-  sound on in its `desktop` and `lite` scenarios and fails unless the mean of twelve readings is 42 dB under full
-  level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is no longer taken for sound. What it
-  is not: heard by a person on a real phone from here. The numbers are a headless browser's; how it sounds on a
-  given speaker is that speaker's owner's to say.
+- **Loud enough to hear, and no louder** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of
+  decibels quieter than a cabin with its engine running, and a loudspeaker has no such range to give. Until
+  2026-12-24 the city on foot reached the output about 54 dB under full level, which no phone plays and few rooms
+  let through; the voicing that cured that was too loud for its first listener, who said so on 2026-12-26. Between
+  the city's sounds and the volume stands a leveller, a compressor that always works (from 60 dB under full level),
+  gently (2.5 to 1) and slowly (50 ms in, 0.8 s out): it brings the street up and the engine down as an ear settles
+  into a place, and a walk signal no longer pushes the whole street down at every chirp, as it did under the 4 to 1
+  one before. The volume comes after it, so half the volume is 12 dB less of whatever plays; it used to come before,
+  where the leveller gave most of that back (half the volume took 3 dB off a drive). A phone's or a tablet's own
+  speaker plays next to nothing under a few hundred hertz, so there (Android and iOS; `?speaker=small` anywhere) the
+  lows under 110 Hz are taken off before the leveller, which would otherwise hold everything down for a rumble
+  nobody hears, and the result comes out 3 to 4 dB louder than elsewhere; `?speaker=full` is for headphones on a
+  phone. Six speakers share one leveller: it listens to the city folded into two channels, unheard, and what it takes
+  off is taken off all six alike. The first press brings the city up over about a second, not at once. Measured as
+  broadcasters measure loudness (ITU-R BS.1770, over 0.4 s, in LUFS), on frames logged from the running page and
+  rendered offline in Chrome, at the volume the city starts with; in brackets, what it was before:
+
+  | | A quiet street | Eight cars passing: the middle, the loudest | Idling at the wheel | Driving flat out |
+  |---|---|---|---|---|
+  | Headphones and full speakers | −31 (−23) | −25, −18 (−19, −14) | −28 (−18) | −19 (−12) |
+  | A phone's own speaker | −28 (−17) | −22, −13 (−13, −9) | −25 (−12) | −15 (−8) |
+  | Six speakers | −31 (−27) | −27, −21 (to −8) | −29 (−18) | −18 (−3) |
+
+  For scale: a broadcast programme sits at −23 (EBU R 128), and the game industry's own recommendation is −23 for a
+  console at home and −18 for something held in the hand. `audio` in the console prints the page's own meter, which
+  reads what leaves the limiter (`output -36 dB (peak -24)` in a quiet street), whenever the sound runs, and on every change the browser
+  job turns the sound on in its `desktop` and `lite` scenarios and fails unless the mean of twelve readings is 42 dB
+  under full level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is not taken for sound. What it
+  is not: heard by a person from here. The numbers are a headless browser's; how it sounds on a given speaker is that
+  speaker's owner's to say.
+- **Smooth on a slow page** (`audio.ts` `Knob`, `PACE`, `SoundClock`). Every level, place and rev is set by the loop
+  that draws the picture, so a page that draws five frames a second sets them five times a second. A value that closes
+  in on the next one is there in a tenth of a second and then waits: a stair in every sound at once, and a city that
+  stutters along with its picture. Where passes come slower than 45 a second a value now goes in a straight line that
+  arrives as the next pass is due, and the next line starts where that one ends. Places go in lines at every pace, the
+  listener's too, so a sound that rides along keeps its distance: Chromium works a glide on a parameter it reads once
+  a block out step by step, one step a read, and the listener's is read once for every panner. The time that passed is
+  taken from the sound's own clock, bridged by the wall's between two buffers of a steady output. Firefox gives its
+  listener no parameters, only a call that sets it at once, so there every sound is placed against the head instead
+  (as on a split screen), and its panners move smoothly. Measured on a drive at five frames a second: the engine's
+  note stands still for 18 % of the time, where it stood for 36 % (at sixty frames it is 20 %, between two blocks).
+- **Light enough to play** (`audio.ts` `GRADES`, `WATCH`; `speakers.ts` `soundGrade`). A browser works a page's sound
+  out on one thread, a few milliseconds ahead of the speaker, and what comes too late is a gap. The city took 21 to
+  27 % of a server's 2.3 GHz core. A phone's small cores have less than that to give: with the page's sound held to a
+  quarter of such a core, on a walk, Chrome counted 378 gaps, more than half of the walk silent, while the state read
+  `running` and the meter a good level. Most of it was work nobody could hear. A panner's six parameters must all be
+  read once a block, or Chromium works the panner out again for every sample while anything moves, and the three that
+  say which way a source faces had been left as they come (seven times the work of a panner that follows a head,
+  seventeen of one that weighs left against right); the same goes for a filter's four; and a voice with no car now
+  leaves the graph instead of being silent in it. All of the sound takes 6 to 9 % now. Android starts with a `light`
+  grade of it, 2.5 to 5 %: three cars with a voice instead of five, two beds of the crowd instead of four, no echoes off
+  the facades, a room's tail of 0.45 s at most in one channel, and on its own speaker sounds weighed left against
+  right, since such a speaker cannot play what a head's filtering adds. Any other device starts with all of it, and
+  one that turns out to lose sound is given less as it plays: every second the lost time is read (the browser's own
+  count where it keeps one, the sound's clock held against the wall's elsewhere), and 30 ms or more twice running
+  takes it a grade down, to `light` and then to `least` (two cars, one bed, no room), fading what goes. It does not
+  come back up until the page is loaded again. `?sound=full`, `?sound=light` and `?sound=least` choose the start,
+  `audio` in the console names the grade when it is not the whole, and the sound check's report always does.
+- **Room for a voice** (`audio.ts` `ASIDE`, `Soundscape.makeRoom`). While somebody speaks, the city steps back: 9 dB on
+  foot, 12 in a car, within a quarter of a second, and it comes back over about a second once they have been quiet for
+  a third of one, so a pause between two sentences does not swing it to and fro. What is said to you does not pass the
+  city's leveller, the step aside or the cabin's own muffling (a voice in the street is behind the car's glass, one in
+  the car or in your ear is not); the volume and the limiter apply to it. The same goes for the cues, a check's chime
+  and the sound check's beep. So far a line spoken through the city's own sound (`Soundscape.speak`: a person's in the
+  street, a provider's voice) makes room by itself; the browser's own voice, a peer's and the open microphone are to be
+  joined to it next.
 - **Fast and steady outputs** (`speakers.ts` `outputKind`, `OUTPUT_HINT`; `Soundscape.setOutputKind`). A page asks
   the browser for a sound output with a hint, and on Android the hint decides which output of the phone plays it.
   In Chromium's source (`third_party/blink/renderer/modules/media/audio/audio_device_factory.cc`,
@@ -5292,8 +5341,8 @@ HRTF-panned sources:
   1. as a video plays: a sound file through a media player;
   2. a new sound output of the fast kind, with nothing of the city in it;
   3. a new sound output of the steady kind, the same;
-  4. through the city's own mixer (`Soundscape.beep`: the master, so the switch, the volume, the leveller and the
-     limiter apply, and the city's own output);
+  4. through the city's own mixer (`Soundscape.beep`: the switch, the volume and the limiter apply, and it leaves by
+     the city's own output);
   5. and 6. a new output of the city's kind and the city's mixer again, with the microphone released first. These
      two are taken only where they can tell anything: steps 2, 3 and 4 were all not heard and the microphone was
      open.
@@ -5873,14 +5922,16 @@ is no sample of any real car in the city.
   only where the line from your head to the image strikes a wall, not the mouth of a cross street, and nothing
   stands in either leg. There is none at a crossing or on open ground, for a car in another street, off a wall more
   than a quarter of a second away, or in the driver's seat; from the camera behind your own car there is. It is
-  heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone.
+  heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone, and so
+  does a device that plays a lighter grade of the sound (Android's: see Spatial audio, Light enough to play).
 - **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
   brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
 - **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
   Chrome for twenty-nine scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
   switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block, a coupe revved and
-  driven between facades with their echoes and without) and its levels and spectra read. Nobody has listened to it on
-  a speaker or a headset yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
+  driven between facades with their echoes and without) and its levels and spectra read. Its first listener, on
+  2026-12-26, found the city too loud and broken up (both since put right: see Spatial audio); what an ear makes of the
+  engines themselves nobody has said yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
   both down, so how well it stands out there is for an ear to say; in the Garage it measures 12 to 20 dB over the
   idle. A door is heard only for a car that has a voice, the cars the city parks never start or stop by themselves,
   and a build's exhaust is heard only on the car you take.

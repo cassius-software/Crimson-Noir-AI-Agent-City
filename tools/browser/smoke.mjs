@@ -2011,7 +2011,7 @@ function fitOff(t) {
 /**
  * The level the city's sound must reach at the output on a street with little on it, in dB under full level: the mean
  * of SOUND_READINGS readings of the page's own meter (engine.audio.level(): what leaves the limiter), a quarter of a
- * second apart. Such a street measures about -30 on a desktop and -26 on a phone. The city nobody could hear
+ * second apart. Such a street measures about -36 on a desktop and -33 on a phone. The city nobody could hear
  * (2026-12-23: its state read "running" for as long as anyone looked, at about 54 dB under full level) fails by twelve.
  */
 const SOUND_FLOOR_DB = -42
@@ -2031,7 +2031,7 @@ async function soundHeard(p, name, small, kind) {
   check(running, `${name}: turned on at the console, the sound runs`, open ? lastLine(on) : 'the console did not open')
   const readings = []
   if (running) {
-    // The air fades in and the leveller settles in the first two seconds.
+    // The city comes up softly: it is all there within two seconds.
     await new Promise((r) => setTimeout(r, 2500))
     for (let i = 0; i < SOUND_READINGS; i++) {
       await new Promise((r) => setTimeout(r, 250))
