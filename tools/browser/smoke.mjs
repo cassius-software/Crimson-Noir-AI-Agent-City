@@ -6377,8 +6377,8 @@ const IN_FIREFOX = {
    * The city started in Firefox as the page itself would have it on a computer (Medium), then at the lightest profile and
    * at the highest tier, multisampled: each time it stands, no shader the page made is refused by Firefox's compiler
    * (SHADER_WORDS), the crowd moves (its kernels run in a worker, on a device of its own), and a picture of the page is
-   * of a city, not of one colour. The refusal this was written for (one line of the crowd's far tweed, a mix of two
-   * literals) stopped all three.
+   * of a city, not of one colour. The refusal this was written for (one line of the crowd's far tweed, a mix of numbers
+   * alone) put a card in the city's place at Medium and at Ultra; at Lite the city stood, with four shaders refused.
    */
   async engine(firefox, origin) {
     for (const [tier, query] of [['Medium', ''], ['Lite', '&lite=1'], ['Ultra', '&quality=4&msaa=1']]) {
