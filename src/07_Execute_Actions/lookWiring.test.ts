@@ -477,18 +477,18 @@ test('app: the player\'s look is kept under its own key, worn on agent 0 from th
   assert.match(card, /^(?:\/\/[^\n]*\n)*\/\*\*\n \* Why does this file exist\?[\s\S]*What breaks if it is removed\?/, 'the header (after the licence lines)')
   assert.match(card, /from '\.\.\/03_Spawn_Agents\/look\.ts'/)
   assert.doesNotMatch(card, /engine\.ts|three\/|simProtocol|bridge\.ts/, 'the card knows only the wardrobe model')
-  for (const name of ['LOOK_PRESETS', 'lookOptions', 'lookFromSeed', 'formatLookCode', 'parseLookCode', 'withLookSlot', 'LOOK_BODY_SLIDERS', 'LOOK_FACE_SLIDERS', 'bodyShapeOf', 'silhouetteRings', 'frontOf', 'profileOf', 'describeFace']) assert.ok(card.includes(name), name)
+  for (const name of ['LOOK_PRESETS', 'lookOptions', 'lookFromSeed', 'formatLookCode', 'parseLookCode', 'withLookSlot', 'LOOK_BODY_SLIDERS', 'LOOK_FACE_SLIDERS', 'bodyShapeOf', 'bodyOf', 'frontOf', 'profileOf', 'describeFace']) assert.ok(card.includes(name), name)
   assert.match(card, /from '\.\.\/03_Spawn_Agents\/humanoid\.ts'/, 'the silhouette is the body\'s own rings')
   // The face view's rings and the face sliders on them come through facePreview.ts, which is held to the same.
   const preview = read('./facePreview.ts')
-  for (const name of ['faceShapeOf', 'faceRings']) assert.ok(preview.includes(name), name)
+  for (const name of ['faceShapeOf', 'faceRings', 'silhouetteRings']) assert.ok(preview.includes(name), name)
   assert.match(preview, /from '\.\.\/03_Spawn_Agents\/humanoid\.ts'/, 'and the face view')
   assert.match(card, /type="range"/, 'the sliders are sliders')
   assert.match(card, /data-row="silhouette"/)
   assert.match(card, /data-row="face"/)
   assert.match(card, /role="dialog"/)
-  // The pieces (the hair's by the style, the headwear's) on the card are the shader's own mask (look.ts lookWears, hairBits).
-  assert.match(card, /const wears = \(look: Look, piece: number\): boolean => lookWears\(look, piece\)/)
+  // The pieces (the hair's by the style, the headwear's) in the pictures are the shader's own mask (look.ts lookWears, hairBits).
+  assert.ok(preview.includes('on = lookWears(look, piece)'))
   assert.match(card, /data-row="face-shape"/, 'the face shapes head the face sliders')
   assert.match(card, /data-row="build"/)
   // The accessory word's rows: the pin goes with the jacket under shirt sleeves, the frames with the glasses; the
@@ -535,7 +535,8 @@ test('the card\'s sections: look.ts\'s eight, one open at a time, each head a bu
   assert.ok(card.includes("scroller.style.scrollPaddingTop = on ? `${el.offsetHeight + 8}px` : ''"))
   assert.ok(card.includes('className="@container min-h-0 flex-1 overflow-y-auto px-5 pb-2" data-scroller'), 'the card\'s own width, not the window\'s, says how many columns')
   // Two pictures on one card never share a gradient, and the person's left faces left.
-  assert.ok(card.includes("const id = useId().replace(/[^\\w-]/g, '')"))
+  assert.ok(card.includes("const usePictureId = (): string => useId().replace(/[^\\w-]/g, '')"))
+  assert.equal(card.match(/const id = usePictureId\(\)/g)?.length, 2, 'the body\'s pictures and the head\'s')
   assert.ok(card.includes("<g transform={mirrored ? 'scale(-1 1)' : undefined}>"))
   assert.ok(card.includes('label={`Face, from the front. ${views.words}`}'), 'the picture in words')
   // A chosen colour is named in print, not only by its swatch.
@@ -596,8 +597,8 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   // A zone's pill: its label, its design and what covers it read out; a dot when it holds a design; the cover beside it.
   assert.ok(section.includes("aria-label={`${z.label}, ${designName(worn[z.slot])}${cover ? `, ${cover}` : ''}`}"))
   assert.ok(section.includes('const cover = tattooCover(worn, z.slot)'), 'look.ts tattooCover (look.test.ts holds its rules)')
-  assert.ok(section.includes('{inked && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
-  assert.ok(section.includes('{cover && <span className="ml-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
+  assert.ok(section.includes('{inked && <span aria-hidden className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
+  assert.ok(section.includes('{cover && <span className="ms-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
   assert.ok(section.includes("const [zone, setZone] = useState<LookSlot>(() => CARD_ZONES.find((z) => worn[z.slot] > 0)?.slot ?? 'tattooHand')"), 'it starts on the first zone that holds a design')
   // None clears the zone; another family wears its first design at once; a design is worn as picked.
   assert.ok(section.includes('onClick={() => set(zone, 0)}'))
@@ -625,15 +626,15 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.doesNotMatch(card + rows, /calves|thigh|knee tattoo/i, 'one calf, one ankle: no zone the wardrobe lacks')
   // The outline's skirt-suit legs follow the legwear (the neutral as hashed, as before).
   assert.ok(card.includes("out[SLOT.LEGWEAR] = look.body !== 3 ? out[SLOT.BOTTOM] : look.legwear === LEGWEAR.bare ? out[SLOT.SKIN] : look.legwear === LEGWEAR.sheer ? sheer(LEGWEAR_VEIL) : hose"))
-  assert.ok(card.includes('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both.'))
+  assert.ok(card.includes('shoe styles and finishes, the tie\'s and the bag\'s styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones, the heel and the hair\'s second colour show in both.'))
   // The umbrella takes the cup's hand: under one the Cup row is gone (look.ts lookMask leaves a chosen cup off), and the
   // outline's box widens to an open canopy's reach, the plain box when nothing passes it.
   assert.equal(lookSlotActive(withLookSlot(LOOK_PRESETS[0].look, 'umbrella', 1)!, 'cup'), false)
   // The heel stands the outline up as the street stands the body (humanoid.ts heelPose), from both sides.
-  assert.ok(card.includes('front: silhouetteRings(body, shape, false, look.bottomCut, coat, look.heel).filter(keep),'))
-  assert.ok(card.includes('side: silhouetteRings(body, shape, true, look.bottomCut, coat, look.heel).filter(keep),'))
+  assert.ok(card.includes("front: bodyOf(look, 'front'), side: bodyOf(look, 'left')"))
+  assert.ok(read('./facePreview.ts').includes("silhouetteRings(look.body, bodyShapeOf(look), side, look.bottomCut, look.layer === LAYER.coat, look.heel)"))
   assert.ok(card.includes('const top = rings.reduce((v, r) => Math.max(v, r.y + 0.02), 2.12)'))
-  assert.ok(card.includes('<svg viewBox={`${m(left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143"'))
+  assert.ok(card.includes('<svg viewBox={`${m(mirrored ? -right : left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143"'))
 })
 
 test('lookStore: its own key, a look within the wardrobe round-trips as a v5 record, a v4 record (thirty-two slots) reads as it is, a v3 record (twenty-nine slots), a v2 record (twenty) and a v1 record (fourteen) are upgraded, anything else reads as none, storage trouble is silent', () => {

@@ -34,10 +34,10 @@ import {
   Fragment, createContext, memo, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type ReactNode, type RefObject,
 } from 'react'
-import { PIECE, SLOT, silhouetteRings, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
+import { PIECE, SLOT, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
 import {
   FRAME_FINISH, LAYER, LEGWEAR, LEGWEAR_VEIL, LOOK_BODY_SLIDERS, LOOK_BUILDS, LOOK_FACE_SHAPES, LOOK_FACE_SLIDERS, LOOK_GARMENTS, LOOK_PRESETS, LOOK_SECTIONS, LOOK_SLOTS, bodyShapeOf, buildOf, faceShapeNameOf,
-  LOOK_LOWER_GARMENTS, formatLookCode, garmentOf, lookFromSeed, lookOptions, lookSwatch, lookWears, lowerGarmentFits, lowerGarmentOf, matchingSwatch, parseLookCode, shuffleSection,
+  LOOK_LOWER_GARMENTS, formatLookCode, garmentOf, lookFromSeed, lookOptions, lookSwatch, lowerGarmentFits, lowerGarmentOf, matchingSwatch, parseLookCode, shuffleSection,
   tattooCover, withBuild, withFaceShape, withGarment, withLookSlot,
   type Look, type LookBody, type LookFaceSlider, type LookSection, type LookSlider, type LookSlot,
 } from '../03_Spawn_Agents/look.ts'
@@ -47,7 +47,7 @@ import { SAVED_LOOK_SLOTS, SAVED_NAME_MAX, type SavedLook, type SavedLooks } fro
 import { PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity, type Roster } from '../08_Swarm/roster.ts'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
 import { padLegend, rowKey, settleRow, standOn, usePadCard } from './cardNav.ts'
-import { describeFace, describeProfile, frontOf, profileOf, type FaceMark, type FaceRing, type FaceView as FaceDrawing } from './facePreview.ts'
+import { bodyOf, describeFace, describeProfile, endsBelowHead, frontOf, profileOf, type FaceGradient, type FaceMark, type FaceRing, type FaceView as FaceDrawing } from './facePreview.ts'
 import { LookHistory, carried, historyKey, putPlace, sameLook } from './lookHistory.ts'
 import { fitLook, heldBy, heldWords, lockWords, shuffleLocked, wornFromShops, type Owns } from './lookLock.ts'
 import { coverWords, optionNames, rowShown, sectionHint, shuffleWords, slotLabel, stepWords, viewOf, wholeLookWords, type PreviewView } from './lookRows.ts'
@@ -211,9 +211,6 @@ function shaded(hex: string): string {
 /** The umbrella's canopy, as the crowd paints it (crowd.ts: near black). */
 const UMBRELLA_FILL = '#141416'
 
-/** Whether the look wears an optional piece of the body (the always-drawn ones have piece 0): the crowd's own mask (look.ts lookWears). */
-const wears = (look: Look, piece: number): boolean => lookWears(look, piece)
-
 const m = (v: number): string => (Math.round(v * 1000) / 1000).toString()
 /** The head is drawn eight or nine times as large, so its edges are kept to a tenth of a millimetre. */
 const mm = (v: number): string => (Math.round(v * 10000) / 10000).toString()
@@ -240,49 +237,54 @@ function bandsOf(rings: readonly (SilhouetteRing | FaceRing)[], paint: readonly 
   return bands.sort((p, q) => p.order - q.order)
 }
 
+/** The gradients a picture's hair is painted with; `id` is the picture's own, or two on one card would share them. */
+const hairGradients = (id: string, gradients: readonly FaceGradient[]): ReactNode => gradients.map((g) => (
+  <linearGradient key={g.key} id={`${id}-${g.key}`} gradientUnits="userSpaceOnUse" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2}>
+    {g.stops.map((stop, i) => <stop key={i} offset={stop.offset} stopColor={stop.colour} />)}
+  </linearGradient>
+))
+/** A picture's own id, for the names of its gradients. */
+const usePictureId = (): string => useId().replace(/[^\w-]/g, '')
+
 /**
  * One view of the body: every pair of neighbouring rings of a tube as a four-sided band between their edges, in
  * the lower ring's colour, over a ground line. Metres, y up (the SVG's y is negated), 1.2 m across, 2.2 m tall,
  * widened to the rings' own reach when they pass it (an open umbrella's canopy): the picture keeps its size, so the
- * figure is drawn smaller under one.
+ * figure is drawn smaller under one. Seen from the person's left it is drawn mirrored, facing the way the profile does.
  */
-function SilhouetteView({ rings, paint, title }: { rings: readonly SilhouetteRing[]; paint: readonly string[]; title: string }) {
+function SilhouetteView({ view, paint, title }: { view: FaceDrawing; paint: readonly string[]; title: string }) {
+  const id = usePictureId()
+  const { rings, gradients, mirrored } = view
   const bands = bandsOf(rings, paint, false)
   const left = rings.reduce((v, r) => Math.min(v, r.left - 0.02), -0.6)
   const right = rings.reduce((v, r) => Math.max(v, r.right + 0.02), 0.6)
   const top = rings.reduce((v, r) => Math.max(v, r.y + 0.02), 2.12)
   return (
-    <svg viewBox={`${m(left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143" role="img" aria-label={title} data-silhouette={title.toLowerCase()} className={STAGE}>
+    <svg viewBox={`${m(mirrored ? -right : left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143" role="img" aria-label={title} data-silhouette={title.toLowerCase()} className={STAGE}>
+      {gradients.length > 0 && <defs>{hairGradients(id, gradients)}</defs>}
       <line x1="-0.5" y1="0" x2="0.5" y2="0" stroke="currentColor" strokeOpacity="0.25" strokeWidth="0.008" />
-      {bands.map((b, i) => <polygon key={i} points={b.points} fill={b.fill} stroke={b.fill} strokeWidth="0.006" strokeLinejoin="round" />)}
+      <g transform={mirrored ? 'scale(-1 1)' : undefined}>
+        {bands.map((b, i) => {
+          const fill = b.gradient === null ? b.fill : `url(#${id}-${b.gradient})`
+          return <polygon key={i} points={b.points} fill={fill} stroke={fill} strokeWidth="0.006" strokeLinejoin="round" />
+        })}
+      </g>
     </svg>
   )
 }
 
 /** The look as the city will draw it, standing: from the front and from its left side, in its own colours. */
 function Silhouette({ look, t }: { look: Look; t: Theme }) {
-  const shape = bodyShapeOf(look)
-  const body = look.body as LookBody
   const paint = silhouettePaint(look)
-  const views = useMemo(() => {
-    // The features are the face view's: at this scale they would only clutter the head.
-    const keep = (r: SilhouetteRing) => r.piece !== PIECE.FACE && wears(look, r.piece)
-    // The lower cut's shape (a wide leg, a midi hem) is the vertex stage's, through the same garmentPoint; so is the
-    // stance on a heel (the feet pitched, the body raised: humanoid.ts heelPose).
-    const coat = look.layer === LAYER.coat
-    return {
-      front: silhouetteRings(body, shape, false, look.bottomCut, coat, look.heel).filter(keep),
-      side: silhouetteRings(body, shape, true, look.bottomCut, coat, look.heel).filter(keep),
-    }
-  }, [look, body, shape])
+  const views = useMemo(() => ({ front: bodyOf(look, 'front'), side: bodyOf(look, 'left') }), [look])
   return (
     <div className="flex items-end gap-4" data-row="silhouette">
       <div className="flex flex-col items-center gap-1">
-        <SilhouetteView rings={views.front} paint={paint} title="Front" />
+        <SilhouetteView view={views.front} paint={paint} title="Front" />
         <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Front</span>
       </div>
       <div className="flex flex-col items-center gap-1">
-        <SilhouetteView rings={views.side} paint={paint} title="Side" />
+        <SilhouetteView view={views.side} paint={paint} title="Side" />
         <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Side</span>
       </div>
     </div>
@@ -291,14 +293,14 @@ function Silhouette({ look, t }: { look: Look; t: Theme }) {
 
 /** What the body's picture shows, and what shows only on the street. */
 const bodyCaption = (look: Look): string =>
-  `${bodyShapeOf(look).height.toFixed(2)} m, standing. The same rings the city draws; the tie, the bag and hose as hashed keep the street's own colours; the weaves, the outer layer's cut, a prosthetic limb, shoe styles and finishes, the tie's and the bag's styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both. The eyes, the makeup, the marks, the studs and the hair's second colour show in the head's picture.`
+  `${bodyShapeOf(look).height.toFixed(2)} m, standing. The same rings the city draws; the tie, the bag and hose as hashed keep the street's own colours; the weaves, the outer layer's cut, a prosthetic limb, shoe styles and finishes, the tie's and the bag's styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones, the heel and the hair's second colour show in both. The side is their left. The eyes, the makeup, the marks and the studs show in the head's picture.`
 
-/** One mark on the face (facePreview.ts), as it is given: in metres, y down. `soft` is the id of a soft ellipse's gradient. */
+/** One mark on the face (facePreview.ts), as it is given: in metres, y down. `soft` is the id of its gradient, where it has one. */
 function Mark({ mark, soft }: { mark: FaceMark; soft: string }) {
   switch (mark.kind) {
     case 'circle': return <circle cx={mark.cx} cy={mark.cy} r={mark.r} fill={mark.fill} fillOpacity={mark.opacity} />
     case 'line': return <line x1={mark.x1} y1={mark.y1} x2={mark.x2} y2={mark.y2} stroke={mark.fill} strokeOpacity={mark.opacity} strokeWidth={mark.width} strokeLinecap="round" />
-    case 'path': return <path d={mark.d} fill={mark.fill} fillOpacity={mark.opacity} />
+    case 'path': return <path d={mark.d} fill={mark.glow ? `url(#${soft})` : mark.fill} fillOpacity={mark.opacity} />
     case 'ellipse':
       return (
         <ellipse cx={mark.cx} cy={mark.cy} rx={mark.rx} ry={mark.ry} transform={`rotate(${mark.turn} ${mark.cx} ${mark.cy})`} fill={mark.stops ? `url(#${soft})` : mark.fill} fillOpacity={mark.opacity} />
@@ -310,11 +312,10 @@ function Mark({ mark, soft }: { mark: FaceMark; soft: string }) {
  * One view of the head, about nine times the silhouette's scale from the front and eight in profile: the skull and its
  * hair, the features and the rims, as bands like the body's, with the marks, the makeup and the studs between them at
  * their own depths, framed on the skull (the first head tube) from its chin to the top of the hair. The profile's rings
- * face right; the person's left side faces the other way, so it is drawn mirrored. Its gradients' ids are its own, or
- * two pictures on one card would share them.
+ * face right; the person's left side faces the other way, so it is drawn mirrored.
  */
 function FaceView({ view, paint, title, label, width }: { view: FaceDrawing; paint: readonly string[]; title: string; label: string; width: number }) {
-  const id = useId().replace(/[^\w-]/g, '')
+  const id = usePictureId()
   const { rings, gradients, marks, mirrored } = view
   const bands = bandsOf(rings, paint, true)
   let top = -Infinity, bottom = Infinity, left = Infinity, right = -Infinity
@@ -349,14 +350,14 @@ function FaceView({ view, paint, title, label, width }: { view: FaceDrawing; pai
   return (
     <svg viewBox={`${m(cx - w / 2)} ${m(-top - 0.015)} ${m(w)} ${m(h)}`} width={width} height={Math.round((width * h) / w)} role="img" aria-label={label} data-face={title.toLowerCase()} className={`h-auto max-w-full ${STAGE}`}>
       <defs>
-        {gradients.map((g) => (
-          <linearGradient key={g.key} id={`${id}-${g.key}`} gradientUnits="userSpaceOnUse" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2}>
-            {g.stops.map((stop, i) => <stop key={i} offset={stop.offset} stopColor={stop.colour} />)}
-          </linearGradient>
-        ))}
+        {hairGradients(id, gradients)}
         {marks.map((mark, i) => (mark.kind === 'ellipse' && mark.stops ? (
           <radialGradient key={i} id={`${id}-soft-${i}`}>
             {mark.stops.map(([at, opacity], k) => <stop key={k} offset={at} stopColor={mark.fill} stopOpacity={opacity} />)}
+          </radialGradient>
+        ) : mark.kind === 'path' && mark.glow ? (
+          <radialGradient key={i} id={`${id}-soft-${i}`} gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform={`translate(${mark.glow.cx} ${mark.glow.cy}) rotate(${mark.glow.turn}) scale(${mark.glow.rx} ${mark.glow.ry})`}>
+            {mark.glow.stops.map(([at, colour], k) => <stop key={k} offset={at} stopColor={colour} />)}
           </radialGradient>
         ) : null))}
       </defs>
@@ -406,7 +407,7 @@ function Options({ label, className, children }: { label: string; className: str
 }
 
 /** What the head's picture shows, and what shows only on the street. */
-const HEAD_CAPTION = 'The head\'s own rings, up close: the hair and its second colour, the eyes, the makeup, the marks and the studs are as the city paints them. Eyes left as hashed keep the street\'s own colour. The age, the undertone, vitiligo, freckles, the hair\'s texture, a kippah, the lips\' sheen, facial hair short of a long beard and tattoos show on the street alone.'
+const HEAD_CAPTION = 'The head\'s own rings, up close: the hair and its second colour, the eyes, the makeup, the marks and the studs are as the city paints them. The profile is their left, with the studs on that side; the makeup and the marks are on the face alone. Hair below the chin shows on the body. Eyes left as hashed keep the street\'s own colour. The age, the undertone, vitiligo, freckles, the hair\'s texture, a kippah, the lips\' sheen, facial hair short of a long beard and tattoos show on the street alone.'
 
 /** The least room, in the card's own px, the rows' scroller needs before the preview stays in view over them: a window about 640 px tall. */
 const STUCK_ROOM = 340
@@ -492,7 +493,7 @@ function LockLine({ lines, note, t }: { lines: readonly StoreItem[]; note: strin
   const shops = [...new Set(lines.map((i) => SHOP_INFO[i.shop].name))].join(' and ')
   const low = Math.min(...lines.map((i) => i.price))
   return (
-    <p className={`mb-2 ml-[92px] text-[11px] leading-snug ${t.muted}`} role="status" data-lock-line>
+    <p className={`mb-2 ms-[92px] text-[11px] leading-snug ${t.muted}`} role="status" data-lock-line>
       <LockGlyph /> {note ?? `Sold at ${shops}${lines.length > 1 ? `, from ${credits(low)}` : `, ${credits(low)}`}: buy it there to wear it here.`}
     </p>
   )
@@ -547,9 +548,9 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
                 className={pill(on)}
                 data-zone={z.slot}
               >
-                {inked && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}
+                {inked && <span aria-hidden className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}
                 {z.label}
-                {cover && <span className="ml-1 text-[11px] opacity-70" data-hint>· {cover}</span>}
+                {cover && <span className="ms-1 text-[11px] opacity-70" data-hint>· {cover}</span>}
               </button>
             )
           })}
@@ -574,7 +575,7 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
               const line = designLocks[k]
               return (
                 <button key={id} type="button" role="radio" aria-checked={id === design} aria-disabled={line ? true : undefined} title={line ? lockWords(line) : undefined} onClick={() => set(zone, id)} className={`${pill(id === design)}${line ? ` ${t.locked}` : ''}`} data-locked={line ? line.id : undefined}>
-                  {line && <><LockGlyph />{' '}</>}{designName(id)}{line && <span className="ml-1">· {credits(line.price)}</span>}
+                  {line && <><LockGlyph />{' '}</>}{designName(id)}{line && <span className="ms-1">· {credits(line.price)}</span>}
                 </button>
               )
             })}
@@ -946,10 +947,10 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                 >
                   {line && <><LockGlyph />{' '}</>}
                   {hex !== null && (
-                    <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-noir-control-edge align-middle" style={{ backgroundColor: hex6(hex) }} />
+                    <span aria-hidden className="me-1 inline-block h-2.5 w-2.5 rounded-full border border-noir-control-edge align-middle" style={{ backgroundColor: hex6(hex) }} />
                   )}
                   {o.name}
-                  {line && <span className="ml-1 normal-case">· {credits(line.price)}</span>}
+                  {line && <span className="ms-1 normal-case">· {credits(line.price)}</span>}
                 </button>
               )
             })}
@@ -957,6 +958,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
         </div>
         {lockLine(slot, locks.filter((l): l is StoreItem => l !== null))}
         {covered && <p className={`ms-[92px] mb-2 text-[11px] leading-snug ${t.muted}`} data-hint="covered">{covered}</p>}
+        {slot === 'highlight' && view === 'head' && endsBelowHead(worn) && <p className={`ms-[92px] mb-2 text-[11px] leading-snug ${t.muted}`} data-hint="below">These ends hang below the head's picture. Body shows them.</p>}
       </Fragment>
     )
   }
@@ -985,7 +987,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             aria-valuetext={options[current].name}
             className={`min-h-[var(--noir-hit)] min-w-0 flex-1 accent-noir-crimson ${FOCUS}`}
           />
-          <span className={`w-14 shrink-0 text-right font-noir-mono text-[12px] ${t.muted}`} data-slider-value>{shown}</span>
+          <span className={`w-14 shrink-0 text-end font-noir-mono text-[12px] ${t.muted}`} data-slider-value>{shown}</span>
         </div>
       )
       // The builds head the body sliders (each sets the frame's four; any moved after is the person's own).
@@ -1068,7 +1070,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   className={`rounded-full px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
                   data-locked={line ? line.id : undefined}
                 >
-                  {line && <><LockGlyph />{' '}</>}{g.name}{line && <span className="ml-1">· {credits(line.price)}</span>}
+                  {line && <><LockGlyph />{' '}</>}{g.name}{line && <span className="ms-1">· {credits(line.price)}</span>}
                 </button>
               ))}
             </Options>
@@ -1303,7 +1305,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       <div className={`mt-3 flex flex-wrap items-center gap-2 border-t pt-3 ${t.rule}`}>
         <span className={label}>Look</span>
         <button type="button" onClick={() => { historyOf(agentKey(id.name)).wore('as the city dresses them', worn, lookFromSeed(seed)); wear(null) }} aria-pressed={id.look === null} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.look === null ? t.pillOn : t.pill}`} data-action="agent-hash">As the city dresses them</button>
-        <button type="button" onClick={onForget} className={`ml-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">Forget {id.name}</button>
+        <button type="button" onClick={onForget} className={`ms-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">Forget {id.name}</button>
       </div>
       <LookEditor worn={worn} seed={seed} onChange={wear} t={t} />
     </div>

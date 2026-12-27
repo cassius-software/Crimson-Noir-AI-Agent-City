@@ -549,6 +549,10 @@ export const LEGWEAR_VEIL = 0.35
 export const HIGHLIGHT = Object.freeze({ none: 0, streaks: 1, wideStreaks: 2, frontPieces: 3, split: 4, crown: 5, ends: 6 })
 /** The hair pieces that hang or are gathered: what dipped ends colour. */
 export const HAIR_LENGTH_PIECES: readonly HairPiece[] = Object.freeze(['longHair', 'bob', 'bun', 'topBun', 'ponytail'])
+/** The pieces a highlight is painted on where it is not on all of them (crowdFace.ts faceHair): the front pieces go round to the jaw, the crown stays on the head. */
+const HIGHLIGHT_PIECES: Readonly<Record<number, readonly HairPiece[]>> = Object.freeze({
+  [HIGHLIGHT.frontPieces]: ['hairCap', 'volume', 'bob', 'longHair'], [HIGHLIGHT.crown]: ['hairCap', 'volume'], [HIGHLIGHT.ends]: HAIR_LENGTH_PIECES,
+})
 /** The hair colours past the eight natural ones and grey: the dyes' first option (the look word's hair colour is four bits: sixteen). */
 export const DYE_FROM = 9
 /** The natural colour a dyed head's brows and beard are drawn in (LOOK_PALETTE.hair's index): a dye is on the head's hair alone. */
@@ -2252,7 +2256,12 @@ export function lookSlotActive(look: Look, slot: LookSlot): boolean {
 export function lookCover(look: Look, slot: LookSlot): string | null {
   switch (slot) {
     case 'hairStyle': return headwearCovers(look.headwear) === 'all' ? `the ${WARDROBE.headwear[look.headwear]} covers it` : null
-    case 'highlight': return look.highlight === HIGHLIGHT.ends && !hairPiecesSeen(look).some((piece) => HAIR_LENGTH_PIECES.includes(piece)) ? 'dipped ends show on longer hair' : null
+    case 'highlight': {
+      const on = HIGHLIGHT_PIECES[look.highlight]
+      if (on === undefined || hairPiecesSeen(look).some((piece) => on.includes(piece))) return null
+      // Hair always has a front and a crown: only something over them hides those.
+      return look.highlight === HIGHLIGHT.ends ? 'dipped ends show on longer hair' : `the ${WARDROBE.headwear[look.headwear]} covers the ${look.highlight === HIGHLIGHT.crown ? 'crown' : 'front pieces'}`
+    }
     case 'highlightColour': return look.highlight !== HIGHLIGHT.none && look.highlightColour === look.hairColour ? 'the hair is this colour already' : null
     case 'earStuds': case 'hearing':
       if (!earsSeen(look)) return look.headwear === HEADWEAR.hijab ? 'the hijab covers the ears' : 'this hair covers the ears'
@@ -2261,10 +2270,12 @@ export function lookCover(look: Look, slot: LookSlot): string | null {
     default: return isTattooZone(slot) ? tattooCover(look, slot) : null
   }
 }
-/** Whether a row's choice is seen on `look`: it has something to act on and nothing covers it; an ink, where a design of it is. */
+/** Whether a row's choice is seen on `look`: it has something to act on and nothing covers it; an ink, where a design of it is; a second colour, where its highlight is. */
 const lookSlotSeen = (look: Look, slot: LookSlot): boolean => slot === 'tattooInk'
   ? LOOK_SLOT_PARENTS.tattooInk!.some((zone) => look[zone] !== 0 && tattooCover(look, zone) === null)
-  : lookSlotActive(look, slot) && lookCover(look, slot) === null
+  : lookSlotActive(look, slot) && lookCover(look, slot) === null && (slot !== 'highlightColour' || lookCover(look, 'highlight') === null)
+/** Whether the hair's second colour can be seen on `look`. */
+export const highlightSeen = (look: Look): boolean => lookSlotSeen(look, 'highlightColour')
 /** Whether a person could see the difference between two looks: a row that differs is seen on one of them (lookSlotSeen). */
 export const looksDiffer = (a: Look, b: Look): boolean => LOOK_SLOTS.some((slot) => a[slot] !== b[slot] && (lookSlotSeen(a, slot) || lookSlotSeen(b, slot)))
 
@@ -2294,7 +2305,7 @@ const draws = (seed: number): (() => number) => {
  * or null for a section that is not shuffled or a look outside the wardrobe. Every other section stays as it is, and
  * so do the kept rows (LOOK_SHUFFLE_KEEPS). An optional row is left empty half the time; the eye colour is always one
  * of the twelve and the left eye matches it but one time in fifty. Highlights are drawn so that they show: never in the
- * hair's own colour, nor as dipped ends on hair with no length to dip. The result always differs from `look` in
+ * hair's own colour, nor as dipped ends on hair with no length to dip, nor at a crown that is under a hat. The result always differs from `look` in
  * something a person could see (looksDiffer; the draw is repeated from the next seed until it does): a shade drawn for
  * no eye makeup is no change, so pressing the button is never a press that did nothing.
  */
@@ -2318,7 +2329,10 @@ export function shuffleSection(look: Look, section: string, seed: number): Look 
     // A left eye drawn the colour of the right is matching, said the one way (in the eyes' own section alone).
     if (sec.slots.includes('irisLeft') && out.irisLeft === out.iris) out.irisLeft = 0
     if (sec.slots.includes('highlight') && out.highlight !== HIGHLIGHT.none) {
-      if (out.highlight === HIGHLIGHT.ends && !HAIR_STYLES[out.hairStyle].pieces.some((piece) => HAIR_LENGTH_PIECES.includes(piece))) out.highlight = HIGHLIGHT.crown
+      // What a hat leaves of the hair is its length, and a crop has a crown: one of the two always shows. Hair that is
+      // under a hat whole is drawn as it is without one.
+      const seen = hairPiecesSeen(out).length > 0 ? out : { ...out, headwear: HEADWEAR.none }
+      if (lookCover(seen, 'highlight') !== null) out.highlight = out.highlight === HIGHLIGHT.ends ? HIGHLIGHT.crown : HIGHLIGHT.ends
       if (out.highlightColour === out.hairColour) out.highlightColour = (out.highlightColour + 1) % lookOptions(body, 'highlightColour', out.layer).length
     }
     const valid = validateLook(out)

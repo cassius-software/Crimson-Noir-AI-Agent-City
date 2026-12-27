@@ -239,24 +239,27 @@ export const tintOf = (skin: readonly number[], t: SkinTint): [number, number, n
 /** A mix of two linear colours. */
 export const mixOf = (a: readonly number[], b: readonly number[], k: number): [number, number, number] => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * k) as [number, number, number]
 
-/** The scar's colour on a skin swatch, for a tone (look.ts SCAR_TONE: 0 by the skin, 1 lighter, 2 darker). */
-export function scarSwatch(skinHex: number, tone: number): number {
+/**
+ * The scar's colour on a skin swatch, for a tone (look.ts SCAR_TONE: 0 by the skin, 1 lighter, 2 darker). `plainHex` is
+ * the person's own skin where a birthmark is under the line: by the skin, it is that one the tone goes by.
+ */
+export function scarSwatch(skinHex: number, tone: number, plainHex = skinHex): number {
   const skin = linearOf(skinHex)
-  const ys = lumaOf(skin)
-  const darker = tone === 2 || (tone === 0 && ys > SCAR_SPLIT)
-  return swatchOf(mixOf(skin, darker ? tintOf(skin, SCAR_DARKER) : mixOf(skin, SCAR_LIGHTER.toward, SCAR_LIGHTER.base + SCAR_LIGHTER.range * ys), SCAR_COVER))
+  const darker = tone === 2 || (tone === 0 && lumaOf(linearOf(plainHex)) > SCAR_SPLIT)
+  return swatchOf(mixOf(skin, darker ? tintOf(skin, SCAR_DARKER) : mixOf(skin, SCAR_LIGHTER.toward, SCAR_LIGHTER.base + SCAR_LIGHTER.range * lumaOf(skin)), SCAR_COVER))
 }
 /** A mole's colour on a skin swatch. */
 export const moleSwatch = (skinHex: number): number => swatchOf(mixOf(linearOf(skinHex), tintOf(linearOf(skinHex), MOLE_TINT), MOLE_COVER))
 /** A birthmark's colour on a skin swatch, for a tone (look.ts BIRTHMARK_TONE). */
 export const birthmarkSwatch = (skinHex: number, tone: number): number =>
   swatchOf(mixOf(linearOf(skinHex), tintOf(linearOf(skinHex), BIRTHMARK_TINTS[Math.min(BIRTHMARK_TINTS.length - 1, Math.max(0, tone))]), BIRTHMARK_COVER))
-/** Blush on a skin swatch at its strongest point: the colour it reaches there. */
-export function blushSwatch(skinHex: number, blushHex: number): number {
+/** How much of a skin swatch blush covers at its strongest point, 0..1. */
+export const blushCover = (skinHex: number): number => BLUSH_STRENGTH.base + BLUSH_STRENGTH.range * (1 - Math.sqrt(lumaOf(linearOf(skinHex))))
+/** Blush on a skin swatch: the colour it reaches at its strongest point, or at `share` of that. */
+export function blushSwatch(skinHex: number, blushHex: number, share = 1): number {
   const skin = linearOf(skinHex), pigment = linearOf(blushHex)
-  const ys = lumaOf(skin)
-  const dim = Math.min(1, (BLUSH_STRENGTH.lift * ys) / Math.max(lumaOf(pigment), 1e-4))
-  return swatchOf(mixOf(skin, pigment.map((v) => v * dim), BLUSH_STRENGTH.base + BLUSH_STRENGTH.range * (1 - Math.sqrt(ys))))
+  const dim = Math.min(1, (BLUSH_STRENGTH.lift * lumaOf(skin)) / Math.max(lumaOf(pigment), 1e-4))
+  return swatchOf(mixOf(skin, pigment.map((v) => v * dim), blushCover(skinHex) * share))
 }
 /** A lip colour over the lip's own tone (the skin by the shader's lip factors), at a finish's cover (look.ts LIP_FINISH_COVER). */
 export function lipSwatch(skinHex: number, lipHex: number, cover: number): number {

@@ -2183,11 +2183,12 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   design and the ink (see Tattoos). A cloth the tailor sells goes by the tailor's word for it (camel, sand, cornflower).
   A row with nothing to act on is not there: the jacket's and the trim's under shirt sleeves, a tie's on a body that
   wears none, a scar's tone without a scar, an eye shade without eye makeup. One whose choice is only covered stays, and
-  says what covers it: the hair under a hijab, a stud behind headphones, dipped ends on a short cut.
+  says why it is not seen: the hair under a hijab, a stud behind headphones, a crown's colour under a beanie, dipped
+  ends on a short cut.
   A picture of the look stands over the rows, of the head or of the body, whichever the open section is seen on, with
   two buttons to see the other. The body is a silhouette from the front and from the left (the body's own rings after
-  the sliders, in the look's colours, the coat and the scarf among them; the tie, the bag and the hose keep the street's
-  own colours, and the trim's lines are the street's alone, its row shows the cloth). The head is its own rings, some
+  the sliders, in the look's colours, the coat, the scarf and the hair's second colour among them; the tie, the bag and
+  the hose keep the street's own colours, and the trim's lines are the street's alone, its row shows the cloth). The head is its own rings, some
   nine times as large from the front and eight in profile from the left, with the hair style, the features and the
   glasses drawn as the street draws them: under the hairline the hair sits behind the face from the front and covers the side of the
   head back from the temple in profile. On it are the eyes' colours, the makeup, the marks, the studs and the hair's

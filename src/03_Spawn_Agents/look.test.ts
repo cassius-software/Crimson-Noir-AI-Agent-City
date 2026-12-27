@@ -2351,6 +2351,13 @@ test('a row has something to act on where the piece it sets is there, and says w
       assert.equal(earsSeen(look), ears, at)
       const long = style.pieces.some((piece) => HAIR_LENGTH_PIECES.includes(piece) && (drawn & (1 << LOOK_PIECE_BIT[piece])) !== 0)
       assert.equal(lookCover({ ...look, highlight: HIGHLIGHT.ends }, 'highlight') === null, long, `dipped ends, ${at}`)
+      // What a hat takes of a highlight it says by the hat's name; stripes and a split are on whatever is left.
+      if (drawn === 0) continue
+      const has = (pieces: readonly (keyof typeof LOOK_PIECE_BIT)[]) => pieces.some((piece) => (drawn & (1 << LOOK_PIECE_BIT[piece])) !== 0)
+      const said = (highlight: number) => lookCover({ ...look, highlight }, 'highlight')
+      assert.equal(said(HIGHLIGHT.crown), has(['hairCap', 'volume']) ? null : `the ${WARDROBE.headwear[headwear]} covers the crown`, at)
+      assert.equal(said(HIGHLIGHT.frontPieces), has(['hairCap', 'volume', 'bob', 'longHair']) ? null : `the ${WARDROBE.headwear[headwear]} covers the front pieces`, at)
+      for (const all of [HIGHLIGHT.streaks, HIGHLIGHT.wideStreaks, HIGHLIGHT.split]) assert.equal(said(all), null, at)
     }
   })
   const bald = HAIR_STYLES.findIndex((x) => x.name === 'bald')
@@ -2380,7 +2387,9 @@ test('shuffleSection: one section drawn again, the same from the same seed, alwa
   // Among them two eyes set to one colour, a head under a hijab, a bald one, and a suit with nothing but its cloth to change.
   const covered: Look = { ...lookFromSeed(2), headwear: HEADWEAR.hijab, headwearColour: 2, highlight: 0 }
   const bald: Look = { ...LOOK_PRESETS[0].look, hairStyle: HAIR_STYLES.findIndex((x) => x.name === 'bald'), headwear: 0 }
-  for (const base of [lookFromSeed(0), lookFromSeed(1), lookFromSeed(2), lookFromSeed(3), LOOK_PRESETS[0].look, { ...lookFromSeed(4), iris: 9, irisLeft: 9 }, covered, bald]) {
+  const hatted: Look = { ...lookFromSeed(2), headwear: HEADWEAR.beanie }
+  let under = 0
+  for (const base of [lookFromSeed(0), lookFromSeed(1), lookFromSeed(2), lookFromSeed(3), LOOK_PRESETS[0].look, { ...lookFromSeed(4), iris: 9, irisLeft: 9 }, covered, bald, hatted]) {
     assert.equal(shuffleSection(base, 'skin', 1), null, 'the skin is never shuffled')
     assert.equal(shuffleSection(base, 'build', 1), null, 'nor the build')
     assert.equal(shuffleSection(base, 'nothing', 1), null)
@@ -2394,6 +2403,8 @@ test('shuffleSection: one section drawn again, the same from the same seed, alwa
         const moved = LOOK_SLOTS.filter((slot) => next![slot] !== base[slot])
         assert.ok(looksDiffer(next!, base), `${sec.name} seed ${seed}: a shuffle always changes something a person could see`)
         if (sec.name === 'hair' && next!.highlight !== 0) assert.ok(next!.highlightColour !== next!.hairColour && (next!.highlight !== HIGHLIGHT.ends || HAIR_STYLES[next!.hairStyle].pieces.some((p) => HAIR_LENGTH_PIECES.includes(p))), 'highlights that show')
+        // Under a hat too: the crown it covers is never where the colour is, while there is hair below it.
+        if (sec.name === 'hair' && base === hatted && next.highlight !== 0 && lookSlotActive(next, 'highlight')) { under++; assert.equal(lookCover(next, 'highlight'), null, `seed ${seed}`) }
         for (const slot of moved) {
           assert.ok(sec.slots.includes(slot), `${sec.name} moved ${slot}, a row of another section`)
           assert.ok(!LOOK_SHUFFLE_KEEPS.has(slot), `${sec.name} moved ${slot}, a kept row`)
@@ -2401,6 +2412,7 @@ test('shuffleSection: one section drawn again, the same from the same seed, alwa
       }
     }
   }
+  assert.ok(under > 5, `${under} highlights drawn under a beanie`)
   const base = lookFromSeed(2)
   const n = 3000
   const rate = (section: string, test: (l: Look) => boolean, from: Look = base) => { let k = 0; for (let seed = 0; seed < n; seed++) if (test(shuffleSection(from, section, seed)!)) k++; return k / n }
