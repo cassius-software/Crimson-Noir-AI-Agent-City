@@ -42,6 +42,7 @@ import { Frustum, Matrix4, Quaternion, Vector3, type PerspectiveCamera, type Ren
 import { BRAND } from '../brand.ts'
 import { GRAPHICS_RESET, gpuPaused, noteGpuLoss, recentGpuLosses } from './bootFailure.ts'
 import { watchLongTasks } from './longTasks.ts'
+import { handsBackLate } from '../01_Initialize_World/gpuDevice.ts'
 import { buildWorld, createRenderer, FULL_WORLD, gpuBufferOf, LIGHT_TUNE_RANGE, LITE_WORLD, ndStopsFor, releaseGpu, WebGPUUnavailableError, type Gpu, type LightTuning, type PropAmounts, type World } from '../01_Initialize_World/world.ts'
 import { CITY, CITY_SIZE, districtName, type Box } from '../01_Initialize_World/city.ts'
 import { RegionPlaces, SURFACE, hollowLots, layoutOf, regionPhysics, regionStart } from '../01_Initialize_World/region/regionWorld.ts'
@@ -1027,6 +1028,9 @@ export class Engine {
   /** Whether the city's GPU device has shader-f16 (gpuDevice.ts asks for it wherever the adapter offers it): the model in
    *  this page runs on the GPU by default only then (inPagePlan.ts). */
   readonly gpuF16: boolean
+  /** Whether the browser hands the GPU's results back late (gpuDevice.ts handsBackLate; true until it is known): the
+   *  model in this page then runs on the processor by default, wherever it would have had the GPU (inPagePlan.ts). */
+  gpuLate = true
   /** The scene's samples per pixel as the boot decided them (governor.ts msaaCandidate; 0 after a refused 4x chain): the
    *  post chain's scene pass, fixed for the engine's life. Split screen's are the renderer's own (renderer.samples). */
   readonly sceneSamples: 0 | 4
@@ -1057,6 +1061,9 @@ export class Engine {
     this.gpu = p.gpu
     this.profile = p.profile
     this.gpuF16 = p.gpu.device.features.has('shader-f16')
+    // Asked now that the city stands, so its start has the GPU to itself, and only where a model in this page could have
+    // the GPU: a phone's never does.
+    if (!p.profile.mobile && !p.profile.lite) void handsBackLate(navigator.gpu, { gone: () => this.disposed }).then((late) => { this.gpuLate = late })
     this.sceneSamples = p.sceneSamples
     this.ao = p.ao
     this.hardware = p.hardware

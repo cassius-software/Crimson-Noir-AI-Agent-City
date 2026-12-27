@@ -90,7 +90,7 @@ test('App: one runtime and one store per page, made on first use; the store copi
 test('App: the mind plans by the engine\'s profile, holds the city\'s tier down while it works, and shows its phase on the HUD\'s activity line', () => {
   const device = between(CITY, '        const device = (): PageDevice => ({', '        })\n')
   assert.match(device, /mobile: e\.profile\.mobile, lite: e\.profile\.lite, gpuClass: e\.profile\.gpuClass,/)
-  assert.match(device, /cores: navigator\.hardwareConcurrency \|\| 4, memoryGb: deviceMemory\(\), isolated: canShareMemory\(\), f16: e\.gpuF16,/)
+  assert.match(device, /cores: navigator\.hardwareConcurrency \|\| 4, memoryGb: deviceMemory\(\), isolated: canShareMemory\(\), f16: e\.gpuF16, late: e\.gpuLate,/)
   assert.match(CREATE, /busy: \(on, place\) => d\.hold\?\.\(on && place \? holdTier\(d\.device\(\), place\.gpu\) : null\),/, 'held while it works, let go after')
   assert.match(CREATE, /onPhase: \(text\) => d\.onPhase\?\.\(text\),/)
   assert.match(CITY_ROUTER, /hold: \(tier\) => e\.holdQuality\(tier\),/, 'the city holds its own tier')
@@ -208,8 +208,15 @@ test('the engine: its device profile kept, the GPU\'s shader-f16 read off the ci
   assert.match(ENGINE, /^ {2}readonly profile: DeviceProfile$/m)
   assert.match(ENGINE, /^ {2}readonly gpuF16: boolean$/m)
   assert.match(ENGINE, /^ {4}this\.profile = p\.profile\n {4}this\.gpuF16 = p\.gpu\.device\.features\.has\('shader-f16'\)$/m)
+  // Whether the browser hands the GPU's results back late (gpuDevice.ts): taken as late until it is known, asked once the
+  // city stands (the constructor is the start's last step), and never of a phone or a lite start, whose model runs on
+  // the processor anyway.
+  assert.match(ENGINE, /^ {2}gpuLate = true$/m)
+  assert.match(ENGINE, /^ {4}if \(!p\.profile\.mobile && !p\.profile\.lite\) void handsBackLate\(navigator\.gpu, \{ gone: \(\) => this\.disposed \}\)\.then\(\(late\) => \{ this\.gpuLate = late \}\)$/m)
+  assert.equal(ENGINE.match(/\bhandsBackLate\(/g)?.length, 1)
   const create = between(ENGINE, '  static async create(', '\n  }\n')
   assert.match(create, /const profile = profileDevice\(hints, requested\.lite\)/)
+  assert.ok(create.indexOf("onStage('frame')") < create.indexOf('const engine = new Engine({'), 'the engine is made once the first frame is drawn')
   assert.match(create, /const engine = new Engine\(\{\n\s+canvas, gpu, world, crowd, sim, view, rigView, profile,/, 'the profile create() decided, ?lite applied')
   const hold = between(ENGINE, '  holdQuality(cap: number | null): void {', '\n  }\n')
   assert.match(hold, /if \(this\.disposed\) return\n\s+this\.quality\.governor\.hold\(cap, performance\.now\(\)\)\n\s+this\.applyTier\(\)$/, 'the governor\'s clock, then the tier applied as the console\'s quality does')

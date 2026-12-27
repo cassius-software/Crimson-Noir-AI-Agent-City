@@ -157,7 +157,7 @@ export function probe(g: object = globalThis): Caps {
 }
 
 /** Where a browser that has all four lives, said after each reason. */
-const WHERE = 'Chrome 137 or later on a computer or Android can'
+const WHERE = 'Chrome 137 or later on a computer or Android can, or Firefox 153 or later on a computer'
 
 /** What the runtime needs, in the order a missing piece is named, each with the plain reason given when it is missing. */
 const NEEDS: readonly (readonly [keyof Caps, string])[] = [

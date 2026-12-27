@@ -191,7 +191,7 @@ test('JSPI needs both WebAssembly.Suspending and WebAssembly.promising as functi
   assert.deepEqual({ ...c, jspi: true }, ALL, 'nothing else changes')
   const m = runtimeMode(c)
   assert.equal(m.ok, false)
-  assert.equal(!m.ok && m.reason, "this browser cannot pause the model's runtime while it reads the file (JSPI); Chrome 137 or later on a computer or Android can")
+  assert.equal(!m.ok && m.reason, "this browser cannot pause the model's runtime while it reads the file (JSPI); Chrome 137 or later on a computer or Android can, or Firefox 153 or later on a computer")
 })
 
 test('the shared 64-bit memory is asked for as the glue asks: one page, BigInt limits, shared, address i64', () => {
@@ -343,7 +343,7 @@ test('every reason is one plain sentence that says where the runtime does run', 
   assert.equal(new Set(reasons).size, 4, 'four different reasons')
   for (const r of reasons) {
     assert.match(r, /^this browser cannot /)
-    assert.match(r, /; Chrome 137 or later on a computer or Android can$/)
+    assert.match(r, /; Chrome 137 or later on a computer or Android can, or Firefox 153 or later on a computer$/)
     assert.doesNotMatch(r, /[–—\n]/, 'no dashes, one line')
   }
   assert.equal(capsLine({ ...ALL, opfs: false, webgpu: false }), 'this browser runs it', 'files and WebGPU are other rows')

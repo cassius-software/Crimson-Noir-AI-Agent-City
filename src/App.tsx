@@ -559,7 +559,7 @@ function deviceMemory(): number | undefined {
 function gpuLine(mode: GpuMode): string {
   if (mode === 'on') return 'on: the model runs on the GPU from its next load (one the GPU cannot load runs on the processor)'
   if (mode === 'off') return 'off: the model runs on the processor from its next load'
-  return 'auto: the model runs on the GPU from its next load on a desktop whose GPU has shader-f16, else on the processor'
+  return 'auto: the model runs on the GPU from its next load on a desktop whose GPU has shader-f16, in a browser that hands its results back at once, else on the processor'
 }
 
 /** The browser's file picker over the page's hidden file input (filePicker). */
@@ -1874,7 +1874,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         let brainHeard = noop
         const device = (): PageDevice => ({
           mobile: e.profile.mobile, lite: e.profile.lite, gpuClass: e.profile.gpuClass,
-          cores: navigator.hardwareConcurrency || 4, memoryGb: deviceMemory(), isolated: canShareMemory(), f16: e.gpuF16,
+          cores: navigator.hardwareConcurrency || 4, memoryGb: deviceMemory(), isolated: canShareMemory(), f16: e.gpuF16, late: e.gpuLate,
         })
         const { router: local, inPage, native: appMind } = minds.createPageMind({
           fetch: pageFetch,

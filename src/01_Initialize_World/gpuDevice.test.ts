@@ -7,14 +7,15 @@
  * refuses and one lost as it is made each give their own code; a working adapter gives a device asked for with three's
  * own feature list filtered by the adapter (so three keeps its core paths on a core device), the same power preference
  * and no featureLevel (core, as the physics worker asks). createRenderer's wiring (world.ts) is read as text: the device
- * goes to three, which then makes no request and no WebGL2 fallback of its own.
+ * goes to three, which then makes no request and no WebGL2 fallback of its own. A browser that hands the GPU's results
+ * back late (Firefox, ten times a second) is told from one that hands them back at once, on a fake clock.
  * What breaks if it is removed? The page could drift back to three's compatibility-level request, ask for a feature list
  * that flips three into compatibility mode, or lose the real cause of a failure, with nothing to say so.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { acquireDevice, adapterLine, coreAdapter, deviceFeatures, GPU_BACK_EVERY_MS, GPU_BACK_FOR_MS, gpuBack, NoAdapterError, noAdapterMessage, probeGpu, THREE_FEATURES, webgl2Answers, WebGPUUnavailableError, type GpuEntry, type WebGL2Asked } from './gpuDevice.ts'
+import { acquireDevice, adapterLine, coreAdapter, deviceFeatures, GPU_BACK_EVERY_MS, GPU_BACK_FOR_MS, gpuBack, handsBackLate, LATE_MS, NoAdapterError, noAdapterMessage, probeGpu, THREE_FEATURES, webgl2Answers, WebGPUUnavailableError, type GpuEntry, type WebGL2Asked } from './gpuDevice.ts'
 
 // three's constants module is plain JavaScript; a computed specifier keeps the page's typecheck off it.
 const CONSTANTS: string = 'three/src/renderers/webgpu/utils/WebGPUConstants.js'
@@ -236,4 +237,80 @@ test('gpuBack: asks until the browser hands out a live device again, every half 
   assert.equal(await gpuBack(gone, { sleep, everyMs: 100, forMs: 250 }), false)
   // No WebGPU at all: nothing to wait for.
   assert.equal(await gpuBack(undefined, { sleep }), false)
+})
+
+/**
+ * A fake GPU on a fake clock, whose finished work the page hears of `heard` ms after it asks at `at` (`n` counts the
+ * asks). `log` keeps what was asked of it: the adapter's options, the device's, the submits and the destroy.
+ */
+function heardGpu(heard: (at: number, n: number) => number, o: { breaks?: number; adapter?: 'none' | 'refuses' } = {}) {
+  let clock = 1000
+  const log = { adapter: [] as unknown[], device: [] as unknown[], sent: 0, destroyed: 0 }
+  const device = {
+    createCommandEncoder: () => ({ finish: () => 'commands' }),
+    queue: {
+      submit: (list: unknown[]) => { assert.deepEqual(list, ['commands']); log.sent++ },
+      onSubmittedWorkDone: async () => { if (log.sent > (o.breaks ?? Infinity)) throw new DOMException('the device is lost', 'OperationError'); clock += heard(clock, log.sent) },
+    },
+    destroy: () => { log.destroyed++ },
+  }
+  const gpu = {
+    requestAdapter: async (options: unknown) => {
+      log.adapter.push(options)
+      if (o.adapter === 'none') return null
+      return { requestDevice: async (d: unknown) => { log.device.push(d); if (o.adapter === 'refuses') throw new TypeError('no device'); return device } }
+    },
+  } as unknown as GpuEntry
+  return { gpu, clock: { now: () => clock, sleep: async (ms: number) => { clock += ms } }, log, took: () => clock - 1000 }
+}
+
+test('handsBackLate: a browser that hands each result over as it is ready is prompt at the first try, on a device of its own let go at once', async () => {
+  const g = heardGpu(() => 4)
+  assert.equal(await handsBackLate(g.gpu, g.clock), false)
+  assert.deepEqual(g.log, { adapter: [{ powerPreference: 'high-performance' }], device: [{ label: 'page: is the GPU heard at once' }], sent: 5, destroyed: 1 })
+  // A GPU busy with a frame of the city a sixtieth of a second long before each answer is prompt all the same.
+  const busy = heardGpu(() => 17 + 4)
+  assert.equal(await handsBackLate(busy.gpu, busy.clock), false)
+  assert.equal(busy.log.sent, 5)
+})
+
+test('handsBackLate: a browser that looks ten times a second is late, wherever in its tenth the page asks and however late the page hears', async () => {
+  for (const phase of [0, 1, 37, 50, 99]) {
+    for (const busy of [0, 5, 60, 99, 100, 150, 330]) {
+      // The next look of a timer that ticks every 100 ms, `phase` ms off the page's clock, heard once the page's own
+      // work lets it: `busy` ms after the first look of each try, at once after the others (the quickest a run can be).
+      const g = heardGpu((at, n) => 100 - ((at + phase) % 100) + (n % 5 === 1 ? busy : 0))
+      assert.equal(await handsBackLate(g.gpu, g.clock), true, `phase ${phase}, heard ${busy} ms late`)
+      assert.equal(g.log.sent, 30 * 5, 'thirty tries')
+      assert.equal(g.log.destroyed, 1, 'the device is let go')
+    }
+  }
+  assert.ok(LATE_MS >= 4 * 3 * 1000 / 60 && LATE_MS < 300, 'above three frames of a busy GPU for each of the four, below three of Firefox\'s tenths')
+})
+
+test('handsBackLate: a page in the middle of something long hears late, is asked again a second later, and one prompt run settles it', async () => {
+  const g = heardGpu((_, n) => (n <= 60 ? 180 : 9))
+  assert.equal(await handsBackLate(g.gpu, g.clock), false)
+  assert.equal(g.log.sent, 65, 'the thirteenth try')
+  assert.equal(g.took(), 60 * 180 + 12 * 1000 + 5 * 9)
+  assert.equal(g.log.destroyed, 1)
+  // Once whoever asked is gone (the city was let go), nothing is asked any more and the device goes too.
+  let left = 3
+  const h = heardGpu(() => 100)
+  assert.equal(await handsBackLate(h.gpu, { ...h.clock, gone: () => --left === 0 }), true)
+  assert.deepEqual([h.log.sent, h.log.destroyed], [15, 1])
+})
+
+test('handsBackLate: no WebGPU, no adapter, a device refused or lost while it is asked all count as late, and nothing is thrown', async () => {
+  assert.equal(await handsBackLate(undefined), true)
+  for (const adapter of ['none', 'refuses'] as const) {
+    const g = heardGpu(() => 4, { adapter })
+    assert.equal(await handsBackLate(g.gpu, g.clock), true, adapter)
+    assert.equal(g.log.sent + g.log.destroyed, 0)
+  }
+  for (const breaks of [0, 1, 4, 7]) {
+    const g = heardGpu(() => 200, { breaks })
+    assert.equal(await handsBackLate(g.gpu, g.clock), true, `lost after ${breaks}`)
+    assert.equal(g.log.destroyed, 1)
+  }
 })
