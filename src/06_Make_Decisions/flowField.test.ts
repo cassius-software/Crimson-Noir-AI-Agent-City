@@ -3,13 +3,15 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the evidence for the flow field: the grid from the city's boxes and streets (and a
- * region's, with the boxes of the rooms it holds: a room as the city's, a route into it only by its doorway), the two
+ * region's, with the boxes of the rooms it holds: a room as the city's, a route into it only by its doorway; a region
+ * too big for one grid, the surveyed pilot's 12 by 8 km, walked in a window round the start), the two
  * CPU solvers (relaxation, which the GPU repeats pass by pass, and the bucket queue) reaching the same costs on
  * random mazes, directions that route round a wall and prefer the sidewalk to the road, and the GPU wiring driven on a
  * mock device whose dispatches run the reference's own passes: the batches, the ping-pong, the early stop at a batch
  * that changed nothing, the direction pass into the texture, and the fallback. It also reads flowField.wgsl and holds
  * its constants, bindings and neighbour tables to the reference's.
- * What breaks if it is removed? The GPU field could drift from the CPU's, and a route into a wall would ship.
+ * What breaks if it is removed? The GPU field could drift from the CPU's, a route into a wall would ship, and a big
+ * region could stop the city from starting again.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -22,7 +24,7 @@ import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import {
   blockBoxes, cellAt, cellCentre, cityGrid, cpuFlowSolver, DIAGONAL_UNIT, directions, emptyGrid, FLOW, flowAt, NEIGHBOUR_COST, NEIGHBOUR_DI, NEIGHBOUR_DJ,
   NEIGHBOUR_DX, NEIGHBOUR_DZ, NEIGHBOURS, nearestOpen,
-  regionGrid, relaxStep, seedCost, solveByRelaxation, solveDial, solveFlow, trace, UNREACHED, type FlowGrid,
+  regionGrid, relaxStep, seedCost, solveByRelaxation, solveDial, solveFlow, trace, UNREACHED, walkWindow, FLOW_MAX_CELLS, type FlowGrid,
 } from './flowField.ts'
 
 // Vite's `?raw` import, for Node: the file as a default-exported string.
@@ -84,6 +86,39 @@ test('the grid: cells of FLOW.cell metres from an origin, boxes grown by the pad
   assert.equal(region.originX, -8)
   assert.equal(region.weight[cellAt(region, 0.5, 5)], 0, 'the wall')
   assert.equal(region.weight[cellAt(region, -7, 5)], 1)
+})
+
+test('a region too big for one grid is walked in a window round the start, inside its bounds and within the bound on cells; one that fits is walked whole', () => {
+  // The surveyed pilot's bounds (world/pilot.region.json.gz): 12.1 by 7.8 km, 23.5 M cells at 2 m.
+  const pilot = { x0: -6450.88128836329, z0: -3335.552416151639, x1: 5644.521106727023, z1: 4441.090882711331 }
+  assert.throws(() => regionGrid(pilot, []), /at most 4 M cells/, 'the whole of it does not fit')
+  const inside = (w: { x0: number; z0: number; x1: number; z1: number }, b: typeof w) => w.x0 >= b.x0 && w.z0 >= b.z0 && w.x1 <= b.x1 + 1e-9 && w.z1 <= b.z1 + 1e-9
+  for (const at of [{ x: 0, z: 0 }, { x: 1234.5, z: -987.6 }, { x: pilot.x0 - 500, z: pilot.z1 + 500 }, { x: pilot.x1 - 1, z: pilot.z0 + 1 }, { x: 5000, z: 4000 }]) {
+    const w = walkWindow(pilot, at)
+    const g = regionGrid(w, [0, 0, 1, 1, 3])
+    assert.ok(g.width * g.height <= FLOW_MAX_CELLS && g.width > 2000 && g.height > 2000, `${g.width} x ${g.height}`)
+    assert.ok(inside(w, pilot), JSON.stringify(w))
+    // Centred on the start where the bounds allow; else against the edge it is nearest.
+    const cx = (w.x0 + w.x1) / 2, cz = (w.z0 + w.z1) / 2
+    if (at.x - (w.x1 - w.x0) / 2 >= pilot.x0 && at.x + (w.x1 - w.x0) / 2 <= pilot.x1) assert.ok(Math.abs(cx - at.x) < 1e-6)
+    else assert.ok(w.x0 === pilot.x0 || Math.abs(w.x1 - pilot.x1) < 1e-6)
+    if (at.z - (w.z1 - w.z0) / 2 >= pilot.z0 && at.z + (w.z1 - w.z0) / 2 <= pilot.z1) assert.ok(Math.abs(cz - at.z) < 1e-6)
+    else assert.ok(w.z0 === pilot.z0 || Math.abs(w.z1 - pilot.z1) < 1e-6)
+  }
+  // A long, thin region keeps its whole short side and as much of the long one as the cells allow, either way round.
+  const thin = { x0: 0, z0: 0, x1: 900, z1: 40000 }
+  const t = walkWindow(thin, { x: 450, z: 20000 })
+  const tg = regionGrid(t, [])
+  assert.ok(t.x0 === 0 && t.x1 === 900 && tg.width === 450 && tg.width * tg.height <= FLOW_MAX_CELLS && tg.height > 9000)
+  const wide = walkWindow({ x0: 0, z0: 0, x1: 40000, z1: 900 }, { x: 20000, z: 450 })
+  const wg = regionGrid(wide, [])
+  assert.ok(wide.z0 === 0 && wide.z1 === 900 && wg.height === 450 && wg.width * wg.height <= FLOW_MAX_CELLS && wg.width > 9000)
+  // The generated metropolis (64 blocks of 40 m) fits: its bounds come back as they are.
+  const metro = { x0: 2000, z0: 2000, x1: 2000 + 64 * 40, z1: 2000 + 64 * 40 }
+  assert.equal(walkWindow(metro, { x: 2100, z: 2100 }), metro)
+  // The physics core lays a region's grid over the window round the first start, never over the bounds alone.
+  const core = readFileSync(new URL('../07_Execute_Actions/simCore.ts', import.meta.url), 'utf8')
+  assert.match(core, /const grid = o\.region \? regionGrid\(walkWindow\(o\.region\.bounds, spawn\), o\.region\.walls, o\.boxes\) : cityGrid\(o\.boxes\)\n/)
 })
 
 test('a region\'s grid takes the boxes of its rooms: a room rasterises as the city\'s, whole cells on, and a route from the street behind it comes in by the doorway', () => {

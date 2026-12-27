@@ -100,6 +100,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   products are named; the README and the manual say that a Claude gateway the player runs passes prompts to the Claude
   API; and the instructions for writing the OS image say that it erases the whole drive. No screen shows the credits
   yet.
+- **The surveyed region starts again.** `?region=on` (and the pilot build, where it is the default) stopped at "couldn't
+  start: a flow grid is at most 4 M cells": the crowd's flow grid was laid over the whole region, and the pilot's
+  12.1 by 7.8 km needs 23.5 M cells of 2 m. The grid now covers as much of a region as it can hold round the first
+  start (`flowField.ts` walkWindow: 4 km by 4 km here, inside the bounds, centred on the start where the bounds allow);
+  the generated metropolis still fits whole. The browser job never opened the surveyed region, so nothing caught it.
+  `flowField.test.ts` gains the window's test; in a browser the region booted in 59 s, with its street names in the
+  HUD and its credits on the card.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only

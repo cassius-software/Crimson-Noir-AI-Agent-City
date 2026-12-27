@@ -70,9 +70,12 @@ export const NEIGHBOURS: readonly (readonly [di: number, dj: number, diagonal: b
 /** 1/√2 as the GPU computes it in f32 (the diagonal's unit components). */
 export const DIAGONAL_UNIT = Math.fround(Math.SQRT1_2)
 
+/** The most cells a flow grid holds: 2048 by 2048 for a square one (16 MiB of cost, 32 MiB of direction). */
+export const FLOW_MAX_CELLS = 1 << 22
+
 /** An empty grid (every cell sidewalk) of these dimensions. */
 export function emptyGrid(width: number, height: number, originX = 0, originZ = 0, cell = FLOW.cell): FlowGrid {
-  if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && width * height <= 1 << 22)) throw new RangeError('a flow grid is at most 4 M cells')
+  if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && width * height <= FLOW_MAX_CELLS)) throw new RangeError('a flow grid is at most 4 M cells')
   if (!(cell > 0 && Number.isFinite(cell) && Number.isFinite(originX) && Number.isFinite(originZ))) throw new RangeError('a flow grid needs a finite origin and a positive cell')
   return { width, height, originX, originZ, cell, weight: new Uint8Array(width * height).fill(1) }
 }
@@ -134,6 +137,30 @@ export function regionGrid(bounds: { x0: number; z0: number; x1: number; z1: num
   blockBoxes(grid, segments)
   blockBoxes(grid, boxes)
   return grid
+}
+
+/**
+ * The part of a region's bounds the crowd's flow grid covers: the whole region where its grid fits FLOW_MAX_CELLS,
+ * else a window of whole cells round `around` (the first player's start), moved inside the bounds. A side short enough
+ * keeps its whole length and the other takes what the cells allow; a cut side is a cell short of its share, so the
+ * grid regionGrid lays over the window (it rounds a side up) never passes the bound. A surveyed region is many
+ * kilometres across (the pilot's 12 by 8 km would need 23 M cells, and the city refused to start), so its crowd lives
+ * in the four kilometres round the start; the generated metropolis, 2.56 km across, is covered whole.
+ */
+export function walkWindow(bounds: { x0: number; z0: number; x1: number; z1: number }, around: { x: number; z: number }, cell = FLOW.cell): { x0: number; z0: number; x1: number; z1: number } {
+  const W = Math.max(1, Math.ceil((bounds.x1 - bounds.x0) / cell)), H = Math.max(1, Math.ceil((bounds.z1 - bounds.z0) / cell))
+  if (W * H <= FLOW_MAX_CELLS) return bounds
+  const side = Math.floor(Math.sqrt(FLOW_MAX_CELLS)) - 1
+  const w = W <= side ? W : H <= side ? Math.floor(FLOW_MAX_CELLS / (H + 1)) - 1 : side
+  const h = H <= side ? H : Math.floor(FLOW_MAX_CELLS / (w + 1)) - 1
+  const span = (lo: number, hi: number, n: number, full: number, at: number): [number, number] => {
+    if (n >= full) return [lo, hi]
+    const a = Math.min(Math.max(at - (n * cell) / 2, lo), hi - n * cell)
+    return [a, a + n * cell]
+  }
+  const [x0, x1] = span(bounds.x0, bounds.x1, w, W, around.x)
+  const [z0, z1] = span(bounds.z0, bounds.z1, h, H, around.z)
+  return { x0, z0, x1, z1 }
 }
 
 /** The cell index under (x, z), or −1 outside the grid. */
