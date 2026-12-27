@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FiveWhys } from './intent.ts'
 import { memoryAsk } from './keepsake.ts'
-import { asksCount, screenAsk, type ScreenFact } from './screenAsk.ts'
+import { asksCount, asksShare, screenAsk, type ScreenFact } from './screenAsk.ts'
 
 /** Ways to ask for each fact, a bar between them. */
 const WAYS: Readonly<Record<ScreenFact, string>> = {
@@ -31,10 +31,13 @@ const WAYS: Readonly<Record<ScreenFact, string>> = {
   model: 'What model are you running on?|what model are you?|which model are you using?|what ai are you?|what llm are you using?|what are you running on?|which model is answering?|what language model do you use?|what model powers you?',
 }
 
+/** Questions that weigh one group of them against another, or ask for a part. */
+const SHARES = ['What share of the people are at work?', 'what percentage of the people are indoors right now?', 'what fraction of people are waiting?', 'how much of the crowd is indoors?', 'Sloane, are more people waiting or crossing?', 'are there more cars than people?', 'are there more people waiting than crossing?', 'is there more traffic than usual?', 'are there fewer cars than people tonight?']
+
 /** What is not one of them, whatever words it shares with one. */
 const OTHERS = [
   // Another place, another time, another thing.
-  "what's the time in London?", 'is it night in Paris?', 'what time does the shop open?', 'how many people are in the world?', 'how many people live in Toronto?', 'how many people are in this building?', 'how many days in a week?', 'how fast are you?',
+  "what's the time in London?", 'is it night in Paris?', 'what time does the shop open?', 'how many people are in the world?', 'how many people live in London?', 'how many people are in this building?', 'how many days in a week?', 'how fast are you?',
   "what's the speed limit?", 'how fast is the car?', 'what model of car is this?', 'what model is this?', 'what graphics card am i using?', 'where are the shops?', 'where are we going?', 'what is this place?', 'what are you?', 'how many agents are there?', 'are you busy?', 'is it quiet?', 'is it raining?',
   // What the person did, which no screen shows.
   'how many people did I pass?', 'how many people can you see?', 'how many cars do I have?', 'how many cars are parked?', 'how many taxis are there?',
@@ -84,8 +87,20 @@ test('asksCount: one question that counts people or vehicles as they are, and ne
   }
 })
 
+test('asksShare: a share of the people or the vehicles, and which of two groups is the larger, and never a wish', () => {
+  for (const asks of SHARES) {
+    assert.equal(asksShare(asks), true, asks)
+    assert.equal(screenAsk(asks), null, `${asks}: the screen shows no share, so the page has no answer of its own`)
+  }
+  for (const other of ['more people', 'are there more people?', 'can you add more people than cars?', 'more people than cars please', 'are there more people than cars? add some', 'is there more traffic than usual, and can you cut it?', 'are there more people than you want?', 'what part of the city is this?', 'what share of the workplaces are open?', '']) {
+    assert.equal(asksShare(other), false, other)
+  }
+  assert.equal(asksShare(undefined as unknown as string), false)
+  assert.equal(asksShare(`are there more people than ${'cars and '.repeat(30)}cars`), false, 'longer than any plain question')
+})
+
 test('the planner: every one of them is talk, changes nothing and sends nobody, alone or in a conversation', () => {
-  const asks = [...Object.values(WAYS).join('|').split('|'), 'what time is it, and where am I?', 'how many people did I pass?', 'how many taxis are there?', 'how many cars are parked?']
+  const asks = [...Object.values(WAYS).join('|').split('|'), ...SHARES, 'what time is it, and where am I?', 'how many people did I pass?', 'how many taxis are there?', 'how many cars are parked?']
   for (const chatting of [false, true]) {
     for (const ask of asks) {
       const whys = new FiveWhys(ask, { chatting })

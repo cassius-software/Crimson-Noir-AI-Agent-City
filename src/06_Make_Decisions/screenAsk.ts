@@ -16,7 +16,8 @@
  * The forms are fixed patterns over the whole sentence, as those about her memory are (keepsake.ts), and narrow on
  * purpose: one word more that changes the question ("what's the time in London?", "how many people can you add?") and
  * it is none of these. A question that counts people or vehicles in other words ("how many people did I pass?") is
- * read by asksCount: talk too, never a wish, and the model's to answer under the screen's check.
+ * read by asksCount, and one that asks for a share of them or which group is the larger ("are more people waiting or
+ * crossing?") by asksShare: talk too, never a wish, and the model's to answer under the screen's check.
  * What breaks if it is removed? Asking how many people are in the city offers to change how many there are, asking
  * their speed sends the person to a car, and every figure Sloane gives is a small model's reading of her prompt.
  */
@@ -104,4 +105,20 @@ export function asksCount(text: string): boolean {
   if (opening === null) return false
   const rest = said.slice(opening[0].length)
   return !WISHES.test(rest) && !WISHES.test(opening[0].replace(new RegExp(String.raw`^${OPEN}(?:${TELL})?`, 'i'), '')) && !GOES_ON.test(rest)
+}
+
+/** A question that opens by asking for a part of them ("what share of the people"), or whether there are more of one than of another ("are more people waiting or"). */
+const SHARE = new RegExp(String.raw`^${OPEN}(?:${TELL}[, ]+)?(?:(?:(?:what|which) (?:share|part|portion|fraction|proportion|percentage|percent)|how (?:much|many)) of (?:(?:the|all|these|those) )*(?:${PEOPLE}|${VEHICLES}|crowd|traffic|population)\b|(?:are|is) (?:there )?(?:more|fewer|less) (?:of the )?(?:${PEOPLE}|${VEHICLES}|traffic)\b.* (?:or|than)\b)`, 'i')
+
+/**
+ * Whether `text` is one question about a share of the people or the vehicles, or about which of two groups of them is
+ * the larger. The "more" in it compares and wishes for nothing ("are there more cars than people?").
+ */
+export function asksShare(text: string): boolean {
+  if (typeof text !== 'string') return false
+  const said = plain(text)
+  const opening = said.length > LONGEST ? null : SHARE.exec(said)
+  if (opening === null) return false
+  const rest = said.slice(opening[0].length)
+  return !WISHES.test(rest) && !GOES_ON.test(rest)
 }

@@ -21,7 +21,7 @@ import { formatClock } from '../01_Initialize_World/solar.ts'
 import { LITE_TIER, PEAK_TIER, TIERS, knobsOf } from '../05_Observe_Environment/governor.ts'
 import { scanWork, teamLabel, teamLines, teamNames, teamOf, type Span, type Team, type WorkScan } from './dispatch.ts'
 import { memoryAsk } from './keepsake.ts'
-import { asksCount, screenAsk } from './screenAsk.ts'
+import { asksCount, asksShare, screenAsk } from './screenAsk.ts'
 
 export type Control = 'time' | 'quality' | 'audio' | 'crowd' | 'cars' | 'district' | 'walk' | 'drive' | 'console' | 'controls' | 'dispatch'
 
@@ -581,8 +581,9 @@ function analyze(input: string, scouts = false, chatting = false): Analysis {
   // Words about Sloane's memory of the person ("remember that I like the rain", "forget everything": keepsake.ts) are
   // talk whatever a word of them would set or leave unmapped: she answers them from her notes, and nobody is sent.
   // So is a plain question about what the screen shows ("how many people are in the city?", "what's my speed?":
-  // screenAsk.ts), and one that counts the people or the vehicles in other words: it asks, and wishes for no change.
-  const answered = !harm && (memoryAsk(input) !== null || screenAsk(input) !== null || asksCount(input))
+  // screenAsk.ts), and one that counts the people or the vehicles in other words, or asks for a share of them: it
+  // asks, and wishes for no change.
+  const answered = !harm && (memoryAsk(input) !== null || screenAsk(input) !== null || asksCount(input) || asksShare(input))
   if (only || answered) { hyps.length = 0; tags.clear() }
   const question = (/\?\s*$/.test(input) || QUESTION.test(said)) && !REQUEST.test(said)
   const chat = only || answered || (!harm && !named && worded && !send && hyps.length === 0 && !pointed &&

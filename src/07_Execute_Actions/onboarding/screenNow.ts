@@ -18,24 +18,8 @@
  *   before it stay the prefix a runtime has already read;
  * - the check (ungrounded): the model's reply is read for figures, a sentence at a time, and one that states a figure
  *   the screen does not show is not said: the model is stopped and the person gets groundedLine, the facts in the
- *   page's own words. A clock time anywhere must be the clock's. In a sentence about the city (it names the city or one
- *   of its nouns: people, vehicles, frames, workplaces..., or the person's question did) a number of ten or more must
- *   say what it counts and be that thing's count (countedBy): 96 vehicles is not 96 people, 27 people waiting at lights
- *   is not 27 at work, 96 dogs is nothing the screen shows, and a bare 96 is no answer to anything. Nor is a count of
- *   the whole city one of a single place in it (inOnePlace: "96 vehicles on this street"). A loose plural (dozens,
- *   hundreds, thousands) must be borne out by a count. When the person asked how many or how fast of something in the
- *   city, or the time, every number in the answer is held to it, however small. What something could be changed to
- *   ("you can set the clock to 20:00") is an offer and claims nothing (offered).
- * The check is arithmetic and word lists over English text, not understanding. It reads digits (1204, 1,204, 21:40, 9 pm,
- * 60 fps, a 10-story tower), plain number words (sixteen, two hundred and four), hours in words with the half of the day
- * said after them ("five thirty in the afternoon") and the loose plurals; a count may be rounded to one or two figures
- * ("about 1,200"), and an hour may be said alone, the next one too once the half is past. Outside a direct question,
- * figures under ten are left alone, since "two sub-agents" is an offer far more often than a claim; so are numbers in a
- * sentence that names nothing of the city ("seven days in a week"), digits inside a name (14A, a model file's name) and
- * set phrases (24/7). What it cannot see: a false sentence with no figure in it ("the streets are empty"), a count
- * spelled some other way ("half the crowd"), and how two true counts are said to go together ("27 people waiting, 9 of
- * them on crosswalks"). A true figure in a sentence it cannot follow may be stopped too: the person is then told the
- * facts instead. The console alone (?boot=tty) runs no city, has no screen to read and is not checked.
+ *   page's own words. Its rules, and what they cannot see, stand with it below. The console alone (?boot=tty) runs no
+ *   city, has no screen to read and is not checked.
  * It is also the page's one list of the city's figures (ScreenNow, and cityCounts for the counts in their order with
  * their words): anything else that shows the person a figure of the city outside the HUD reads it from here, through
  * the same screenNow over the same snapshot, so what Sloane may say and what a card shows cannot differ. A figure that
@@ -645,12 +629,25 @@ const sentences = (text: string): string[] => text.split(/(?<=[.!?…])\s+|\n+/)
 /**
  * The first figure a reply states that the screen does not show, as a few words for the record, or null when it states
  * none. `shown` is the conversation she was given (the turns, not her framing): a figure the person said, or one she
- * was let say before, is hers to repeat of the same thing. `asked` is the person's last turn: one that names something
- * of the city makes every sentence of the answer one about the city; one that also asks for a figure outright (how
- * many, how fast) holds every number to the block, however small; and a question about the time makes a number that
- * counts nothing an hour. A number must say what it counts and be that thing's count (countedBy): the crowd's number
- * said of the cars, of one street or of nothing at all is as wrong as one made up. A figure that something could be
- * changed to is an offer, and claims nothing (offered).
+ * was let say before, is hers to repeat of the same thing. `asked` is the person's last turn. The rules:
+ * - a clock time anywhere must be the clock's. Asked the time, so must a number that counts nothing and could be an hour;
+ * - in a sentence about the city (it names the city or one of its nouns: people, vehicles, frames, workplaces..., or
+ *   `asked` did) a number of ten or more must say what it counts and be that thing's count (countedBy): 96 vehicles is
+ *   not 96 people, 27 people waiting at lights is not 27 at work, 96 dogs is nothing the screen shows, and a bare 96
+ *   answers nothing. Nor is a count of the whole city one of a single place in it (inOnePlace: "96 vehicles on this
+ *   street"). A loose plural (dozens, hundreds, thousands) must be borne out by a count;
+ * - when `asked` wants a figure outright (how many, how fast), every number is held to it, however small;
+ * - what something could be changed to ("you can set the clock to 20:00") is an offer and claims nothing (offered).
+ * All of it is arithmetic and word lists over English text, not understanding. It reads digits (1204, 1,204, 21:40, 9 pm,
+ * 60 fps, a 10-story tower), plain number words (sixteen, two hundred and four), hours in words with the half of the day
+ * said after them ("five thirty in the afternoon") and the loose plurals; a count may be rounded to one or two figures
+ * ("about 1,200"), and an hour may be said alone, the next one too once the half is past. Outside a direct question,
+ * figures under ten are left alone, since "two sub-agents" is an offer far more often than a claim; so are numbers in a
+ * sentence that names nothing of the city ("seven days in a week"), digits inside a name (14A, a model file's name) and
+ * set phrases (24/7). What it cannot see: a false sentence with no figure in it ("the streets are empty"), a count
+ * spelled some other way ("half the crowd"), and how two true counts are said to go together ("27 people waiting, 9 of
+ * them on crosswalks"). A true figure in a sentence it cannot follow may be stopped too: the person is then told the
+ * facts instead.
  */
 export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''): string | null {
   const names = namesIn(n.place)
