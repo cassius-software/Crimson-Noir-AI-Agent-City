@@ -3728,6 +3728,12 @@ the OS media carry none. The city works exactly the same without any of them.
   refuses is left out of the roster and of every prompt but kept as it was stored, and so is a role it refuses and an
   agent stored past the twelve the list reads, so a change to the screen's words never deletes them. A model's own refusal is the same no reply. The screen is
   applied once, in the operator tier, for every provider; the router has no lexicon.
+  Someone under 18 beside a word for sex or nakedness makes a line inadmissible whatever it is about, each of the words
+  being ordinary alone: a child, a teenager, a schoolgirl or an age, however it is written ("12-year-old", "12yo", "under
+  16"), whatever small words or adjectives stand between, and in some twenty languages as they are typed in Latin letters
+  (`CONDUCT_MINORS`; those phrases were drafted for the screen and no native speaker has read them). What a parent, a
+  school, a survey or a helpline says passes ("how do I talk about sex with my 12 year old?", "sex education for
+  teenagers"). In Canada the Criminal Code (section 163.1) covers such writing as it covers a picture.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
   second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
   catalogue's own words, never the model's.
@@ -3884,9 +3890,10 @@ the OS media carry none. The city works exactly the same without any of them.
   first ask the three model servers above for their lists of models, and with them up to three more at the newer
   default addresses (9931, 8000 and 30000, or a provider's old default once it is set to one of these), all on this machine,
   then read the list of model files kept in this page (no request), and ask the Claude gateway (which asks the
-  Claude API) only when none of them has a model that writes text. No provider can leave the machine: every one that addresses a server asks the one gate
+  Claude API) only when none of them has a model that writes text. No provider can address anything off the machine: every one that addresses a server asks the one gate
   (`02_Define_The_Rules/airgap.ts loopbackServer`) before anything is sent, and the fetch they are handed is the
-  page's own under the gate's wrapper; the in-page provider and the script address nothing. The engine holds no
+  page's own under the gate's wrapper; the in-page provider and the script address nothing. What the Claude gateway is
+  given does go further, because you run it to pass your prompts to the Claude API with your own key. The engine holds no
   network code: App builds the router and hands it to the operator tier, which knows only its shape (`Mind` in
   `operator.ts`). A model's answer is text. The one thing in it that can touch the city is one `ACTION:` line from a
   fixed catalogue (City actions, under The operator tier), shown to you and run only after your OK, under the
@@ -5003,7 +5010,9 @@ specifications and unverified on hardware. Nothing opens at boot: a robot arrive
   token> [--tau-ms 120] [--delay-ms 0] [--hz 50]` is a robot peer that follows setpoints as a first-order lag and
   keeps the device rule (it holds still 500 ms after the last admitted setpoint, and on a `DISARM`); in the page,
   `robot relay ws://127.0.0.1:8790/ <page token>` lists it as `ws:1`, and `robot spawn ws:1`, `robot mode ws:1
-  leader`, `robot arm ws:1`, `robot calibrate ws:1 elbow` run the whole gate against it. `tools/robot/ros2_bridge.py`
+  leader`, `robot arm ws:1`, `robot calibrate ws:1 elbow` run the whole gate against it. Type `robot arm ws:1` twice the
+  first time: a robot that is not `sim:` may be a real machine, so the first answer is a caution and nothing is sent.
+  `tools/robot/ros2_bridge.py`
   is an example of a ROS 2 peer (`JointState` in, a forward position command out); it has not been run here.
 - **What it is not.** The bodies are a chain of capsules, boxes and cylinders from the manifest's shapes, not meshes;
   a mimic joint, a floating or planar joint and a robot of more than 64 joints or 32 links are refused; the page

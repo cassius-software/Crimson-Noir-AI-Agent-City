@@ -32,9 +32,10 @@ const deny = [
   ...water.features.map((f) => f.attributes.OFFICIAL_NAME_LABEL).filter(Boolean),
 ]
 const attribution = [
-  'Contains information licensed under the Open Government Licence – Ontario (Ontario Road Network; Ontario Hydro Network).',
-  'Contains information licensed under the Open Government Licence – Canada (Statistics Canada, Open Database of Buildings).',
-  'The building data includes information licensed under the Open Government Licence – Toronto.',
+  // Each licence's own sentence, word for word, then what came under it and the licence's address (NOTICE.md, Map data).
+  'Contains information licensed under the Open Government Licence – Ontario. (Ontario Road Network; Ontario Hydro Network.) https://www.ontario.ca/page/open-government-licence-ontario',
+  'Contains information licensed under the Open Government Licence – Canada. (Statistics Canada, The Open Database of Buildings.) https://open.canada.ca/en/open-government-licence-canada',
+  'Contains information licensed under the Open Government Licence – Toronto. (Building outlines, received through The Open Database of Buildings.) https://www.toronto.ca/city-government/data-research-maps/open-data/open-data-licence/',
   'Geometry only: every name in this region is fictional, and no source endorses this product.',
 ]
 const t0 = Date.now()
