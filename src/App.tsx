@@ -1217,9 +1217,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     if (id.agent !== null) engineRef.current?.setLook(id.agent, id.look)
   }, [roster])
   // A conversation with someone in the street is open (talk.ts): Sloane's lines are not spoken over it (her words
-  // still show), and the person's voice is the one the speaker carries.
+  // still show), and the person's voice is the one the speaker carries. Nor are they while the sound check's card is
+  // open: she greets as the city comes up behind it, just when its last beep can be played, and would be heard for it.
   const talkingRef = useRef(false)
-  const onSay = useCallback((text: string) => { if (!talkingRef.current) void speaker.speak(text) }, [speaker])
+  const checkingRef = useRef(false)
+  const onSay = useCallback((text: string) => { if (!talkingRef.current && !checkingRef.current) void speaker.speak(text) }, [speaker])
   /** Sloane's own words for a brief (onboarding/voice.ts sloaneVoice), once the city's mind exists; it keeps the planner's sentence while the provider is scripted. */
   const [sloane, setSloane] = useState<Voice | null>(null)
   /** Sloane in conversation (onboarding/voice.ts sloaneChat), once the city's mind exists: talk on the card is put to it. */
@@ -1270,6 +1272,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   }))
   const openSoundCheck = useCallback(() => { setSoundAsked(true); setSoundCheck(true) }, [])
   const closeSoundCheck = useCallback(() => setSoundCheck(false), [])
+  useEffect(() => {
+    checkingRef.current = soundCheck
+    if (soundCheck) speaker.stop()
+  }, [soundCheck, speaker])
   const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
   // or a sky floor's 7 or 8; its deed is homeGrid.ts deedOf), or null, and the frame loop's view of it.

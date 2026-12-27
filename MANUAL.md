@@ -5279,14 +5279,16 @@ HRTF-panned sources:
   when the first press makes the output; a shared output (split screen) is of the kind its first player asks for.
   The browser job reads the kind where it reads the level: steady on the Android phone (`lite`), fast on `desktop`.
 - **Sound check** (`07_Execute_Actions/soundCheck.ts`, `SoundCheckCard.tsx`; `?soundcheck`). A device can run the
-  city's sound, with the clock moving and the meter reading a level, and still give its owner nothing to hear: a
-  phone whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is
-  switched off in the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so
-  the page asks the one who can. Adding `?soundcheck` to the address opens a card over the city from the first
-  render (a city that never starts can still be checked). On a first visit it takes the place of the onboarding and
-  of the first walk, whose lines would be spoken over the beeps; nothing of either is saved, so the next visit is a
-  first visit still. It plays one short two-note beep (660 Hz then 990 Hz, 0.9 s) a step, each started by a press,
-  and asks "Did you hear the beep?" after each, with two buttons:
+  city's sound, with the clock moving and the meter reading a level, and still give its owner nothing to hear: a phone
+  whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is switched off in
+  the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so the page asks the one
+  who can. Adding `?soundcheck` to the address opens a card over the city from the first render (a city that never
+  starts can still be checked). On a first visit it takes the place of the onboarding and of the first walk, whose
+  lines would be spoken over the beeps; nothing of either is saved, so the next visit is a first visit still. For the
+  same reason Sloane is not heard while the card is open (what she says is shown), and the card keeps the keyboard:
+  what asks for it as the city comes up behind (her name field, the recovery card's Restart) has it once the card is
+  closed. It plays one short two-note beep (660 Hz then 990 Hz, 0.9 s) a step, each started by a press, and asks "Did
+  you hear the beep?" after each, with two buttons:
   1. as a video plays: a sound file through a media player;
   2. a new sound output of the fast kind, with nothing of the city in it;
   3. a new sound output of the steady kind, the same;
@@ -5327,14 +5329,14 @@ HRTF-panned sources:
   closed, its answers kept, and counts the gaps since then as well, in plain words above the report: a walk's own,
   without those of the city's start, when a slow device has the most to do.
 
-  The browser job runs the card through on an Android
-  phone with a microphone open (`controls`, `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to
-  the fast output, the steady output and the city, so that all six steps play from real presses, then "heard";
-  the city's beep must read on the meter, the verdict must be the microphone's, the report must say the city's
-  output is steady and the microphone's track has no echo canceller, and the microphone must open again when the
-  card closes; then the HUD's button must bring the card back as it was, with the count of the gaps. Two first visits
-  open the check as well (`fail`): on a phone without WebGPU and on a desktop, with no welcome in front of it. What it
-  is not: a hearing. The verdict is only as good as the answers pressed.
+  The browser job runs the card through on an Android phone with a microphone open (`controls`,
+  `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to the fast output, the steady output and the city,
+  so that all six steps play from real presses, then "heard"; the city's beep must read on the meter, the verdict must
+  be the microphone's, the report must say the city's output is steady and the microphone's track has no echo
+  canceller, and the microphone must open again when the card closes; then the HUD's button must bring the card back
+  as it was, with the count of the gaps. Two first visits open the check as well (`fail`): on a phone without WebGPU
+  and on a desktop, with no welcome in front of it, and on the desktop the keyboard must stay with the card until it
+  is closed. What it is not: a hearing. The verdict is only as good as the answers pressed.
 - **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
   An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
   instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a

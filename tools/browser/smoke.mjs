@@ -6095,6 +6095,17 @@ async function soundCheckFirst(chrome, origin, gpu) {
       const played = !!pressed && await p.waitFor(`document.querySelector('[data-sound="heard"]') !== null`, 30_000).then(() => true, () => false)
       check(played, `${what}: its first beep plays from a press with no city at all`, await p.eval(`(document.querySelector('[data-sound-report]')?.textContent.match(/^1 element: [^\\n]*$/m) ?? ['no line'])[0]`))
       await p.shot('fail-soundcheck-first-visit')
+    } else {
+      // The city comes up behind the card and Sloane asks for a name there: on any other visit her field has the
+      // keyboard at once, and the next Enter is hers.
+      const holder = `(document.activeElement?.closest('[data-sound-check]') ? 'the card' : document.activeElement?.closest('[data-concierge]') ? 'Sloane' : document.activeElement?.tagName ?? 'nothing')`
+      await p.booted()
+      const asks = await p.waitFor(`document.querySelector('[data-concierge="ask"] input') !== null`, 60_000).then(() => true, () => false)
+      await p.frames(2)
+      const under = await p.eval(holder)
+      const closed = !!await clickOn(p, '[data-sound="close"]', 15_000)
+      const after = closed && await p.waitFor(`${holder} === 'Sloane'`, 30_000).then(() => 'Sloane', () => p.eval(holder))
+      check(asks && under === 'the card' && after === 'Sloane', `${what}: the keyboard stays with the card while the city comes up behind it and Sloane asks for a name, and is hers once the card is closed`, `asked ${asks}, held by ${under}, then by ${after}`)
     }
     check(p.errors.length === 0, `${what}: no exception in the page`, p.errors.slice(0, 3).join(' | ').slice(0, 400))
   } finally { await p.b.close() }

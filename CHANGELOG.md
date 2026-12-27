@@ -114,11 +114,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **The sound check opens on a first visit, and a beep nobody played is not called silent.** `?soundcheck` was read
   only by the city's own shell, so a browser new to the city showed the onboarding's questions and no check, and the
   first walk after them speaks its lines aloud, over the beeps. On a visit that asks for the check neither is shown
-  and nothing of either is saved: the next visit is a first visit still. Where the city's own beep was skipped
-  because the city was still starting, the verdict said that its mixer was silent; it now says that the beep has not
-  been played, and offers it again once the city is up. And the city's output, which the first press makes, is waited
-  for as long as the check's other outputs are (2.5 s; it had 0.4 s). The browser job opens the check on two first
-  visits, on a phone without WebGPU and on a desktop with it (`fail`).
+  and nothing of either is saved: the next visit is a first visit still. Sloane is not heard over it either, and her
+  name field, which opens as the city comes up behind the card, no longer takes the keyboard from it: what asks for
+  the keyboard meanwhile has it once the card is closed. Where the city's own beep was skipped because the city was
+  still starting, the verdict said that its mixer was silent; it now says that the beep has not been played, and
+  offers it again once the city is up. And the city's output, which the first press makes, is waited for as long as
+  the check's other outputs are (2.5 s; it had 0.4 s). The browser job opens the check on two first visits, on a phone
+  without WebGPU and on a desktop with it (`fail`).
 
 ## [1.3.0-stable-beta] - 2026-12-24
 
