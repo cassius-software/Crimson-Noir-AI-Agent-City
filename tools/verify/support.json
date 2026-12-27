@@ -220,9 +220,9 @@
               "job": "build"
             },
             {
-              "what": "On the web copy in Chrome the page fetches the model served beside it with no click, keeps it and loads it; the model is a 153 KB stand-in.",
+              "what": "On the web copy in Chrome, after Get it on the line that asks once, the page fetches the model served beside it, keeps it and loads it; the model is a 153 KB stand-in.",
               "file": "tools/browser/smoke.mjs",
-              "text": "sitemodel: a fresh browser gets the model by itself: a toast says it is kept",
+              "text": "sitemodel: after Get it a fresh browser gets the model by itself: a toast says it is kept",
               "via": "ci-browser"
             },
             {

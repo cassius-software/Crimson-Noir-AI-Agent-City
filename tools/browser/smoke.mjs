@@ -129,9 +129,11 @@
  *   dist/index.html with the page's pin (SITE_MODEL's file name, size and SHA-256) swapped for the tiny model's and the
  *   tiny model placed beside it by tools/web/siteModel.mjs, as the web workflow places the real one, served as a static
  *   host serves it (a strong ETag, Range honoured with If-Range), to a desktop. A fresh visit with the model's answer
- *   held a fifth of the way: once the city is on screen the page asks for the manifest and the model with no click,
- *   Sloane's card shows its progress and its Stop, and the Stop keeps no model, only the part that arrived (part.json
- *   beside it), says held in the brain readout, and is remembered. On the next visit "how's it going" typed into
+ *   held a fifth of the way: once the city is on screen the page asks for the manifest, then asks the visitor first
+ *   (one line, modelConsent.ts askLine, inside the window, Not now and Get it, no model byte asked for yet); Get it
+ *   keeps the yes with its words, the page asks for the model, Sloane's card shows its progress and its Stop, and the
+ *   Stop keeps no model, only the part that arrived (part.json beside it), says held in the brain readout, takes the
+ *   yes back and is remembered. On the next visit "how's it going" typed into
  *   Sloane's goal field finds no model, and the card offers Get the model with its size, the page having asked this
  *   site for the manifest alone (the Stop held it back); a click picks the part up (Range from where it stopped,
  *   If-Range its ETag, a 206, the readout's first count there) and this site drops the connection two fifths of the
@@ -141,10 +143,12 @@
  *   says the inpage provider answers with it, kept and chosen, and the service worker's cache holds nothing under
  *   models/. The visit is audited as inpage's is: every request stays in blob:, data: or the page's own origin (but for
  *   Sloane's look for a model server on this machine), no socket is opened and no security message logged. Then a fresh
- *   browser gets it by itself whole: kept, said in a toast, loaded, and answering Sloane with the provider left at
- *   auto. Then, in a fresh browser, the model with one byte flipped: the page's own try says in a toast that its
- *   SHA-256 differs and keeps nothing (no model, and no part), the card says why and offers the button, and with the
- *   right file back the same button keeps it;
+ *   browser: Not now is remembered, keeps no yes and asks for no model byte, and the readout says why; with that
+ *   record taken away the next visit asks again, and after Get it the page gets it by itself whole: kept, said in a
+ *   toast, loaded, and answering Sloane with the provider left at auto. Then, in a fresh browser, the model with one
+ *   byte flipped, after Get it: the page's own try says in a toast that its SHA-256 differs and keeps nothing (no
+ *   model, and no part), the card says why and offers the button, and with the right file back the same button keeps
+ *   it;
  * - launcher: the model the NixOS package's launcher serves beside its page (tools/web/launch.mjs, tools/nix/model.nix,
  *   App.tsx launcherSource): the launcher's own server, a model folder laid out as the package lays it, the page with
  *   APP_MODEL's pin swapped for the tiny model's. Opened without models=1 it asks nothing under models/; opened with it,
@@ -293,7 +297,8 @@ import { MODELS_DIR } from '../../src/09_Cognition/modelStore.ts'
 import { HOLD_GRACE_MS } from '../../src/09_Cognition/pageMind.ts'
 import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
-import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
+import { AUTO_KEY, SAID_NOT_NOW, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
+import { CONSENT_KEY, askLine } from '../../src/09_Cognition/modelConsent.ts'
 import { ACCESS_KEY } from '../../src/07_Execute_Actions/access.ts'
 import { FADE, FADE_GROUPS } from '../../src/07_Execute_Actions/idleFade.ts'
 
@@ -1281,6 +1286,20 @@ const SITE_STRIP = `(() => { const s = document.querySelector('[data-site-strip]
 
 /** A page expression: the record the page keeps of its own tries to get the site's model (siteAuto.ts), parsed, or null. */
 const AUTO_RECORD = `(() => { try { return JSON.parse(localStorage.getItem(${JSON.stringify(AUTO_KEY)}) ?? 'null') } catch { return 'unreadable' } })()`
+
+/** A page expression: the visitor's yes to the web copy's question (modelConsent.ts), parsed, or null. */
+const CONSENT = `(() => { try { return JSON.parse(localStorage.getItem(${JSON.stringify(CONSENT_KEY)}) ?? 'null') } catch { return 'unreadable' } })()`
+
+/**
+ * A page expression: the web copy's question (ModelAskBar.tsx) while it shows, its words, what its live region told a
+ * screen reader and its two buttons, and whether its whole box is inside the window, or null while none shows (it is
+ * kept in the page, hidden, while it waits for a place on screen).
+ */
+const ASK_BAR = `(() => { const a = document.querySelector('[data-model-ask][data-shown]'); const s = a?.querySelector('section'); if (!s) return null
+  const r = s.getBoundingClientRect()
+  return { line: s.querySelector('p')?.textContent ?? '', told: s.querySelector('[data-ask-told]')?.textContent ?? '',
+    buttons: [...s.querySelectorAll('button')].map((b) => b.textContent.trim()),
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0 } })()`
 
 /** A page expression: the toasts titled Model file (App.tsx MODEL_FILE), their bodies in order. */
 const MODEL_TOASTS = `window.__SIM__.engine.toasts.filter((t) => t.title === ${JSON.stringify(MODEL_FILE)}).map((t) => t.body)`
@@ -4504,13 +4523,15 @@ const SCENARIOS = {
   /**
    * The site's model on the web copy, got by the page itself and by the one tap (see the file's comment). The copy is
    * built here for the tiny model (siteCopy) and served by serveStatic, which notes every path asked for. The first
-   * browser is audited from its start (watchTargets): the page's own download, stopped; the next visit's tap. A second
-   * browser gets it by itself, whole, and answers with it on its next visit; a third gets it with one byte flipped,
-   * says why in the same visit, then keeps the right one from the button.
+   * browser is audited from its start (watchTargets): the line that asks first, Get it, the page's own download,
+   * stopped; the next visit's tap. A second browser says Not now, then (that record taken away) Get it, gets it by
+   * itself, whole, and answers with it on its next visit; a third gets it with one byte flipped, says why in the same
+   * visit, then keeps the right one from the button.
    */
   async sitemodel(chrome) {
     const pin = tinyPin()
     const offer = `Get the model · ${Math.round(pin.bytes / 1024)} KB`
+    const asks = askLine(pin.title, `${Math.round(pin.bytes / 1024)} KB`)
     const path = `${SITE_DIR}${pin.file}`
     const keptToast = new RegExp(`^${literal(TINY)} is kept in this page \\(${Math.round(pin.bytes / 1024)} KB\\): it answers whenever no model server on this machine does, and it is loading$`)
     const loadedToast = new RegExp(`^${literal(TINY)} is loaded in this page \\(`)
@@ -4523,6 +4544,15 @@ const SCENARIOS = {
       const url = `${origin}/?${LIGHT}`
       /** What was asked for under models/ since `from` (an index into served). */
       const models = (from = 0) => served.slice(from).filter((f) => f.startsWith(SITE_DIR))
+      /** The web copy's question shows, with its words and buttons, inside the window, having asked no model byte. */
+      const askShows = async (q, from, name) => {
+        // Its words reach the live region the frame after it shows (ModelAskBar.tsx), so a reader announces them.
+        const bar = await q.waitFor(`(() => { const a = ${ASK_BAR}; return a && a.told && a })()`, 60_000).catch(() => q.eval(ASK_BAR))
+        check(bar?.line === asks && bar.told === asks && JSON.stringify(bar.buttons) === JSON.stringify(['Not now', 'Get it']) && bar.inside && JSON.stringify(models(from)) === JSON.stringify([SITE_MANIFEST]) && (await q.eval(SITE_STRIP)) === null,
+          `sitemodel: ${name}: once the city is on screen the page asks first, one line with the model, its size, where it comes from and that later updates come too (told to a screen reader too), Not now and Get it, inside the window, having asked this site for the manifest alone`,
+          `${JSON.stringify(bar)}; ${models(from).join(', ') || 'nothing under models/'}`)
+        return bar
+      }
 
       // A first visit from a desktop, the model's answer held a fifth of the way: the page gets it by itself, its
       // progress and its Stop on Sloane's card; the Stop keeps no model, only the part of it that arrived (to be picked
@@ -4535,18 +4565,25 @@ const SCENARIOS = {
         site.stall(path, fifth)
         await p.goto(url)
         await p.booted()
+        await askShows(p, 0, 'a first visit')
+        await p.shot('sitemodel-ask')
+        const got = await clickOn(p, '[data-model-ask] [data-action="model-get"]', 10_000)
+        const yes = await p.eval(CONSENT)
+        check(!!got && yes?.v === 1 && yes.words === asks && yes.at > 0 && (await p.eval(ASK_BAR)) === null, 'sitemodel: Get it keeps the yes in this browser, with the words it was given to and when, and the line goes',
+          `${got ? 'clicked' : 'no Get it to click'}; ${JSON.stringify(yes)}`)
         const strip = await p.waitFor(`(() => { const s = ${SITE_STRIP}; return s && s.step === 'download' && Number(s.value) > 0 && s })()`, 90_000).catch(() => p.eval(SITE_STRIP))
-        check(strip?.step === 'download' && Number(strip.value) > 0 && strip.stop === true, 'sitemodel: once the city is on screen the page gets the site\'s model by itself, its progress and its Stop on Sloane\'s card', JSON.stringify(strip))
-        check(JSON.stringify(models()) === JSON.stringify([SITE_MANIFEST, path]), 'sitemodel: with no click the page asked this site for the manifest, then the model, once each', models().join(', ') || 'nothing under models/')
+        check(strip?.step === 'download' && Number(strip.value) > 0 && strip.stop === true, 'sitemodel: after Get it the page gets the site\'s model, its progress and its Stop on Sloane\'s card', JSON.stringify(strip))
+        check(JSON.stringify(models()) === JSON.stringify([SITE_MANIFEST, path]), 'sitemodel: the page asked this site for the manifest, then the model, once each', models().join(', ') || 'nothing under models/')
         const stop = await clickOn(p, '[data-site-strip] [data-action="stop-model"]', 10_000)
         const stopped = await p.waitFor(`(() => { const r = ${AUTO_RECORD}; return !(${SITE_STRIP}) && r && r.off && r })()`, 30_000).catch(() => p.eval(AUTO_RECORD))
         const held = await p.waitFor(`(async () => { const n = await ${PART_IN_STORE}; return n && n })()`, 10_000).catch(() => null)
         const none = await p.eval(KEPT_IN_STORE)
         const heldNow = await p.eval('window.__SIM__.brain().default')
+        const yesAfter = await p.eval(CONSENT)
         check(!!stop && stopped?.off === STOPPED && !stopped.mark && none.length === 1 && none[0] === `${PART_NOTE} + ${partName(TINY)}` && held?.at > 0 && held.at <= fifth && !!held.validator
-          && heldNow?.state === 'held' && /stopped/.test(heldNow.why ?? ''),
-        'sitemodel: its Stop takes the strip away, keeps no model (only the part that arrived, to be picked up), is remembered, and the brain readout says held, and why',
-          `${stop ? 'clicked' : 'no Stop to click'}; record ${JSON.stringify(stopped)}; ${none.join('; ') || 'the store is empty'}; part ${JSON.stringify(held)} of ${fifth} sent; readout ${heldNow?.state}: ${heldNow?.why}`)
+          && heldNow?.state === 'held' && /stopped/.test(heldNow.why ?? '') && yesAfter === null,
+        'sitemodel: its Stop takes the strip away, keeps no model (only the part that arrived, to be picked up), is remembered, takes the yes back, and the brain readout says held, and why',
+          `${stop ? 'clicked' : 'no Stop to click'}; record ${JSON.stringify(stopped)}; ${none.join('; ') || 'the store is empty'}; part ${JSON.stringify(held)} of ${fifth} sent; readout ${heldNow?.state}: ${heldNow?.why}; yes ${JSON.stringify(yesAfter)}`)
         site.flow()
 
         // The next visit, after the Stop: the page gets nothing by itself (it would have asked for the model long before
@@ -4561,8 +4598,9 @@ const SCENARIOS = {
         check(first.card?.state === 'none' && first.card.offer === offer, `sitemodel: "${SMALL_TALK}" to Sloane with no model brings the card's offer of the site's model, with its size`,
           `${JSON.stringify({ state: first.card?.state, offer: first.card?.offer })}${first.notes.length ? `; ${first.notes.join('; ')}` : ''}`)
         const stripAfter = await p.eval(SITE_STRIP)
-        check(JSON.stringify(models(talkAt)) === JSON.stringify([SITE_MANIFEST]) && stripAfter === null, 'sitemodel: after the Stop the next visit gets nothing by itself: before the click the page has asked this site for the manifest alone, once, and for no byte of the model',
-          `${models(talkAt).join(', ') || 'nothing under models/'}${stripAfter ? `; a strip shows: ${JSON.stringify(stripAfter)}` : ''}`)
+        const askAfter = await p.eval(ASK_BAR)
+        check(JSON.stringify(models(talkAt)) === JSON.stringify([SITE_MANIFEST]) && stripAfter === null && askAfter === null, 'sitemodel: after the Stop the next visit gets nothing by itself and asks nothing: before the click the page has asked this site for the manifest alone, once, and for no byte of the model',
+          `${models(talkAt).join(', ') || 'nothing under models/'}${stripAfter ? `; a strip shows: ${JSON.stringify(stripAfter)}` : ''}${askAfter ? `; the line shows: ${JSON.stringify(askAfter)}` : ''}`)
 
         // The click picks up the part the Stop left, asking only for the rest (Range from where it stopped, If-Range
         // its ETag), and this site cuts the connection two fifths of the way in: the card says the download stopped,
@@ -4644,24 +4682,39 @@ const SCENARIOS = {
         await p.b.close()
       }
 
-      // A fresh browser: the page gets it by itself, whole: kept (said in a toast), loaded, and Sloane answers with it,
-      // the provider left at auto.
+      // A fresh browser: Not now is remembered (nothing more is asked for, and the readout says why); with the record
+      // taken away the next visit asks again, and after Get it the page gets it by itself, whole: kept (said in a
+      // toast), loaded, and Sloane answers with it, the provider left at auto.
       const r = await open(chrome)
       try {
         await r.b.send('Page.addScriptToEvaluateOnNewDocument', { source: BRAIN_WATCH })
+        const noAt = served.length
+        await r.goto(url)
+        await r.booted()
+        await askShows(r, noAt, 'a fresh browser')
+        const no = await clickOn(r, '[data-model-ask] [data-action="model-not-now"]', 10_000)
+        const declined = await r.waitFor(`(() => { const x = ${AUTO_RECORD}; return x && x.off && x })()`, 10_000).catch(() => r.eval(AUTO_RECORD))
+        const noNow = await r.waitFor(`(() => { const d = window.__SIM__.brain().default; return d && d.state === 'held' && d })()`, 10_000).catch(() => r.eval('window.__SIM__.brain().default'))
+        check(!!no && declined?.off === SAID_NOT_NOW && (await r.eval(CONSENT)) === null && (await r.eval(ASK_BAR)) === null && (await r.eval(SITE_STRIP)) === null
+          && JSON.stringify(models(noAt)) === JSON.stringify([SITE_MANIFEST]) && noNow?.state === 'held' && noNow.why === SAID_NOT_NOW,
+        'sitemodel: Not now is remembered, keeps no yes, takes the line away, asks this site for no byte of the model, and the brain readout says held, and why',
+          `${no ? 'clicked' : 'no Not now to click'}; record ${JSON.stringify(declined)}; ${models(noAt).join(', ')}; readout ${noNow?.state}: ${noNow?.why}`)
+        await r.eval(`(localStorage.removeItem(${JSON.stringify(AUTO_KEY)}), true)`)
         const autoAt = served.length
         await r.goto(url)
         await r.booted()
+        await askShows(r, autoAt, 'the next visit, the record taken away')
+        await clickOn(r, '[data-model-ask] [data-action="model-get"]', 10_000)
         const got = await r.waitFor(`(() => { const t = ${MODEL_TOASTS}; return t.some((b) => ${loadedToast}.test(b)) && t })()`, 180_000).catch(() => r.eval(MODEL_TOASTS))
-        check(got.some((b) => keptToast.test(b)) && got.some((b) => loadedToast.test(b)), 'sitemodel: a fresh browser gets the model by itself: a toast says it is kept (the provider left as it was), another that it is loaded', got.join(' | ').slice(0, 300))
+        check(got.some((b) => keptToast.test(b)) && got.some((b) => loadedToast.test(b)), 'sitemodel: after Get it a fresh browser gets the model by itself: a toast says it is kept (the provider left as it was), another that it is loaded', got.join(' | ').slice(0, 300))
         // The brain readout through that download: the default model getting, its count rising from 0 to the whole
         // file, then kept (window.__smokeBrain, noted from the page's first moment).
         const brainSeen = (await r.eval('window.__smokeBrain ?? []')) ?? []
         const dl = brainSeen.filter((n) => n.state === 'getting' && n.step === 'download')
         const rising = dl.length >= 2 && dl[0].done === 0 && dl.every((n, i) => i === 0 || n.done >= dl[i - 1].done) && dl[0].done < dl.at(-1).done
-        check(rising && dl.at(-1).done === pin.bytes && dl.every((n) => n.file === TINY) && brainSeen.some((n) => n.state === 'kept'), 'sitemodel: during the no-click download the brain readout shows the default model getting, its count rising from 0 to the whole file, then kept',
+        check(rising && dl.at(-1).done === pin.bytes && dl.every((n) => n.file === TINY) && brainSeen.some((n) => n.state === 'kept'), 'sitemodel: during the download the page got by itself the brain readout shows the default model getting, its count rising from 0 to the whole file, then kept',
           `${brainSeen.length} changes; download counts ${dl.map((n) => n.done).join(', ') || 'none'} of ${pin.bytes}; states ${[...new Set(brainSeen.map((n) => n.state))].join(' > ')}`)
-        check(JSON.stringify(models(autoAt)) === JSON.stringify([SITE_MANIFEST, path]), 'sitemodel: it asked this site for the manifest and the model, once each, with no click', models(autoAt).join(', ') || 'nothing under models/')
+        check(JSON.stringify(models(autoAt)) === JSON.stringify([SITE_MANIFEST, path]), 'sitemodel: it asked this site for the manifest and the model, once each', models(autoAt).join(', ') || 'nothing under models/')
         const record = await r.eval(AUTO_RECORD)
         const keptAuto = await r.eval(KEPT_IN_STORE)
         check(record === null && keptAuto.length === 1 && keptAuto[0] === `meta.json + ${TINY}`, 'sitemodel: kept in the page\'s store, and nothing left in its record', `record ${JSON.stringify(record)}; ${keptAuto.join('; ') || 'the store is empty'}`)
@@ -4690,6 +4743,8 @@ const SCENARIOS = {
         const badAt = served.length
         await q.goto(url)
         await q.booted()
+        await askShows(q, badAt, 'one byte flipped')
+        await clickOn(q, '[data-model-ask] [data-action="model-get"]', 10_000)
         const told = await q.waitFor(`(() => { const t = ${MODEL_TOASTS}; return t.some((b) => /^Sloane's model was not kept: /.test(b)) && t })()`, 120_000).catch(() => q.eval(MODEL_TOASTS))
         const failRecord = await q.eval(AUTO_RECORD)
         check(told.some((b) => /^Sloane's model was not kept: .*its SHA-256 differs/.test(b)) && failRecord?.fails === 1 && !failRecord.mark, 'sitemodel: with one byte flipped the page\'s own try says in a toast that its SHA-256 differs, and its record waits before the next',

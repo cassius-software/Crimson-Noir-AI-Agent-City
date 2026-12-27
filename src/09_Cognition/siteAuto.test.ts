@@ -27,7 +27,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { AUTO_KEY, AUTO_LOCK, BACKOFF_MS, STOPPED, autoVerdict, createAutoRecord, createSiteAuto, forgetFormer, formerKept, keepReplacing, linkHold, ownChoice, ownModel, readLink, tidyFormer, type AutoFacts, type AutoHost, type AutoLocks, type AutoRecord, type AutoStore, type AutoTry, type FormerHost, type KeptName, type Link } from './siteAuto.ts'
+import { ASK_LOOK_MS, AUTO_KEY, AUTO_LOCK, BACKOFF_MS, SAID_NOT_NOW, STOPPED, autoVerdict, createAutoRecord, createSiteAuto, forgetFormer, formerKept, keepReplacing, linkHold, ownChoice, ownModel, readLink, tidyFormer, type AutoFacts, type AutoHost, type AutoLocks, type AutoRecord, type AutoStore, type AutoTry, type FormerHost, type KeptName, type Link } from './siteAuto.ts'
+import { CONSENT_KEY, askLine, createAsk, createConsent, withdrawOnStop } from './modelConsent.ts'
 import { SPARE_BYTES, roomRefusal } from './modelStore.ts'
 import { createSiteJob, SiteJobHeld, type SiteGet, type SiteJobHow } from './siteJob.ts'
 import { APP_MODEL, RETIRED, SITE_MODEL, formerOf, type SiteModelProgress } from './siteModel.ts'
@@ -361,16 +362,18 @@ const WIFI: Link = { type: 'wifi', saveData: false, effectiveType: '4g' }
 const CELL: Link = { type: 'cellular', saveData: false, effectiveType: '4g' }
 
 /** A page for createSiteAuto: every step it asks is logged, each answer can be swapped. */
-function page(o: { facts?: () => AutoFacts; host?: Partial<AutoHost> } = {}) {
-  const store = memoryStore()
+function page(o: { facts?: () => AutoFacts; host?: Partial<AutoHost>; store?: ReturnType<typeof memoryStore>; pin?: typeof SITE_MODEL } = {}) {
+  const store = o.store ?? memoryStore()
   const locks = lockManager()
-  const rec = createAutoRecord(store, locks)
+  const rec = createAutoRecord(store, locks, o.pin)
   const calls: string[] = []
   const record: AutoRecord = {
     hold: (n) => { calls.push('hold'); return rec.hold(n) },
     begin: (n) => { calls.push('begin'); return rec.begin(n) },
     claim: () => rec.claim(),
+    busy: () => { calls.push('busy'); return rec.busy() },
     remembers: () => rec.remembers(),
+    decline: () => { calls.push('decline'); rec.decline() },
     leave: () => rec.leave(),
   }
   const work = steppedWork()
@@ -991,4 +994,311 @@ test('the start tidies once the page is seen and served, before the facts: what 
   assert.equal(await createSiteAuto(page({ host: { tidy, served: () => false } }).h)(), 'only the web copy is served with a model beside it')
   assert.equal(await createSiteAuto(page({ host: { tidy, ended: () => 'the city ended' } }).h)(), 'the city ended')
   assert.equal(tidied, 0)
+})
+
+/** A page whose start asks first (the web copy's), over `store`: the yes, and a line the test answers. */
+function asking(store = memoryStore(), host: Partial<AutoHost> = {}, pin = SITE_MODEL) {
+  const words = askLine(pin.title, '553 MB')
+  const consent = createConsent(store, words)
+  const line = createAsk(words)
+  let asked = 0
+  const ask = (moot: AbortSignal): Promise<boolean | null> => {
+    asked++
+    p.calls.push('ask')
+    moot.addEventListener('abort', () => line.dismiss(), { once: true })
+    return line.open()
+  }
+  const p = page({ store, pin, host: { consent, ask, ...host } })
+  // As App.tsx wires it: the visitor's Stop of any download of the model takes the yes back.
+  withdrawOnStop(p.job, consent)
+  return { ...p, consent, line, asked: () => asked, words }
+}
+
+test('the web copy asks once before its first download by itself: Get it keeps the yes, with the words and the time, and the download starts', async () => {
+  const p = asking()
+  const run = createSiteAuto(p.h)()
+  await until(() => p.line.line() !== null, 'the line shows')
+  assert.equal(p.line.line(), p.words)
+  assert.deepEqual(p.calls, ['seen', 'served', 'facts', 'hold', 'offer', 'refusal', 'busy', 'hold', 'onLink', 'ask'], 'asked after every check (the record and the lock looked at again just before, the connection listened to while it shows), before the lock')
+  assert.equal(p.work.calls.length, 0, 'nothing is downloaded while it asks')
+  assert.equal(p.saved(), null, 'no try is marked while it asks')
+  p.line.answer(true)
+  await until(() => p.work.calls.length === 1, 'the job is started')
+  assert.deepEqual(p.calls.slice(10), ['unlink', 'begin', 'facts', 'onLink'], 'the line\'s listener let go once answered')
+  assert.equal(p.line.line(), null, 'the line goes once answered')
+  assert.deepEqual(JSON.parse(p.store.map.get(CONSENT_KEY) ?? 'null'), { v: 1, at: 10 * 24 * HOUR, words: p.words }, 'what was asked and when')
+  p.work.calls[0].resolve('kept')
+  assert.equal(await run, 'kept')
+  // The next visit, and the next pin (an update), come by themselves: the yes covered them.
+  const again = asking(p.store)
+  const run2 = createSiteAuto(again.h)()
+  await until(() => again.work.calls.length === 1, 'started with no question')
+  assert.equal(again.asked(), 0)
+  again.work.calls[0].resolve('kept')
+  assert.equal(await run2, 'kept')
+  const next = { ...SITE_MODEL, sha256: 'f'.repeat(64) }
+  const later = asking(p.store, {}, next)
+  const run3 = createSiteAuto(later.h, next)()
+  await until(() => later.work.calls.length === 1, 'an update starts with no question')
+  assert.equal(later.asked(), 0)
+  later.work.calls[0].resolve('kept')
+  assert.equal(await run3, 'kept')
+})
+
+test('Not now is kept as a Stop is: the page waits for the button, which still gets it in a tap', async () => {
+  const p = asking()
+  const run = createSiteAuto(p.h)()
+  await until(() => p.line.line() !== null, 'the line shows')
+  p.line.answer(false)
+  p.line.answer(true)
+  assert.equal(await run, SAID_NOT_NOW, 'the first answer counts')
+  assert.equal(p.calls.at(-1), 'decline')
+  assert.equal(p.work.calls.length, 0)
+  assert.equal(p.saved()?.off, SAID_NOT_NOW)
+  assert.equal(p.consent.given(), false)
+  assert.equal(p.store.map.has(CONSENT_KEY), false, 'no yes kept')
+  assert.deepEqual(p.said, [], 'and needs no toast')
+  const again = asking(p.store)
+  assert.equal(await createSiteAuto(again.h)(), SAID_NOT_NOW, 'the next visit waits for the button')
+  assert.equal(again.asked(), 0, 'and does not ask again')
+  // The button on Sloane's card still gets it (a tap is not held by the record).
+  const tapped = again.job.start('tap')
+  await until(() => again.work.calls.length === 1, 'the tap gets it')
+  again.work.calls[0].resolve('kept')
+  assert.equal((await tapped).phase, 'done')
+  assert.equal(again.consent.given(), false, 'a tap is a yes to that download alone')
+  // A change of the site's model carries it (formerModel.test.ts: the record read under the next pin).
+})
+
+test('a line that goes away unanswered starts nothing and keeps nothing, so the next visit asks again; a tap that came first is the visitor\'s', async () => {
+  const p = asking()
+  const run = createSiteAuto(p.h)()
+  await until(() => p.line.line() !== null, 'the line shows')
+  p.line.dismiss()
+  assert.equal(await run, 'the line asking for it went away unanswered')
+  assert.equal(p.work.calls.length, 0)
+  assert.equal(p.saved(), null)
+  assert.equal(p.consent.given(), false)
+  // The button on Sloane's card, pressed while the line shows: the page's own start leaves it to that download.
+  const q = asking(p.store)
+  const run2 = createSiteAuto(q.h)()
+  await until(() => q.line.line() !== null, 'asked again on the next visit')
+  const tapped = q.job.start('tap')
+  q.line.dismiss()
+  assert.equal(await run2, 'it is being got already')
+  assert.equal(q.work.calls.length, 1)
+  assert.equal(q.work.calls[0].how, 'tap')
+  assert.equal(q.consent.given(), false, 'a tap is a yes to that download, not to the updates')
+  q.work.calls[0].resolve('kept')
+  await tapped
+  // The city ended while it asked: a yes given then is kept, and nothing starts.
+  let ended: string | null = null
+  const r = asking(memoryStore(), { ended: () => ended })
+  const run3 = createSiteAuto(r.h)()
+  await until(() => r.line.line() !== null, 'the line shows')
+  ended = 'the city ended'
+  r.line.answer(true)
+  assert.equal(await run3, 'the city ended')
+  assert.equal(r.work.calls.length, 0)
+  assert.equal(r.consent.given(), true)
+})
+
+test('the visitor\'s Stop of any download of the model takes the yes back; a Stop the page made does not', async () => {
+  const p = asking()
+  p.consent.give(1)
+  const run = createSiteAuto(p.h)()
+  await until(() => p.work.calls.length === 1, 'started with no question')
+  assert.equal(p.asked(), 0)
+  assert.ok(p.job.stop('person'))
+  p.work.calls[0].reject(new DOMException('stopped', 'AbortError'))
+  assert.equal(await run, 'stopped (person)')
+  assert.equal(p.saved()?.off, STOPPED)
+  assert.equal(p.consent.given(), false)
+  assert.equal(p.store.map.has(CONSENT_KEY), false)
+  // A pause (the connection turned costly) is not the visitor's Stop: the yes stays.
+  const q = asking()
+  q.consent.give(1)
+  const run2 = createSiteAuto(q.h)()
+  await until(() => q.work.calls.length === 1, 'started')
+  q.state.link = CELL
+  q.state.changed?.()
+  q.work.calls[0].reject(q.work.calls[0].signal.reason)
+  assert.equal(await run2, 'stopped (network)')
+  assert.equal(q.consent.given(), true)
+  // The button on Sloane's card, its download stopped by the visitor (the line's words: "until you press Stop on her
+  // card"): the yes goes too, and as no record of the tap holds the page back, the next visit asks again.
+  const t = asking()
+  t.consent.give(1)
+  const tapped = t.job.start('tap')
+  await until(() => t.work.calls.length === 1, 'the tap starts')
+  assert.ok(t.job.stop('person'))
+  t.work.calls[0].reject(new DOMException('stopped', 'AbortError'))
+  assert.equal((await tapped).phase, 'stopped')
+  assert.equal(t.consent.given(), false)
+  assert.equal(t.store.map.has(CONSENT_KEY), false)
+  const next = asking(t.store)
+  const run3 = createSiteAuto(next.h)()
+  await until(() => next.line.line() !== null, 'the next visit asks again')
+  assert.equal(next.work.calls.length, 0)
+  next.line.dismiss()
+  await run3
+})
+
+test('just before the line opens the record and the lock are looked at again: another tab\'s Not now, or its download, holds it back unasked', async () => {
+  // Another tab's Not now, written while this one asked the site for its manifest.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const p = asking(memoryStore(), { offer: async () => { p.calls.push('offer'); await gate; return { kept: false } } })
+  const run = createSiteAuto(p.h)()
+  await until(() => p.calls.includes('offer'), 'it asks for the manifest')
+  p.store.map.set(AUTO_KEY, JSON.stringify(under({ off: SAID_NOT_NOW })))
+  release()
+  assert.equal(await run, SAID_NOT_NOW)
+  assert.equal(p.asked(), 0, 'what was answered is not asked again')
+  assert.equal(p.consent.given(), false)
+  // Another tab getting it (its tap holds the lock, and writes no record): nothing asked, nothing started.
+  const q = asking()
+  const other = createAutoRecord(q.store, q.locks)
+  const release2 = await other.claim()
+  assert.equal(await createSiteAuto(q.h)(), 'another tab is getting it')
+  assert.equal(q.asked(), 0)
+  assert.equal(q.work.calls.length, 0)
+  release2()
+  await tick()
+  // With the lock free again, the same page's next start asks.
+  const run3 = createSiteAuto(q.h)()
+  await until(() => q.line.line() !== null, 'asked once the other tab is done')
+  q.line.dismiss()
+  await run3
+})
+
+/** Waits up to `ms` of the clock (for what the start looks for on a timer, ASK_LOOK_MS), then holds `pred` true. */
+async function within(pred: () => boolean, ms: number, what: string): Promise<void> {
+  const end = Date.now() + ms
+  while (!pred() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25))
+  assert.ok(pred(), what)
+}
+
+test('the last looks before the line are followed by the city\'s state, a tap here and the connection, read in the line\'s own task', async () => {
+  // The city halts while the start asks the lock whether another tab is getting the model: nothing is asked.
+  const p = asking()
+  let halted = false
+  p.h.ended = () => (halted ? 'the city halted' : null)
+  const busy = p.h.record.busy
+  ;(p.h.record as { busy: () => Promise<boolean> }).busy = async () => {
+    halted = true
+    return busy()
+  }
+  assert.equal(await createSiteAuto(p.h)(), 'the city halted')
+  assert.equal(p.asked(), 0)
+  assert.equal(p.line.line(), null)
+  // A tap on Sloane's card in those same moments: her button's download runs, and the line never shows.
+  const q = asking()
+  const busy2 = q.h.record.busy
+  ;(q.h.record as { busy: () => Promise<boolean> }).busy = async () => {
+    void q.job.start('tap')
+    return busy2()
+  }
+  assert.equal(await createSiteAuto(q.h)(), 'it is being got already')
+  assert.equal(q.asked(), 0)
+  assert.equal(q.work.calls.length, 1)
+  q.work.calls[0].resolve('kept')
+  // The connection turns costly in those moments, its change heard by nobody yet: the line never shows, and nothing
+  // is kept, so a later visit on a free connection asks again.
+  const r = asking()
+  const busy3 = r.h.record.busy
+  ;(r.h.record as { busy: () => Promise<boolean> }).busy = async () => {
+    r.state.link = CELL
+    return busy3()
+  }
+  assert.equal(await createSiteAuto(r.h)(), 'this device is on mobile data')
+  assert.equal(r.asked(), 0)
+  assert.equal(r.line.line(), null)
+  assert.equal(r.saved(), null, 'nothing kept as a Not now')
+  assert.equal(r.consent.given(), false)
+})
+
+test('while the line shows it goes away unanswered once it is moot: the connection turns costly, or another tab begins getting the model', async () => {
+  const p = asking()
+  const run = createSiteAuto(p.h)()
+  await until(() => p.line.line() !== null, 'the line shows')
+  p.state.link = CELL
+  p.state.changed?.()
+  assert.equal(await run, 'this device is on mobile data')
+  assert.equal(p.line.line(), null, 'the line went')
+  assert.equal(p.consent.given(), false, 'nothing was said yes to')
+  assert.equal(p.saved(), null, 'nor kept as a Not now: a later visit asks again')
+  assert.equal(p.work.calls.length, 0)
+  assert.equal(p.state.changed, null, 'its listener let go')
+  // Another tab's tap takes the lock and writes no record (no storage event): the start looks every ASK_LOOK_MS.
+  const q = asking()
+  const run2 = createSiteAuto(q.h)()
+  await until(() => q.line.line() !== null, 'the line shows')
+  const release = await createAutoRecord(q.store, q.locks).claim()
+  await within(() => q.line.line() === null, ASK_LOOK_MS * 3, 'the line went once another tab began getting it')
+  assert.equal(await run2, 'another tab is getting it')
+  assert.equal(q.consent.given(), false)
+  assert.equal(q.saved(), null)
+  assert.equal(q.work.calls.length, 0)
+  release()
+})
+
+test('a Get it that cannot start just now says why in a toast and keeps the yes; a model kept meanwhile is no news', async () => {
+  // The connection turned costly while the line showed, unheard (no change event): the facts under the lock say so.
+  const p = asking()
+  const run = createSiteAuto(p.h)()
+  await until(() => p.line.line() !== null, 'the line shows')
+  p.state.link = CELL
+  p.line.answer(true)
+  assert.equal(await run, 'this device is on mobile data')
+  assert.deepEqual(p.said, ['Sloane\'s model waits: this device is on mobile data (your yes is kept)'])
+  assert.equal(p.consent.given(), true)
+  assert.equal(p.work.calls.length, 0)
+  assert.equal(p.saved()?.off, undefined, 'a pause, not a Stop')
+  // Another tab took the lock in the moment before the press: begin says so, and so does a toast.
+  const q = asking()
+  const run2 = createSiteAuto(q.h)()
+  await until(() => q.line.line() !== null, 'the line shows')
+  const release = await createAutoRecord(q.store, q.locks).claim()
+  q.line.answer(true)
+  assert.equal(await run2, 'another tab is getting it')
+  assert.deepEqual(q.said, ['Sloane\'s model waits: another tab is getting it (your yes is kept)'])
+  release()
+  // Kept meanwhile (another tab's keep, a pick of the same file): nothing to tell.
+  let kept = false
+  const r = asking(memoryStore(), { facts: async () => facts({ link: WIFI, kept }) })
+  const run3 = createSiteAuto(r.h)()
+  await until(() => r.line.line() !== null, 'the line shows')
+  kept = true
+  r.line.answer(true)
+  assert.equal(await run3, `${SITE_MODEL.file} is kept in this page already`)
+  assert.deepEqual(r.said, [])
+  // And a plain yes that starts says nothing before the download's own toasts.
+  const t = asking()
+  const run4 = createSiteAuto(t.h)()
+  await until(() => t.line.line() !== null, 'the line shows')
+  t.line.answer(true)
+  await until(() => t.work.calls.length === 1, 'it starts')
+  assert.deepEqual(t.said, [])
+  t.work.calls[0].resolve('kept')
+  assert.equal(await run4, 'kept')
+})
+
+test('the apps\' copies and a page with no line ask nothing; a held start asks nothing either', async () => {
+  for (const host of [{ consent: undefined }, { ask: undefined }] as const) {
+    const p = asking(memoryStore(), host)
+    const run = createSiteAuto(p.h)()
+    await until(() => p.work.calls.length === 1, 'started with no question')
+    assert.equal(p.asked(), 0)
+    p.work.calls[0].resolve('kept')
+    assert.equal(await run, 'kept')
+  }
+  const store = memoryStore()
+  store.map.set(AUTO_KEY, JSON.stringify(under({ off: STOPPED })))
+  const held = asking(store)
+  assert.equal(await createSiteAuto(held.h)(), STOPPED)
+  assert.equal(held.asked(), 0, 'a held start is held before it asks')
+  const kept = asking(memoryStore(), { offer: async () => ({ kept: true }) })
+  assert.match(await createSiteAuto(kept.h)(), /kept in this page already/)
+  assert.equal(kept.asked(), 0)
 })

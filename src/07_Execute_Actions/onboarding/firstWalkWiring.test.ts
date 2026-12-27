@@ -252,7 +252,8 @@ test('on a phone the walk\'s card keeps below Sloane\'s chip, and held sideways 
     const UNDER = 'calc(var(--chip-bottom,0px)_+_0.5rem)'
     const HEAD = 'calc(var(--chip-head,0px)_-_0.5rem)'
     const step = (foot: string) => `clamp(0px,calc((7rem_-_calc(${VH}_-_${UNDER}_-_${foot}))_*_10000),100vh)`
-    const LINE = `max(${TOP},calc(${UNDER}_-_${step(CTL)}))`
+    // Its top never under the web copy's line asking for her model while it stands there (ModelAskBar.tsx).
+    const LINE = `max(${TOP},var(--ask-floor),calc(${UNDER}_-_${step(CTL)}))`
     const ABOVE = `calc(${VH}_-_${HEAD}_-_100vh_+_${step(CTL)})`
     const FOOT = `max(max(${CTL},calc(${STK}_-_${step(STK)})),${ABOVE})`
     const SIDES = 'left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))]'
@@ -293,7 +294,13 @@ test('on a phone the walk\'s card keeps below Sloane\'s chip, and held sideways 
   const walkTop = /\n  walk: '([^']+)',\n/.exec(concierge)?.[1] ?? ''
   const shortTop = /\[--chip-top:([^\]]+)\]/.exec(concierge)?.[1] ?? ''
   assert.ok(shortTop.length > 0 && walkTop.length > 0)
-  assert.equal(flat(walkTop), flat(`max(${TOP},calc(${shortTop}_-_${STEP}))`), 'her top row and the card\'s line step on one band')
+  // While the web copy's line asking for her model stands at the top (--ask-floor, index.css), her "top row" is just
+  // under it, and the card's line, under her chip's foot, follows; but never lower than 2.5 rem above the touch
+  // buttons (shortTouch's own cap), so at a large text size her chip lies behind the line's glass, never over a
+  // button.
+  const CAP = 'calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem)'
+  assert.ok(shortTop.endsWith(`,${CAP})`), 'shortTouch ends above the buttons')
+  assert.equal(flat(walkTop), flat(`max(max(${TOP},min(var(--ask-floor),${CAP})),calc(${shortTop}_-_${STEP}))`), 'her top row and the card\'s line step on one band')
   assert.match(concierge, /const sideways = layout === 'short' && overlay && landscape\n/)
   assert.match(concierge, /const walkTop = sideways && beside && !driving \? CHIP_TOP\.walk : null\n\s+const footOf = chipTop \?\? walkTop\n/)
   assert.match(concierge, /root\.setProperty\('--chip-bottom', `calc\(\$\{footOf\} \+ \$\{Math\.round\(el\.offsetHeight\)\}px\)`\)/)

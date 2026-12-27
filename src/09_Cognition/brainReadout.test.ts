@@ -27,7 +27,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Answer, Mind } from '../07_Execute_Actions/operator.ts'
-import { BRAIN_UNKNOWN, bindBrain, buildBrain, createBrainReadout, readBrain, subscribeBrain, type BrainFacts, type BrainReadout, type SiteFacts } from './brainReadout.ts'
+import { ASKING, BRAIN_UNKNOWN, bindBrain, buildBrain, createBrainReadout, readBrain, subscribeBrain, type BrainFacts, type BrainReadout, type SiteFacts } from './brainReadout.ts'
 import { CLAUDE_GATEWAY, DEFAULT_CLAUDE_MODEL } from './claudeApi.ts'
 import { ANY_MODEL, DEFAULT_MODEL, DEFAULT_SERVER, type FetchLike } from './localCompute.ts'
 import { createNativeMind, NO_RUNNER, type NativeHost, type NativeMind } from './nativeMind.ts'
@@ -383,6 +383,10 @@ test('buildBrain: every default state, the app runner first, and the line once',
   assert.deepEqual([d({ site: { ...SITE, served: false, refusal: 'a page opened from a file cannot start it' } })?.state, d({ site: { ...SITE, served: false, refusal: 'x', decided: 'only the web copy is served with a model beside it' } })?.why], ['none', 'only the web copy is served with a model beside it'])
   assert.equal(d({ site: { ...SITE, offered: false, refusal: 'x' } })?.state, 'none', 'the source serves none: none')
   assert.deepEqual({ ...d({ site: { ...SITE, decided: 'the browser is set to save data' } }) }, { ...SITE_DEFAULT, state: 'held', why: 'the browser is set to save data' })
+  // The web copy asks first (modelConsent.ts): held while the line waits; the start's own line once it ends.
+  assert.deepEqual({ ...d({ site: { ...SITE, asking: true } }) }, { ...SITE_DEFAULT, state: 'held', why: ASKING })
+  assert.equal(d({ site: { ...SITE, asking: true, decided: 'you said not now, so it waits for the button' } })?.why, 'you said not now, so it waits for the button')
+  assert.equal(d({ site: { ...SITE, asking: false } })?.state, 'waiting')
   assert.equal(d({ site: { ...SITE, kept: true, refusal: 'x' } })?.state, 'kept')
   // A job that got it says nothing once it is forgotten: kept is the facts' word alone.
   assert.deepEqual({ ...d({ site: SITE, job: { id: 1, how: 'tap', phase: 'done', line: 'kept' } }) }, { ...SITE_DEFAULT, state: 'held', why: "it is no longer kept in this page, and the button on Sloane's card gets it again" })

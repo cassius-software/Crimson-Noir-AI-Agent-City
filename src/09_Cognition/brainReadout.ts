@@ -120,6 +120,8 @@ export interface SiteFacts {
   readonly decided: string | null
   readonly former?: string | null
   readonly loaded?: boolean
+  /** The web copy's start asks the visitor first and waits for the answer (modelConsent.ts); absent where not. */
+  readonly asking?: boolean
 }
 
 /** Everything buildBrain decides by, read from memory (createBrainReadout reads it from the sources). */
@@ -186,6 +188,8 @@ const NO_PAGE_MODEL = 'no model file is kept in this page'
 
 /** Why a default model the page got this visit is not kept now (ask file forget removed it). */
 const FORGOTTEN = "it is no longer kept in this page, and the button on Sloane's card gets it again"
+/** Why it waits while the web copy asks first (modelConsent.ts askLine). */
+export const ASKING = 'it waits for an answer to the line asking for it, Get it or Not now'
 
 /** A share in whole percent (0 with nothing to count). */
 const pct = (done: number, total: number): number => (total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0)
@@ -216,6 +220,7 @@ function defaultOf(f: BrainFacts): BrainDefault | null {
   if (j?.phase === 'failed') return Object.freeze({ ...base, state: 'held', why: j.why })
   if (j?.phase === 'stopped') return Object.freeze({ ...base, state: 'held', why: STOPPED_BY[j.by] })
   if (s.decided !== null) return Object.freeze({ ...base, state: 'held', why: s.decided })
+  if (s.asking) return Object.freeze({ ...base, state: 'held', why: ASKING })
   return Object.freeze({ ...base, state: 'waiting' })
 }
 

@@ -22,8 +22,10 @@
  *   longer kept heals to the pin: healChoice);
  * - where the browser does not say the data costs (data saver on, mobile data, a 2G link: the Network Information API,
  *   which only Chromium has, and only Chrome on Android says which kind of network it is);
- * - where the visitor has not stopped it before (their Stop is remembered: the card's button still gets it in a tap,
- *   offered where no model answers or where the former model is the one chosen or in use: siteOffer.ts);
+ * - where the visitor has not stopped it before, nor said Not now to the line the web copy asks with once (both are
+ *   remembered: the card's button still gets it in a tap, offered where no model answers or where the former model
+ *   is the one chosen or in use: siteOffer.ts), and on the web copy where they said yes to it (modelConsent.ts: kept,
+ *   and covering later pins until they press Stop on any download of it: withdrawOnStop);
  * - and not again and again where it keeps failing: a try that ended short waits an hour, a second one a day, a third
  *   leaves it to the tap. A page that closed in the middle of a try (no pagehide: the system killed it, often for its
  *   memory) leaves a mark with no lock held behind it; the first such mark lets the next visit try once more, the
@@ -38,6 +40,7 @@
  * keep it, a phone on mobile data or a device that dies in the copy would download it on every visit.
  */
 import type { SiteJob, SiteJobState } from './siteJob.ts'
+import type { ModelConsent } from './modelConsent.ts'
 import { APP_MODEL, RETIRED, SITE_MODEL, formerOf, type RetiredPin, type SiteModelFrom, type SiteModelPin } from './siteModel.ts'
 
 /** Where the record is kept between visits (the page's local storage), with the pin it was written under. */
@@ -386,8 +389,18 @@ export interface AutoRecord {
    * a tap the system ends is not the page's try); returns its release, which does nothing where it was not free.
    */
   claim(): Promise<() => void>
+  /**
+   * Another tab holds the lock now (its download under way, tapped or its own page's), read through the lock manager;
+   * false where there is none, or where this tab holds it.
+   */
+  busy(): Promise<boolean>
   /** This browser keeps the record (its local storage takes a write), so a Stop can be remembered. */
   remembers(): boolean
+  /**
+   * The visitor's Not now on the line that asks first (AutoHost ask): kept as a Stop is, so the page waits for the
+   * button on Sloane's card, also once the source's pin changes (read carries it from the source's former pins).
+   */
+  decline(): void
   /** The page is going (pagehide): its own mark goes, so a reload or a closed tab is not counted as a page that died. */
   leave(): void
 }
@@ -409,6 +422,8 @@ export const KILLS_TO_STOP = 2
 
 /** The visitor's Stop, as the record says it. */
 export const STOPPED = 'you stopped it last time, so it waits for the button'
+/** The visitor's Not now on the line that asks first (AutoHost ask), as the record says it. */
+export const SAID_NOT_NOW = 'you said not now, so it waits for the button'
 
 /**
  * The record as kept: v 1, the SHA-256 of the pin it was written under (`pin`, added by write and checked by read,
@@ -456,10 +471,10 @@ function inWords(ms: number): string {
  * The record over `store` and `locks` (null: none; then every mark found is a page that died, and tabs are not kept
  * apart), about `pin`, the source's current pin: a record written under another pin, or before the record named one
  * (about the model its source served before: siteModel.ts RETIRED), reads as clear but for the visitor's own Stop
- * (failures, closed pages and mark alike are dropped), and the next write puts this pin's record in its place. A
- * visitor who stopped the former model's download is not handed the current one by itself either: the page waits
- * for the button, as their Stop said. A Stop under another source's pin (the web copy's, read by the app) is not
- * this one's.
+ * or Not now (failures, closed pages and mark alike are dropped), and the next write puts this pin's record in its
+ * place. A visitor who stopped the former model's download, or said Not now to it, is not handed the current one by
+ * itself either: the page waits for the button, as they said. A Stop under another source's pin (the web copy's,
+ * read by the app) is not this one's.
  */
 export function createAutoRecord(
   store: AutoStore | null, locks: AutoLocks | null, pin: SiteModelPin = SITE_MODEL,
@@ -476,10 +491,13 @@ export function createAutoRecord(
       const v: unknown = JSON.parse(raw)
       if (typeof v !== 'object' || v === null || Array.isArray(v)) return {}
       const o = v as Record<string, unknown>
-      // Written under another pin, or before the record named one: of it, only the visitor's own Stop is about this
-      // pin too (they stopped the page getting a model by itself), where it was this source's (a former pin, or none
-      // named); its failures, closed pages and mark are not.
-      if (o.pin !== pin.sha256) return o.off === STOPPED && (o.pin === undefined || formerPins(pin).has(o.pin as string)) ? { off: STOPPED } : {}
+      // Written under another pin, or before the record named one: of it, only the visitor's own Stop or Not now is
+      // about this pin too (they turned down the page getting a model by itself), where it was this source's (a
+      // former pin, or none named); its failures, closed pages and mark are not.
+      if (o.pin !== pin.sha256) {
+        const theirs = o.off === STOPPED || o.off === SAID_NOT_NOW
+        return theirs && (o.pin === undefined || formerPins(pin).has(o.pin as string)) ? { off: o.off as string } : {}
+      }
       const count = (n: unknown): number | undefined => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined)
       const m = o.mark as { at?: unknown; lock?: unknown } | undefined
       return {
@@ -605,6 +623,10 @@ export function createAutoRecord(
       })
     },
 
+    busy: async () => {
+      if (mine !== null || claimed) return false
+      return (await heldLocks())?.has(AUTO_LOCK) ?? false
+    },
     claim: async () => {
       if (mine !== null || claimed) return () => undefined
       const free = await take()
@@ -617,6 +639,11 @@ export function createAutoRecord(
         claimed = false
         free()
       }
+    },
+
+    decline: () => {
+      const s = read()
+      if (!s.off) write({ ...s, off: SAID_NOT_NOW })
     },
 
     remembers: () => {
@@ -668,6 +695,15 @@ export interface AutoHost {
   say(line: string): void
   now(): number
   /**
+   * Optional, the web copy's alone: the visitor's yes, kept between visits and not tied to a pin (modelConsent.ts),
+   * and the line that asks for it before the first download by itself (resolving true for Get it, false for Not now,
+   * null where it went away unanswered). `moot` aborts once the question no longer stands (another tab began getting
+   * the model, the connection turned costly): the host then takes the line away unanswered. Without both, nothing is
+   * asked: the apps' copies never leave the machine.
+   */
+  consent?: ModelConsent
+  ask?(moot: AbortSignal): Promise<boolean | null>
+  /**
    * Optional: tidies what an earlier visit left in this page, once the page is seen and served, before the facts are
    * read (App.tsx: tidyFormer, the site's former model still kept beside the pin). Resolves with the line to say, or
    * null; what it says or throws has no say in the start.
@@ -681,6 +717,12 @@ const WHERE = Object.freeze({
   app: Object.freeze({ unserved: 'this app cannot read a model of its own', none: 'this app carries no model (the installer puts one beside the app; the bare .exe has none)' }),
   launcher: Object.freeze({ unserved: 'only a page the launcher opened with models=1 is served its model', none: 'the launcher serves no model beside the page (its package was built without one, or another server took its address)' }),
 })
+
+/**
+ * How often, in milliseconds, the start looks while its line asks whether another tab began getting the model: a tap
+ * there takes the lock and writes no record, so no storage event says so.
+ */
+export const ASK_LOOK_MS = 2_000
 
 /**
  * How a try that ended short is recorded: as a pause when the connection says why (it turned costly, or dropped) or
@@ -698,11 +740,12 @@ function outcomeOf(end: SiteJobState, link: string | null, offline: boolean): Au
  * The page's own start, run once a city (the returned function says why it did or did not get the model, for the
  * console): once the page is in view, where its source serves it a model (the web copy, the Windows app, the page the
  * NixOS launcher opened), the host's tidy (a former model left beside the kept pin, said in a toast where one went),
- * the facts (autoVerdict), the record's holds, the site's manifest naming the pin, the
- * device's and the storage's room, then the lock; once the lock is this tab's the facts are read again, so what
- * changed while it asked (the connection, a pick, a provider, another tab's keep, the city's halt) holds it back. The
- * connection turning costly while it downloads stops it. How it ended goes in the record, and to the visitor in a
- * toast: kept, ended short (why), or waiting for a better connection.
+ * the facts (autoVerdict), the record's holds, the site's manifest naming the pin, the device's and the storage's
+ * room, the visitor's yes on the web copy (asked once, on a line, where none is kept; a Not now is kept as a Stop
+ * is), then the lock; once the lock is this tab's the facts are read again, so what changed while it asked (the
+ * connection, a pick, a provider, another tab's keep, the city's halt) holds it back. The connection turning costly
+ * while it downloads stops it. How it ended goes in the record, and to the visitor in a toast: kept, ended short
+ * (why), or waiting for a better connection.
  */
 export function createSiteAuto(h: AutoHost, pin: SiteModelPin = SITE_MODEL, who = 'Sloane', from: SiteModelFrom = 'site'): () => Promise<string> {
   const where = WHERE[from]
@@ -710,6 +753,15 @@ export function createSiteAuto(h: AutoHost, pin: SiteModelPin = SITE_MODEL, who 
   return async () => {
     if (ran) return 'the page has looked already this visit'
     ran = true
+    const later = `the page gets it on a later visit, or now with the button on ${who}'s card`
+    // Where the visitor said Get it just now and the model still cannot come (another tab is getting it, the
+    // connection turned costly, another model was chosen), a toast says why, so the press is not met with silence;
+    // not where another tab's answer to its own line (a Stop or Not now there) came first, which is theirs too.
+    let yesNow = false
+    const notNow = (why: string): string => {
+      if (yesNow && why !== STOPPED && why !== SAID_NOT_NOW) h.say(`${who}'s model waits: ${why} (your yes is kept)`)
+      return why
+    }
     await h.seen()
     const ended = h.ended()
     if (ended !== null) return ended
@@ -728,14 +780,69 @@ export function createSiteAuto(h: AutoHost, pin: SiteModelPin = SITE_MODEL, who 
     const refused = await h.refusal()
     if (refused !== null) return refused
     if (h.job.state()?.phase === 'running') return 'it is being got already'
+    // The web copy asks once, before its first download by itself (the yes covers later pins too), and waits for the
+    // answer holding no lock. What changed while the line showed is read again below, once the lock is this tab's.
+    if (h.consent && h.ask && !h.consent.given()) {
+      // Looked at again just before the line opens: another tab's Not now or Stop since the first look, or its
+      // download under way (tapped or its own), holds this one back, and so do the city's end or halt, a tap here
+      // and a connection that turned costly during those looks (read in the same task as the line's opening, so
+      // nothing comes between; the watch below hears only later changes).
+      const late = (await h.record.busy()) ? 'another tab is getting it' : await h.record.hold(h.now())
+      if (late !== null) return late
+      const halted = h.ended()
+      if (halted !== null) return halted
+      if (h.job.state()?.phase === 'running') return 'it is being got already'
+      const dear = linkHold(h.link())
+      if (dear !== null) return dear
+      // While it shows, what makes it moot takes it away unanswered: the connection turning costly, and another tab's
+      // download, looked for every ASK_LOOK_MS (a tap there writes no record, so no storage event says so). A tap
+      // here, another tab's answer and the city's end the host hears itself (App.tsx).
+      const moot = new AbortController()
+      let mootWhy: string | null = null
+      const drop = (why: string): void => {
+        if (mootWhy !== null) return
+        mootWhy = why
+        moot.abort()
+      }
+      const offLink = h.onLink(() => {
+        const costly = linkHold(h.link())
+        if (costly !== null) drop(costly)
+      })
+      const look = setInterval(() => {
+        h.record.busy().then((other) => { if (other) drop('another tab is getting it') }, () => {})
+      }, ASK_LOOK_MS)
+      // Under Node (the tests) the look holds no process open: a line a failed test left asking ends with the file.
+      ;(look as { unref?: () => void }).unref?.()
+      let yes: boolean | null
+      try {
+        yes = await h.ask(moot.signal)
+      } finally {
+        clearInterval(look)
+        offLink()
+      }
+      if (yes === false) {
+        h.record.decline()
+        return SAID_NOT_NOW
+      }
+      if (yes === true) {
+        h.consent.give(h.now())
+        yesNow = true
+      }
+      const gone = h.ended()
+      if (gone !== null) return gone
+      if (h.job.state()?.phase === 'running') return 'it is being got already'
+      if (yes === null) return mootWhy ?? 'the line asking for it went away unanswered'
+    }
     const attempt = await h.record.begin(h.now())
-    if (typeof attempt === 'string') return attempt
+    if (typeof attempt === 'string') return notNow(attempt)
     // The lock is this tab's: the facts again, for what changed while it asked.
     const late = h.ended()
-    const again = late !== null ? { go: false as const, why: late } : autoVerdict(await h.facts(), pin)
+    const facts = late !== null ? null : await h.facts()
+    const again = facts === null ? { go: false as const, why: late as string } : autoVerdict(facts, pin)
     if (!again.go) {
       attempt.end('paused', h.now())
-      return again.why
+      // Kept meanwhile (by another tab, or a pick of the same file) is no news to tell, nor the city's end.
+      return facts === null || facts.kept ? again.why : notNow(again.why)
     }
     const unlink = h.onLink(() => { if (linkHold(h.link()) !== null) h.job.stop('network') })
     let end: SiteJobState
@@ -748,7 +855,6 @@ export function createSiteAuto(h: AutoHost, pin: SiteModelPin = SITE_MODEL, who 
     const offline = h.offline()
     const outcome = outcomeOf(end, costly, offline)
     attempt.end(outcome, h.now())
-    const later = `the page gets it on a later visit, or now with the button on ${who}'s card`
     if (end.how === 'auto') {
       if (end.phase === 'done') h.say(end.line)
       else if (end.phase === 'failed' && outcome === 'failed') h.say(`${who}'s model was not kept: ${end.why}`)

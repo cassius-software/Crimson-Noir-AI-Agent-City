@@ -49,14 +49,16 @@ to a model server and a speech server on this same machine, and only when asked 
 Networking). A model file you keep in the page itself (`ask provider inpage`) runs inside the page and talks to
 nothing at all, on a page that is served rather than opened from a file (see A model in this page). The web copy on
 GitHub Pages also asks the site it came from for one thing, the small model it serves beside the page, to keep in this
-browser: once the city is on screen it gets it by itself, its progress on Sloane's chip and card and a **Stop** on the
-card, unless this browser could not run or keep it, another model or provider is chosen, the browser says it saves
-data or is on mobile data, or you stopped it before; then only when you tap **Get the model** on Sloane's card,
-offered when no model answers or, while the page still has the model the site served before chosen or loaded, under
-her reply (A model in this page, The site's model). The Windows app's installer carries a model beside the app, which
-the page copies into its own storage the same way, with nothing downloaded (The app's model); so does the NixOS
-package (`nix run` and its module), whose launcher serves the same model beside the page it opens (The launcher's
-model). `dist/index.html` itself carries no model and asks for none. The city needs WebGPU:
+browser: once the city is on screen it asks you once, on a line at the top of the screen, whether to get it (its size,
+where it comes from, and that its later updates come too), and after **Get it** gets it by itself, its progress on
+Sloane's chip and card and a **Stop** on the card, unless this browser could not run or keep it, another model or
+provider is chosen, the browser says it saves data or is on mobile data, or you stopped it or said **Not now** before;
+then only when you tap **Get the model** on Sloane's card, offered when no model answers or, while the page still has
+the model the site served before chosen or loaded, under her reply (A model in this page, The site's model). The
+Windows app's installer carries a model beside the app, which the page copies into its own storage the same way, with
+nothing downloaded (The app's model); so does the NixOS package (`nix run` and its module), whose launcher serves the
+same model beside the page it opens (The launcher's model). `dist/index.html` itself carries no model and asks for
+none. The city needs WebGPU:
 
 - **Desktop and Android:** a current Chrome, Edge or Brave.
 - **iPhone and iPad:** iOS 26 or iPadOS 26, or newer. Every browser there is Safari's engine, so Chrome or Firefox on
@@ -198,16 +200,17 @@ and moved with no button held, and as a drag with the mouse free.
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
   holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
   Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
-  on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
-  the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
-  (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
-  start or the left shoulder closes it; with the right hand south or the right trigger chooses and east, west or start
-  closes it. A pad read by position with no centre buttons has the menu only with both hands. Its Console opens the
-  console with the on-screen keys up. While it is open it has player 1's pads, so the game stands still and no card
-  acts on the same press. Model file and Headset need a person's own press (the browser opens a file picker or a
-  headset session only inside a key, a click or a tap, and a pad's button is none), so the menu says to press them
-  again that way. The controls' hints and the first walk name the pad's own menu button (Menu, +, Start; with one
-  hand, select with that shoulder held) where they named `~` before.
+  on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first, and before
+  those, while the web copy's line asking for Sloane's model shows, its two answers (Sloane’s model: Not now, Sloane’s
+  model: Get it; The site's model). The d-pad or the stick moves the highlight. With both hands south chooses, and
+  east, west, start or the left shoulder closes it (the left shoulder being what opens it on a pad read by position);
+  with the left hand the left trigger chooses and start or the left shoulder closes it; with the right hand south or
+  the right trigger chooses and east, west or start closes it. A pad read by position with no centre buttons has the
+  menu only with both hands. Its Console opens the console with the on-screen keys up. While it is open it has player
+  1's pads, so the game stands still and no card acts on the same press. Model file and Headset need a person's own
+  press (the browser opens a file picker or a headset session only inside a key, a click or a tap, and a pad's button
+  is none), so the menu says to press them again that way. The controls' hints and the first walk name the pad's own
+  menu button (Menu, +, Start; with one hand, select with that shoulder held) where they named `~` before.
 - **On-screen keys** (`04_Connect_Hardware/ScreenKeys.tsx`, `keysDesk.ts`, `keyboardSense.ts`). A keyboard the page
   draws, with the keys a console needs (Esc, Tab, Ctrl, the arrows, a numbers board and a symbols board, an accent key
   that turns the letter before the caret into its next accented form, Shift and caps lock), which types into the field
@@ -3760,11 +3763,11 @@ them that answers (`auto`):
 No model server ships with the product, and the page file carries no model: you run your own server, bring your own
 key, or keep a model file in the page (the page carries the runtime for one, never a model). The one exception is the
 web copy on GitHub Pages, which serves one small model beside its page, gets it by itself once the city is on screen
-where it can, and otherwise offers it in a tap on Sloane's card (A model in this page, The site's model). The others
-are the Windows app's installer (and its .msi), which carries a larger model beside the app, and the NixOS package
-(`nix run` and its module), whose launcher serves that same model beside its page; the page copies either the same
-way (The app's model, The launcher's model). The bare .exe, the launcher run from a checkout without `--models`, and
-the OS media carry none. The city works exactly the same without any of them.
+where it can and you said yes to it once, and otherwise offers it in a tap on Sloane's card (A model in this page, The
+site's model). The others are the Windows app's installer (and its .msi), which carries a larger model beside the app,
+and the NixOS package (`nix run` and its module), whose launcher serves that same model beside its page; the page
+copies either the same way (The app's model, The launcher's model). The bare .exe, the launcher run from a checkout
+without `--models`, and the OS media carry none. The city works exactly the same without any of them.
 
 - **The 14A conduct core** (`02_Define_The_Rules/conduct.ts`). Every prompt opens with the same first line,
   whichever provider answers: "You are an entity in a simulation. Maintain strict 14A business-casual behavior. If
@@ -4149,15 +4152,14 @@ browser's own storage for this page on this device, and run inside the page by l
 It needs no model server and no address, and once the file is kept nothing it does leaves the page. It is how a
 phone, which runs no model server, gets a model of its own. The page file carries the runtime, never a model: a file
 you choose is yours, under its own licence. The web copy on GitHub Pages also serves one small model beside its page,
-Qwen3.5 0.8B, which the page gets by itself unless another provider or a model file of your own is chosen or
-kept (a model server on this machine still answers first), or in one tap on Sloane's card (The site's model, below).
-The Windows app's installer carries Qwen3.5 2B beside the app, and the NixOS package's launcher serves it
-beside its page; the page gets it the same way (The app's model, The launcher's model, below). The Linux app's packages
-and the macOS app carry the same file, but there the app runs it itself (`native`, above; The Linux app's model, The
-macOS app's model, below).
-`dist/index.html`, the bare .exe and the OS media carry none. The parts:
-`09_Cognition/inPage.ts` (the provider), `inPagePlan.ts` (the table below), `inPageCaps.ts` (what the browser offers),
-`gguf.ts` (the header check), `modelStore.ts` (keeping the file), `siteModel.ts` (the site's model) and
+Qwen3.5 0.8B, which the page gets by itself once you said yes to it (it asks once), unless another provider or a model
+file of your own is chosen or kept (a model server on this machine still answers first), or in one tap on Sloane's
+card (The site's model, below). The Windows app's installer carries Qwen3.5 2B beside the app, and the NixOS package's
+launcher serves it beside its page; the page gets it the same way (The app's model, The launcher's model, below). The
+Linux app's packages and the macOS app carry the same file, but there the app runs it itself (`native`, above; The
+Linux app's model, The macOS app's model, below). `dist/index.html`, the bare .exe and the OS media carry none. The
+parts: `09_Cognition/inPage.ts` (the provider), `inPagePlan.ts` (the table below), `inPageCaps.ts` (what the browser
+offers), `gguf.ts` (the header check), `modelStore.ts` (keeping the file), `siteModel.ts` (the site's model) and
 `wllamaRuntime.ts`, the only file that touches wllama.
 
 - **Choosing the file.** Five ways, the same from then on:
@@ -4166,10 +4168,10 @@ macOS app's model, below).
   - on a computer, drop the `.gguf` file, or every part of a split one, on the city;
   - from Sloane's card, **Choose a model file**, offered when you talk to Sloane and no model answers (Talk to Sloane,
     above);
-  - on the web copy, by itself once the city is on screen, or from Sloane's card, **Get the model · 553 MB**: the
-    site's model (below), downloaded rather than picked, then kept and chosen as a picked file is (the tap also makes
-    `inpage` the provider); in the Windows app from its installer, the same way, **Get the model · 1.3 GB**: the app's
-    model (below), copied from beside the app rather than downloaded.
+  - on the web copy, by itself once the city is on screen and you said **Get it** to the line that asks once, or from
+    Sloane's card, **Get the model · 553 MB**: the site's model (below), downloaded rather than picked, then kept and
+    chosen as a picked file is (the tap also makes `inpage` the provider); in the Windows app from its installer, the
+    same way, **Get the model · 1.3 GB**: the app's model (below), copied from beside the app rather than downloaded.
 
   The picker has no file-type filter, since a phone greys out a `.gguf` it has no type for: choose the model file
   itself. Before anything is copied every file's header is read, and anything that is not one whole model that writes
@@ -4203,12 +4205,13 @@ macOS app's model, below).
     then (a pick, a drop); when this browser keeps the model already; when this browser's storage for the page does
     not answer (the model would come again on every visit) or its local storage refuses a write (a Stop could not be
     remembered); when the browser says it saves data, is on mobile data, or has a 2G connection; when another tab of
-    the page is getting it (by itself or from a tap); when you stopped it before; or after a try that ended short, for
-    an hour after the first and a day after the second, and for good after three in a row or after the system ended
-    the page twice while it was getting it (a reload or a tab you close does not count). Only Chrome on an Android
-    phone says whether it is on mobile data: a computer's browser, Firefox, Safari and Brave say nothing of it, so
-    there it goes ahead. Otherwise it asks for the manifest and, when the manifest names the page's pin and the
-    device's limits and the page's storage admit the model (below), takes the one lock a browser has for it and reads
+    the page is getting it (by itself or from a tap); when you stopped it before, or said **Not now** to the line that
+    asks (below); or after a try that ended short, for an hour after the first and a day after the second, and for
+    good after three in a row or after the system ended the page twice while it was getting it (a reload or a tab you
+    close does not count). Only Chrome on an Android phone says whether it is on mobile data: a computer's browser,
+    Firefox, Safari and Brave say nothing of it, so there it goes ahead. Otherwise it asks for the manifest and, when
+    the manifest names the page's pin and the device's limits and the page's storage admit the model (below), asks you
+    first where you have not said yes before (the line, below), then takes the one lock a browser has for it and reads
     all of the above again (what changed while it asked, a connection, a pick, a provider, another tab's copy, a halt,
     holds it back), then downloads it exactly as the tap does, with the same line, bar and **Stop** on the card and a
     hairline on Sloane's chip. A connection that turns to mobile data or data saver on the way stops it, and a
@@ -4227,6 +4230,36 @@ macOS app's model, below).
     says why in a toast too, and the card still offers the tap. A **Stop** is remembered in this browser
     (`civic-simulation:sitemodel:auto:v1`), and from then on the page waits for the tap; a halt of the city stops a
     download under way;
+  - the line that asks (`09_Cognition/modelConsent.ts`, `07_Execute_Actions/ModelAskBar.tsx`). Before the page's first
+    download by itself, a glass line at the top of the screen asks "Get Sloane’s model? Qwen3.5 0.8B, 553 MB, from
+    this site, kept in this browser. Its later updates come too, until you press Stop on her card.", with **Not now**
+    and **Get it**. It takes no focus and no key, so the city goes on under it: a click, a tap, Tab or switch scanning
+    reach its buttons (a click leaves the keyboard where it was, so a question on Sloane's card keeps it), a screen
+    reader is told its words once, the first time it shows, and a controller answers it from the pad's menu, whose
+    first two items it is while it shows (the menu's highlight stays on the item it was on). It shows where Sloane's
+    chip could (not over the console, a shop, a home, the wardrobe, the garage or a card that must be answered first),
+    and only when the page would get the model just then, never where this browser keeps the model already. While it
+    shows, what would stand under its glass stands below it where the screen has room: Sloane's cards, her chip, the
+    conversation's panel and the first walk's card, the toasts on a wide screen, and on a phone held upright the HUD
+    itself (its header, the first walk's strip, the minimap and its microphone badge) where the screen holds it and
+    her card. Where it has not, at a large text size on a small phone or in a short window, the line lies over the
+    HUD's top or her chip until it is answered: her chip still ends above the touch buttons and, on a wide screen,
+    keeps its place above the minimap. Held sideways it keeps left of the minimap and stands over the header and
+    readout, which take no taps. A press on it does not fold her card, and the brain readout says the model waits for
+    an answer. Just before it opens, the page looks again at what this browser remembers, whether another tab is
+    getting the model and the connection, so what another tab answered or began meanwhile is not asked again; while it
+    shows, it goes away unanswered once another tab begins getting the model or the connection turns costly (mobile
+    data, data saver). It asks once: **Get it** is kept in this browser (`civic-simulation:sitemodel:consent:v1`, with
+    the words you said yes to and when) and covers the site's later models too, which then come by themselves as the
+    first did; where the model cannot come just then (another tab is getting it, the connection turned costly, another
+    model was chosen), a toast says why and the yes stays kept. **Not now** is kept as a Stop is, so the page waits
+    for the button on Sloane's card, also when the site's model changes. Your **Stop** on her card, of any download of
+    the model, takes your yes back: after a Stop of one that came by itself the page waits for the button, and after a
+    Stop of one you tapped for, the line asks again before one comes by itself. A tap on **Get the model** is a yes to
+    that download alone. An answer in another tab is this one's too (a **Get it** there answers it here, a **Not now**
+    there takes it away). A line that went unanswered (the city ended, a download started from the button, or it went
+    moot) asks again on a later visit where nothing was answered and the model is still not kept. The apps and the
+    NixOS launcher ask nothing: their model came with them, and nothing is downloaded;
   - otherwise, when Sloane's card first says no model answers, or first shows a reply while the model this site served
     before is the page's model file (chosen or in use: below), the page asks for `models/manifest.json` once a visit
     (again later only if the site could not be reached or answered with an error), and offers the model only when the
@@ -4385,36 +4418,38 @@ macOS app's model, below).
   for byte and the in-page plan's verdicts (a phone that reports 1 GB refused it) in `siteLadder.test.ts`, the one job
   the tap and the page share in `siteJob.test.ts`, and the page's own facts and wiring in `chat.test.ts`; the browser
   smoke's `sitemodel` scenario drives, in Chrome against a web copy served from this machine with a tiny model
-  standing in under a swapped pin, the page getting it by itself with no click, asking nothing off its site until
-  Sloane is spoken to, its Stop and that the Stop is remembered on the next visit, a fresh browser keeping it by
-  itself and Sloane answering with it, a flipped byte ending the page's own try with a toast and the card's tap still
-  offered, and the tap. The part path is verified in `modelPart.test.ts` (8 MiB writes, each flushed before its note;
-  what a stop leaves, and a kill between writes; every way a note is refused, a byte changed on disk anywhere in a
-  part among them, at the real 8 MiB write too), `siteModel.test.ts` against a server on this machine that answers a
-  range with a 206, ignores it, changes its ETag, gives only `Last-Modified`, a weak ETag or a compressed body,
-  answers 416 or another range, or cuts off partway through a write (and a whole part with a byte changed on disk,
-  asked again whole), and `modelStore.test.ts` (the worker's writes, the hold and the pick-up, the sweep, forget, the
-  commit with and without a rename, the old path where no handle opens, and two tabs: the same download started in
-  both at once, a model kept by one as the other opens its part, and the worker refusing a kept model's directory);
-  the browser smoke's `sitemodel` scenario stops the page's own download at a fifth and finds the part and the
-  readout's held, picks it up on the next visit with a 206, has the server drop the connection two fifths in, and
-  finishes on the next click with each byte the part lacked sent once. Run by CI, and not counted as verified above:
-  `site-model.yml` now also builds the page and runs the pinned file through the model in this page in the runner's
-  Chrome (the browser smoke's `realmodel` scenario; Browser support and what is verified, below), the only check that
-  loads a real model into the in-page runtime; its first run is the pull request that adds it. Not verified: a real
-  download from GitHub Pages (its compression, the type it serves the file as, its rate limits, whether it answers a
-  range with a 206 and keeps a model's ETag from one deploy to the next, which the web workflow only warns about), the
-  web workflow's range and ETag looks themselves, and the new time limits on the calls of its look at the manifest and
-  the size, until CI runs them (they ran only against a fake site and a fake `gh`, and `webApp.test.ts` reads only
-  their time limits), the part path in Firefox, Safari, the Windows app's WebView2 and Chrome on Android, a full-size
-  (579,615,840-byte) download and resume and how long the read-back hash takes in a browser, the rename fallback
-  (`meta.json` naming the part file) and handles whose calls return promises anywhere but the Node tests' fakes, the
-  storage running out partway and two tabs contending for a part in a real browser, a tab killed while it writes, the
-  download where no synchronous handle opens (now run only by `modelStore.test.ts` and `siteModel.test.ts`, no longer
-  by the browser smoke), a former model forgotten in a real browser, the in-use Web Locks across real tabs, the card's
-  offer under a reply, and the page's own keep letting an answer in flight end (only the Node tests run them, the
-  card's offer by its rule and its source), a tab of the version before beside a newer one (it holds no in-use lock,
-  and nothing runs it), how well and how fast this model converses, and any real phone or GPU.
+  standing in under a swapped pin, the page asking first on its line and, after Get it, getting it by itself, asking
+  nothing off its site until Sloane is spoken to, its Stop (remembered on the next visit, and taking the yes back), a
+  fresh browser's Not now (remembered, with no byte of the model asked for) and, its record gone, the line again and
+  Get it, keeping it by itself and Sloane answering with it, a flipped byte ending the page's own try (after Get it)
+  with a toast and the card's tap still offered, and the tap. The part path is verified in `modelPart.test.ts` (8 MiB
+  writes, each flushed before its note; what a stop leaves, and a kill between writes; every way a note is refused, a
+  byte changed on disk anywhere in a part among them, at the real 8 MiB write too), `siteModel.test.ts` against a
+  server on this machine that answers a range with a 206, ignores it, changes its ETag, gives only `Last-Modified`, a
+  weak ETag or a compressed body, answers 416 or another range, or cuts off partway through a write (and a whole part
+  with a byte changed on disk, asked again whole), and `modelStore.test.ts` (the worker's writes, the hold and the
+  pick-up, the sweep, forget, the commit with and without a rename, the old path where no handle opens, and two tabs:
+  the same download started in both at once, a model kept by one as the other opens its part, and the worker refusing
+  a kept model's directory); the browser smoke's `sitemodel` scenario stops the page's own download at a fifth and
+  finds the part and the readout's held, picks it up on the next visit with a 206, has the server drop the connection
+  two fifths in, and finishes on the next click with each byte the part lacked sent once. Run by CI, and not counted
+  as verified above: `site-model.yml` now also builds the page and runs the pinned file through the model in this page
+  in the runner's Chrome (the browser smoke's `realmodel` scenario; Browser support and what is verified, below), the
+  only check that loads a real model into the in-page runtime; its first run is the pull request that adds it. Not
+  verified: a real download from GitHub Pages (its compression, the type it serves the file as, its rate limits,
+  whether it answers a range with a 206 and keeps a model's ETag from one deploy to the next, which the web workflow
+  only warns about), the web workflow's range and ETag looks themselves, and the new time limits on the calls of its
+  look at the manifest and the size, until CI runs them (they ran only against a fake site and a fake `gh`, and
+  `webApp.test.ts` reads only their time limits), the part path in Firefox, Safari, the Windows app's WebView2 and
+  Chrome on Android, a full-size (579,615,840-byte) download and resume and how long the read-back hash takes in a
+  browser, the rename fallback (`meta.json` naming the part file) and handles whose calls return promises anywhere but
+  the Node tests' fakes, the storage running out partway and two tabs contending for a part in a real browser, a tab
+  killed while it writes, the download where no synchronous handle opens (now run only by `modelStore.test.ts` and
+  `siteModel.test.ts`, no longer by the browser smoke), a former model forgotten in a real browser, the in-use Web
+  Locks across real tabs, the card's offer under a reply, and the page's own keep letting an answer in flight end
+  (only the Node tests run them, the card's offer by its rule and its source), a tab of the version before beside a
+  newer one (it holds no in-use lock, and nothing runs it), how well and how fast this model converses, and any real
+  phone or GPU.
 - **The app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/model.rs`, `07_Execute_Actions/desktopShell.ts`).
   The Windows app's installer and its .msi carry one model beside the app, so Sloane talks from the first launch with
   no model server and nothing to download: Qwen3.5 2B at Q4_K_M (`Qwen_Qwen3.5-2B-Q4_K_M.gguf`, 1,396,198,496
@@ -6658,8 +6693,8 @@ What the phone copy keeps, and what it cannot have yet:
   `ask`'s runtime row names what is missing, Sloane speaks from their script with the phone's own voices, and `ask`
   answers from the script. The Menu offers no Model file there, and Sloane's card offers no download of the site's
   model, since neither could run until Safari can. Chrome 137 or later on an Android phone runs a small model in the
-  page, and on the web copy gets the site's model by itself on Wi-Fi, or in one tap on Sloane's card on mobile data
-  (neither yet tried on a real phone).
+  page, and on the web copy gets the site's model by itself on Wi-Fi once you said yes to it, or in one tap on
+  Sloane's card on mobile data (neither yet tried on a real phone).
 - **The shared address.** `cassius-software.github.io` is one origin for every Pages site of the organization, and any
   of them could read what this one saves in the browser, a model key typed into the console and the model files kept
   in the page included, the site's model once it is downloaded among them (it is checked against its pin as it
@@ -7458,10 +7493,10 @@ plain yes.
   is fetched, kept and answers; the real one answers in no browser. Still to show: A browser run that loads the real
   pinned model and gets an answer; a check that fails when the published address does not serve it. Shown by:
   `web.yml`, job `build`, `model beside the page (dist-web/models/ only), checked against the pin`;
-  `tools/browser/smoke.mjs`, `sitemodel: a fresh browser gets the model by itself: a toast says it is kept`,
-  `sitemodel: on the next visit Sloane answers with the model the page got, asking this site for nothing more`,
-  `inpage: ask design: hi is answered by the model in this page:` (all run by `ci.yml`, job `browser`, `scenarios in
-  Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
+  `tools/browser/smoke.mjs`, `sitemodel: after Get it a fresh browser gets the model by itself: a toast says it is
+  kept`, `sitemodel: on the next visit Sloane answers with the model the page got, asking this site for nothing
+  more`, `inpage: ask design: hi is answered by the model in this page:` (all run by `ci.yml`, job `browser`,
+  `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Real device: by hand. Recorded by hand: headless Brave on one integrated GPU at 1280x720, 75 to 85 fps. No sentence
   records a visible window, Chrome, Edge, Windows or macOS. Still to show: A person playing the published copy in
   Chrome or Edge on a named computer, and a dated sentence recording it. Recorded in: `MANUAL.md`, `Verified in

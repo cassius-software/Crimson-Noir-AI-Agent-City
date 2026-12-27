@@ -56,10 +56,11 @@ import { fits, placement, type GpuMode, type PlanEnv } from './09_Cognition/inPa
 import { createModelStore, roomRefusal, workerCopy, workerPart, type KeptModel, type PartSession } from './09_Cognition/modelStore.ts'
 import { APP_MODEL, RETIRED, SITE_MANIFEST, SITE_MODEL, downloadSiteModel, fetchSiteModel, launcherServes, parseManifest, siteUrl, type SiteFetch, type SiteModelFrom, type SiteModelHost, type SiteModelLine, type SiteModelOffer, type SiteModelPin, type SiteModelProgress } from './09_Cognition/siteModel.ts'
 import {
-  createAutoRecord, createLoadedMark, createSiteAuto, formerInUse, formerKept, healChoice, keepReplacing, ownChoice,
-  ownModel, readLink, tidyFormer, type AutoFacts, type AutoLocks, type AutoStore, type FormerHost, type KeptName,
-  type LoadedMark,
+  AUTO_KEY, createAutoRecord, createLoadedMark, createSiteAuto, formerInUse, formerKept, healChoice, keepReplacing,
+  ownChoice, ownModel, readLink, tidyFormer, type AutoFacts, type AutoLocks, type AutoStore, type FormerHost,
+  type KeptName, type LoadedMark,
 } from './09_Cognition/siteAuto.ts'
+import { CONSENT_KEY, GET_IT, NOT_NOW, askLine, createAsk, createConsent, withdrawOnStop, type ModelAsk } from './09_Cognition/modelConsent.ts'
 import { createSiteJob, SiteJobHeld, type SiteJobHow } from './09_Cognition/siteJob.ts'
 import { bindBrain, createBrainReadout, readBrain, subscribeBrain, type SiteFacts } from './09_Cognition/brainReadout.ts'
 import CopyWorker from './09_Cognition/modelStore.worker.ts?worker&inline'
@@ -132,6 +133,7 @@ import { ConciergeSpeaker, conciergeBridge, synthEnv, type ConciergeOut } from '
 import { heardNow } from './07_Execute_Actions/onboarding/heard.ts'
 import { familyOf, useMentor } from './07_Execute_Actions/onboarding/useMentor.ts'
 import { FirstWalkCard } from './07_Execute_Actions/onboarding/FirstWalk.tsx'
+import { ASK_LABEL, ModelAskBar } from './07_Execute_Actions/ModelAskBar.tsx'
 import { createExam } from './07_Execute_Actions/onboarding/exam.ts'
 import { loadFirstWalk, needsFirstWalk } from './07_Execute_Actions/onboarding/firstWalkStore.ts'
 import { beaconOf, machineOf, useFirstWalk } from './07_Execute_Actions/onboarding/useFirstWalk.ts'
@@ -1280,6 +1282,14 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const siteAutoRef = useRef<(() => Promise<string>) | null>(null)
   /** Hands the line that start ended with to the city's brain readout (09_Cognition/brainReadout.ts): set with siteAutoRef. */
   const siteLineRef = useRef<(why: string) => void>(noop)
+  /**
+   * The web copy's one question before its first download by itself (09_Cognition/modelConsent.ts createAsk): its
+   * words while it asks (null otherwise), shown by ModelAskBar.tsx, and the question the bar and the pad's menu
+   * answer.
+   */
+  const [modelAsk, setModelAsk] = useState<string | null>(null)
+  const modelAskRef = useRef<ModelAsk | null>(null)
+  const answerModelAsk = useCallback((yes: boolean) => { modelAskRef.current?.answer(yes) }, [])
   /** Why the model the app runs itself couldn't start (09_Cognition/nativeMind.ts), said on Sloane's card; null elsewhere. */
   const [appModel, setAppModel] = useState<AppModelLine | null>(null)
   const onHear = useCallback((voice: string, line: string) => { void speaker.preview(line, voice) }, [speaker])
@@ -2405,6 +2415,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               served: source.served(), refusal: PAGE_MODEL_REFUSAL(), offered: siteOffered,
               kept: siteKept || inPage.settings().model === pin.file, decided: siteDecided, former: siteFormer,
               loaded: siteLoaded,
+              asking: modelAskRef.current?.line() != null,
             }),
             job: siteJob,
           },
@@ -2545,6 +2556,29 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // in a toast, why it ended short in another (the card says it too in a conversation), and when it waits for a
         // better connection.
         const connection = (): EventTarget | undefined => (navigator as { connection?: EventTarget }).connection
+        // The web copy asks once before its first download by itself (modelConsent.ts): the visitor's yes, kept
+        // between visits and covering later pins until their own Stop of any download of it (withdrawOnStop), and the
+        // line while it waits (ModelAskBar.tsx, and the pad's menu). The app's and the launcher's copies never leave
+        // the machine, and ask nothing. Another tab's yes answers the line here too, as a Get it. The line goes away
+        // unanswered once a download starts from Sloane's card, once another tab writes a record (its Not now, a
+        // Stop, a clear), once the city ends, and once the start finds it moot (another tab began getting the model,
+        // the connection turned costly); the start then reads what changed.
+        const askWords = askLine(pin.title, sizeText(pin.bytes))
+        const consent = source.from === 'site' ? createConsent(autoStore(), askWords) : null
+        const unStop = consent ? withdrawOnStop(siteJob, consent) : noop
+        const siteAsk = createAsk(askWords)
+        modelAskRef.current = siteAsk
+        const unAsk = siteAsk.subscribe(() => {
+          setModelAsk(siteAsk.line())
+          brainHeard()
+        })
+        const unAskJob = siteJob.subscribe(() => { if (siteJob.state()?.phase === 'running') siteAsk.dismiss() })
+        const onAskStorage = (ev: StorageEvent): void => {
+          if (ev.key === CONSENT_KEY && consent?.given()) siteAsk.answer(true)
+          else if (ev.key === AUTO_KEY || ev.key === null) siteAsk.dismiss()
+        }
+        window.addEventListener('storage', onAskStorage)
+        siteEnd.signal.addEventListener('abort', () => siteAsk.dismiss(), { once: true })
         const siteAuto = createSiteAuto({
           seen: () => (document.hidden ? new Promise<void>((resolve) => {
             const done = (): void => {
@@ -2572,6 +2606,14 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           job: siteJob,
           say: (line) => e.toast(MODEL_FILE, line),
           now: Date.now,
+          // The web copy's one question first, and the yes it keeps (above); the start takes it away once it is moot.
+          ...(consent && {
+            consent,
+            ask: (moot: AbortSignal) => {
+              moot.addEventListener('abort', () => siteAsk.dismiss(), { once: true })
+              return siteAsk.open()
+            },
+          }),
           // A former model an earlier visit left beside the kept pin (the pin had not loaded here yet, this tab or
           // another had it in use, or the page closed between the keep and its forget).
           tidy: () => tidyFormer(formerHost, pin, retired),
@@ -2622,6 +2664,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           siteAutoRef.current = null
           siteJob.stop('page')
           siteEnd.abort()
+          siteAsk.dismiss()
+          unAsk()
+          unAskJob()
+          unStop()
+          window.removeEventListener('storage', onAskStorage)
+          modelAskRef.current = null
+          setModelAsk(null)
           siteLineRef.current = noop
           clearTimeout(checkTimer)
           offCheck()
@@ -3012,7 +3061,15 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Sloane's card is opened from the pad's menu as her chip's own press opens it, and the goal field it focuses gets the
   // on-screen keys open; where her card is open already, the keys go to its field.
   const sloaneShown = hud !== null && veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null
+  // The web copy's question (ModelAskBar.tsx) shows where Sloane's chip could, never over a card that must be
+  // answered first or the garage; a pad answers it from its menu, Not now first, as on the line. While it waits
+  // unseen the bar stays in the page, hidden, so a screen reader is told it once, when it first shows.
+  const askShown = sloaneShown && !garageOpen && !blocked
   const padItems: MenuItem[] = menuHost && engine ? [
+    ...(modelAsk !== null && askShown ? [
+      { id: 'model-not-now', label: `${ASK_LABEL}: ${NOT_NOW}`, run: () => answerModelAsk(false) },
+      { id: 'model-get', label: `${ASK_LABEL}: ${GET_IT}`, run: () => answerModelAsk(true) },
+    ] : []),
     // With the keys set off (access keys off: never on screen) the menu offers none.
     ...(access.keys === 'off' ? [] : [{ id: 'keyboard', label: tr('menu.keyboard'), run: () => { summonKeys() } }]),
     ...(sloaneShown ? [{
@@ -3184,6 +3241,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           dark={hud.customer.daylight < 0.35}
         />
       )}
+      {/* The web copy's one question before its first download by itself, under the touch Menu's sheet and every card
+          that must be answered first, while Sloane's chip could show. */}
+      {modelAsk !== null && <ModelAskBar key={modelAsk} line={modelAsk} shown={askShown} onAnswer={answerModelAsk} />}
       {/* The pad's own menu: over the console (a pad player may open it there), under a card that must be answered first,
           which closes it. */}
       <PadMenu open={padMenu && !blocked} items={padItems} onClose={closePadMenu} />

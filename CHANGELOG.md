@@ -52,6 +52,43 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **The web copy asks once before it gets Sloane's model by itself.** Once the city is on screen, before the page's
+  first download by itself of the model the site serves, one line at the top of the screen asks
+  (`src/07_Execute_Actions/ModelAskBar.tsx`, the words from `src/09_Cognition/modelConsent.ts` `askLine`): "Get
+  Sloane’s model? Qwen3.5 0.8B, 553 MB, from this site, kept in this browser. Its later updates come too, until you
+  press Stop on her card.", with **Not now** and **Get it**. It takes no focus and no key, so the city goes on under
+  it (a click leaves the keyboard where it was), a screen reader is told its words once, and a controller answers it
+  from the pad's menu, where its two answers come first while it shows (the menu's highlight now stays on its item
+  when items come or go above it, `PadMenu.tsx`). It never stands over the console, a shop, a home, the wardrobe, the
+  garage or a card that must be answered first. While it shows, what would stand under its glass stands below it where
+  the screen has room: Sloane's cards, her chip, the conversation's panel and the first walk's card, the toasts on a
+  wide screen, and on a phone held upright the HUD's frame where the screen holds it and her card (the line's foot,
+  the frame's top and the place under its minimap are written once, in `src/index.css`: `--ask-floor`, `--frame-top`,
+  `--under-map`; the touch buttons' top the frame reads is latched, counting the room Enter car takes before it shows,
+  so Enter car coming and going never moves it, and the on-screen keys are counted). Where it has not, at a large text
+  size on a small phone or in a short window, the line lies over the HUD's top or her chip until it is answered: her
+  chip still ends above the touch buttons and, on a wide screen, keeps its place above the minimap. Held sideways the
+  line keeps left of the minimap. A press on it does not fold her card, and the brain readout says the model waits for
+  an answer. Just before it opens, the page looks again at the browser's record, the lock, the city and the
+  connection; while it shows, it goes away unanswered once another tab begins getting the model (looked for every two
+  seconds) or the connection turns costly. **Get it** is kept in the browser with those words and its time
+  (`civic-simulation:sitemodel:consent:v1`, not tied to a pin, so the site's later models come by themselves as the
+  first did); a Get it that cannot start just then says why in a toast, and the yes stays. **Not now** is kept as a
+  Stop is (`siteAuto.ts` `SAID_NOT_NOW`, also across a change of the site's model), and the button on Sloane's card
+  still gets the model in a tap, a yes to that download alone. The visitor's Stop on her card, of any download of the
+  model, takes the yes back (`modelConsent.ts` `withdrawOnStop`). An answer in another tab is this one's too; a line
+  that goes unanswered (the city ended, a download started from the button, or it went moot) asks again on a later
+  visit where the model is still not kept. The apps and the NixOS launcher ask nothing: their model came with them.
+  Tests: `modelConsent.test.ts` (the words, held to the conduct screen and the product's word rules, the kept yes, an
+  unreadable or refused store, the one question, which Stops take the yes back, the one place a yes is given, the
+  layers, and the line's wiring and its neighbours' places at the source level), new cases in `siteAuto.test.ts` (Get
+  it, Not now, a line gone unanswered, a Stop that takes the yes back, another tab's Not now or download just before
+  the line opens, a halt or a tap during those last looks, a line gone moot, a Get it that cannot start just then, the
+  apps asking nothing), the carried Not now in `formerModel.test.ts`, the walk card's top in `firstWalkWiring.test.ts`
+  and the readout in `brainReadout.test.ts`. The browser smoke's `sitemodel` scenario now answers the line both ways
+  in Chrome: Get it (its words in its live region too), then the download and its Stop (remembered as a Stop, so the
+  next visit gets nothing by itself and asks nothing, and taking the yes back); and in a fresh browser Not now
+  (remembered, no model byte asked for), then the line again once that record is gone, and Get it.
 
 ### Changed
 
@@ -87,45 +124,45 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   final message's turn and just after the assistant's turn opens: a new question under the same system prompt reads
   only the question again. Without a snapshot, or on any failure, the whole prompt is read again, as after a failed
   cut before. In the page, a returning visitor who kept the model the site served before (in the Windows app and the
-  NixOS launcher, the model they carried before) gets the new one by itself, as a fresh visitor does, unless they
-  stopped the page getting the former one: `siteModel.ts`
-  `RETIRED` records each source's former pin (file, size, SHA-256), and a kept file of that name and size is the
-  page's former copy, not a model of the visitor's own (`siteAuto.ts` `ownModel`, `ownChoice`). It is forgotten only
-  once the new one is kept to last and has loaded on this device (`keepReplacing`, `createLoadedMark`). It is never
-  forgotten after a download that failed or was stopped, never a file that only shares its name, never the file chosen
-  or the one this tab still runs, and never one another tab of this version has chosen or loaded (`inPage.ts` in-use
-  Web Locks; a tab of the version before, or a browser without Web Locks, is not seen). One left behind goes at a
-  later load of the new one in the city or at the next start (`tidyFormer`). The page's own keep, a later load or a
-  start says which went in a toast, once (a tap says nothing of it), and the brain readout says the former one stays
-  kept at least until the new one has loaded here. The page's own keep chooses the new file at once and keeps that
-  choice (a page closed or a city halted meanwhile still has it chosen), but the model in use stays until the answer
-  or load in flight has ended (a tap's keep unloads it at once; a tap meanwhile stops what runs on the former model,
-  not an answer asked of the new one). Sloane's card offers the button under her reply while the former model is the
-  page's model file (chosen or in use), where this device can run the new one. The record of Stops and failed tries is
-  tied to the pin it was written under; of a former pin's record only the visitor's Stop carries over, so a visitor
-  who stopped the former model's download is not handed the new one by itself either, and Sloane's card says that
-  later updates come with the model from this site. A choice of the former file that is no longer kept heals to the
-  new pin where that is kept. Not fixed: every tab writes all of the page's model settings at its next change, so a
-  tab opened before the keep that changes one afterwards writes its choice of the former file back, and the next
-  visit, where the former one is still kept, keeps both until the new one is chosen. A phone whose browser reports 1
-  GB of memory is now refused the site's model (0.54 GB as the page counts, over the 0.4 GB the plan gives such a
-  phone; the 0.5B fitted): a decision, pinned by `siteLadder.test.ts`. In CI, `site-model.yml` now also builds the
-  page and runs each pinned file through the model in this page in the runner's Chrome (the browser smoke's new
-  `realmodel` scenario, `--model <file> --expect-arch qwen35 --expect-think`: kept, loaded on the processor with the
-  plan's context, the architecture and trained context read from the runtime's log, no allocation that failed, two
-  questions answered in words with no thinking and no template tag, `ask think on` bringing thinking and words (an
-  answer whose tokens all went on thinking fails), the lite profile's phone loading it with 4,096 tokens of context
-  and answering once, both browsers audited), keeps what the smoke wrote as an artifact (each browser's page console
-  and transcript are written as they grow, so a run cut off by its time limit still leaves them), saves the checked
-  file to its cache right after the check (so a browser check that fails still leaves it cached), and also runs on a
-  change to the in-page runtime or what it reads (`inPageCaps.ts`, whether the browser can run it at all;
-  `localCompute.ts`, the system prompt and the first-piece and stall limits) or the smoke (time limits of 45 and 60
-  minutes, not measured); with no `--model` the scenario writes one row, so the browser job pays nothing.
-  `native-llm.yml`'s real-model tests now assert the architecture `qwen35` and hybrid, the four markers as one token
-  each, the GGUF template's own source writing both thinking forms exactly as the runner does, the rendered prompt, an
-  answer with no think tag, one asked to think that shows no think tag or turn marker (and, when it ends by itself,
-  stays under a loose bound of 300 bytes), and the kept context going back exactly to the snapshot taken as the
-  assistant's turn opened, giving the same greedy text as a fresh read (`tests/real.rs` on the 0.8B;
+  NixOS launcher, the model they carried before) gets the new one as a fresh visitor does (by itself, on the web copy
+  once they said yes to the line that asks), unless they stopped the page getting the former one or said Not now to
+  it: `siteModel.ts` `RETIRED` records each source's former pin (file, size, SHA-256), and a kept file of that name
+  and size is the page's former copy, not a model of the visitor's own (`siteAuto.ts` `ownModel`, `ownChoice`). It is
+  forgotten only once the new one is kept to last and has loaded on this device (`keepReplacing`, `createLoadedMark`).
+  It is never forgotten after a download that failed or was stopped, never a file that only shares its name, never the
+  file chosen or the one this tab still runs, and never one another tab of this version has chosen or loaded
+  (`inPage.ts` in-use Web Locks; a tab of the version before, or a browser without Web Locks, is not seen). One left
+  behind goes at a later load of the new one in the city or at the next start (`tidyFormer`). The page's own keep, a
+  later load or a start says which went in a toast, once (a tap says nothing of it), and the brain readout says the
+  former one stays kept at least until the new one has loaded here. The page's own keep chooses the new file at once
+  and keeps that choice (a page closed or a city halted meanwhile still has it chosen), but the model in use stays
+  until the answer or load in flight has ended (a tap's keep unloads it at once; a tap meanwhile stops what runs on
+  the former model, not an answer asked of the new one). Sloane's card offers the button under her reply while the
+  former model is the page's model file (chosen or in use), where this device can run the new one. The record of Stops
+  and failed tries is tied to the pin it was written under; of a former pin's record only the visitor's Stop or Not
+  now carries over, so a visitor who stopped the former model's download or turned it down is not handed the new one
+  by itself either, and Sloane's card says that later updates come with the model from this site. A choice of the
+  former file that is no longer kept heals to the new pin where that is kept. Not fixed: every tab writes all of the
+  page's model settings at its next change, so a tab opened before the keep that changes one afterwards writes its
+  choice of the former file back, and the next visit, where the former one is still kept, keeps both until the new one
+  is chosen. A phone whose browser reports 1 GB of memory is now refused the site's model (0.54 GB as the page counts,
+  over the 0.4 GB the plan gives such a phone; the 0.5B fitted): a decision, pinned by `siteLadder.test.ts`. In CI,
+  `site-model.yml` now also builds the page and runs each pinned file through the model in this page in the runner's
+  Chrome (the browser smoke's new `realmodel` scenario, `--model <file> --expect-arch qwen35 --expect-think`: kept,
+  loaded on the processor with the plan's context, the architecture and trained context read from the runtime's log,
+  no allocation that failed, two questions answered in words with no thinking and no template tag, `ask think on`
+  bringing thinking and words (an answer whose tokens all went on thinking fails), the lite profile's phone loading it
+  with 4,096 tokens of context and answering once, both browsers audited), keeps what the smoke wrote as an artifact
+  (each browser's page console and transcript are written as they grow, so a run cut off by its time limit still
+  leaves them), saves the checked file to its cache right after the check (so a browser check that fails still leaves
+  it cached), and also runs on a change to the in-page runtime or what it reads (`inPageCaps.ts`, whether the browser
+  can run it at all; `localCompute.ts`, the system prompt and the first-piece and stall limits) or the smoke (time
+  limits of 45 and 60 minutes, not measured); with no `--model` the scenario writes one row, so the browser job pays
+  nothing. `native-llm.yml`'s real-model tests now assert the architecture `qwen35` and hybrid, the four markers as
+  one token each, the GGUF template's own source writing both thinking forms exactly as the runner does, the rendered
+  prompt, an answer with no think tag, one asked to think that shows no think tag or turn marker (and, when it ends by
+  itself, stays under a loose bound of 300 bytes), and the kept context going back exactly to the snapshot taken as
+  the assistant's turn opened, giving the same greedy text as a fresh read (`tests/real.rs` on the 0.8B;
   `tests/desktop.rs` checks the 2B's answer for think tags too). Sizes: GitHub Pages' soft limit of 100 GB a month is
   now about 170 full downloads of the site's model (about 250 before); the web copy with the 0.8B and the speech pack
   comes to about 636 MB, projected from the last measurement and not measured, under the 950,000,000-byte budget; each

@@ -191,13 +191,14 @@ app compiles them.
 
 **The model the web copy serves.** The page file, the bare Windows .exe and the OS media carry no language model. The
 published web copy of the page serves one model beside it, Qwen3.5 0.8B (the file
-`Qwen_Qwen3.5-0.8B-Q4_K_M.gguf`), which the page downloads from its own site, by itself once the city is on
-screen in a browser that can run it (not on mobile data or data saver, and not once the visitor has stopped it) or when
-a visitor taps for it, and keeps in that visitor's browser. The model is the Qwen team's, Copyright 2026 Alibaba
-Cloud, licensed under the Apache License 2.0; the file is a GGUF conversion of its weights quantized to Q4_K_M by
-bartowski, served unchanged. It remains under its own licence, not under this product's licence: the full text of the
-Apache License 2.0 with that copyright line, as the Qwen team's own repository carries it, and a notice of where the
-file comes from, are served beside it as `models/LICENSE` and `models/NOTICE`, from `third_party/qwen3.5-0.8b/`.
+`Qwen_Qwen3.5-0.8B-Q4_K_M.gguf`), which the page downloads from its own site, by itself once the city is on screen in
+a browser that can run it and the visitor has said yes to it on the line that asks once (not on mobile data or data
+saver, and not once the visitor has stopped it or said Not now), or when a visitor taps for it, and keeps in that
+visitor's browser. The model is the Qwen team's, Copyright 2026 Alibaba Cloud, licensed under the Apache License 2.0;
+the file is a GGUF conversion of its weights quantized to Q4_K_M by bartowski, served unchanged. It remains under its
+own licence, not under this product's licence: the full text of the Apache License 2.0 with that copyright line, as
+the Qwen team's own repository carries it, and a notice of where the file comes from, are served beside it as
+`models/LICENSE` and `models/NOTICE`, from `third_party/qwen3.5-0.8b/`.
 
 **The model the desktop apps carry.** The Windows app's installer and its .msi, the Linux app's .deb, .rpm and
 AppImage, and the macOS app (its .dmg and its zipped .app) carry one model beside the app, Qwen3.5 2B (the file
@@ -258,7 +259,8 @@ which copy kept earlier it replaces and forgets (`09_Cognition/siteModel.ts` RET
 with the product, and the page file, the bare Windows .exe and the OS media carry no language model: the operator's
 server, a model file kept in their browser for the in-page runtime, or the file a desktop app carries, holds the model
 under the model's own licence. The two language models the product offers are Qwen3.5 0.8B, which the web copy serves
-beside its page and fetches by itself once the city is on screen, or when the visitor taps for it
+beside its page and fetches by itself once the city is on screen and the visitor has said yes to it once, or when the
+visitor taps for it
 (`third_party/qwen3.5-0.8b/`, served beside it as `models/LICENSE` and `models/NOTICE`), and Qwen3.5 2B, which the
 Windows installer, the Linux packages and the macOS app carry beside the app and the NixOS package's launcher serves
 beside its page (`third_party/qwen3.5-2b/`, beside it as `models/LICENSE` and `models/NOTICE`); both Apache-2.0,
@@ -371,12 +373,17 @@ release; each one is something the release engineering could not confirm.
       precision changed), not Qwen's own file, and bartowski's repository names its licence as apache-2.0 without a
       licence file of its own. The NOTICE beside the model says so, as section 4(b) of the licence asks of a modified
       file. Confirm that this is enough, or serve Qwen's own GGUF file instead.
-    - **Privacy and bandwidth.** The web copy downloads about 0.6 GB from its own site, by itself on a first visit,
-      and once more for a visitor who kept the model served before, from a browser that can run the model (not on
-      mobile data or data saver, and not once the visitor has stopped it), or when a visitor taps for it, and nothing
-      of the visitor's goes with the request. Say so in a privacy notice if the web copy gets one. GitHub Pages has a
-      soft bandwidth limit of 100 GB a month, about 170 full downloads of the model, so about 170 new visitors a month
-      from such browsers (about 250 with the 0.5B before).
+    - **Privacy and bandwidth.** The web copy downloads about 0.6 GB from its own site, by itself on a first visit
+      once the visitor says yes to it, and once more for a visitor who kept the model served before (where they said
+      yes once, also to later updates; a returning visitor who never did is asked), from a browser that can run the
+      model (not on mobile data or data saver, and not once the visitor has stopped it or said Not now), or when a
+      visitor taps for it, and nothing of the visitor's goes with the request. The line that asks names the model, its
+      size, that it comes from this site and is kept in the browser, and that its later updates come too until a Stop;
+      the yes is kept in the browser with those words and its time (`civic-simulation:sitemodel:consent:v1`), and the
+      visitor's Stop on Sloane's card, of any download of it, takes it back. Say so in a privacy notice if the web
+      copy gets one.
+      GitHub Pages has a soft bandwidth limit of 100 GB a month, about 170 full downloads of the model, so about 170
+      new visitors a month from such browsers (about 250 with the 0.5B before).
     - **The Windows installer's model.** The installer and the .msi carry Qwen3.5 2B (`third_party/qwen3.5-2b/`,
       pinned as `APP_MODEL` in the same file; the ladder's `q2b`) the same way: bartowski's Q4_K_M file, fetched at a
       pinned revision, checked and shipped unchanged with the Apache License 2.0 and a notice installed beside it. It

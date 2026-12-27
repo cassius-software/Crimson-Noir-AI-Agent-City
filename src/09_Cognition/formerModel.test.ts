@@ -44,7 +44,7 @@ import { CognitionError } from './localCompute.ts'
 import { GONE, type KeptModel, type ModelStore } from './modelStore.ts'
 // The rules these tests are about are read off their modules, so a rule that is missing fails its own test only.
 import * as auto from './siteAuto.ts'
-import { AUTO_KEY, STOPPED, createAutoRecord, createSiteAuto, ownModel } from './siteAuto.ts'
+import { AUTO_KEY, SAID_NOT_NOW, STOPPED, createAutoRecord, createSiteAuto, ownModel } from './siteAuto.ts'
 import { forgetFormer, keepReplacing, tidyFormer } from './siteAuto.ts'
 import type { AutoFacts, AutoHost, AutoStore, FormerHost } from './siteAuto.ts'
 import { createSiteJob } from './siteJob.ts'
@@ -198,15 +198,22 @@ function returning(record: ReturnType<typeof createAutoRecord>, work: () => Prom
   return { run: createSiteAuto(h, pin), started: () => started }
 }
 
-test('a record written under no pin or the former one holds nothing back but the visitor\'s Stop; one under the pin does', async () => {
-  // The visitor stopped the page getting the former model by itself: it does not get the current one by itself either.
-  for (const saved of [{ v: 1, off: STOPPED }, { v: 1, pin: RETIRED.site[0].sha256, off: STOPPED, fails: 2, failedAt: 1 }]) {
+test('a record written under no pin or the former one holds nothing back but the visitor\'s Stop or Not now; one under the pin does', async () => {
+  // The visitor stopped the page getting the former model by itself, or said Not now to it: it does not get the
+  // current one by itself either.
+  const former = RETIRED.site[0].sha256
+  const turnedDown: [Record<string, unknown>, string][] = [
+    [{ v: 1, off: STOPPED }, STOPPED],
+    [{ v: 1, pin: former, off: STOPPED, fails: 2, failedAt: 1 }, STOPPED],
+    [{ v: 1, pin: former, off: SAID_NOT_NOW, fails: 2, failedAt: 1 }, SAID_NOT_NOW],
+  ]
+  for (const [saved, why] of turnedDown) {
     const store = memStore()
     store.map.set(AUTO_KEY, JSON.stringify(saved))
     const p = returning(createAutoRecord(store, null, SITE_MODEL), async () => 'kept')
-    assert.equal(await p.run(), STOPPED, `${JSON.stringify(saved)}: the page waits for the button`)
+    assert.equal(await p.run(), why, `${JSON.stringify(saved)}: the page waits for the button`)
     assert.equal(p.started(), 0)
-    assert.equal(await createAutoRecord(store, null, SITE_MODEL).hold(1e12), STOPPED, 'its failures are not carried')
+    assert.equal(await createAutoRecord(store, null, SITE_MODEL).hold(1e12), why, 'its failures are not carried')
   }
   const held: Record<string, unknown>[] = [
     { v: 1, pin: RETIRED.site[0].sha256, off: 'the page closed while it was getting the model, twice, so it waits for the button' },

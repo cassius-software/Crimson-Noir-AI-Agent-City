@@ -66,6 +66,14 @@ const FRAME_WIDE =
 const FRAME_COMPACT =
   'absolute top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] ' +
   'bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))]'
+/** The compact frame on a phone held upright: while the web copy's line asking for Sloane's model stands at the top
+ *  (ModelAskBar.tsx), the frame starts under it where the screen has room, so the header, the first walk's strip, the
+ *  minimap and its microphone badge stay in sight and in reach, and at the top inset where it has not (--frame-top,
+ *  index.css, which Sloane's chip and card and the conversation's panel read too). Its foot stays put, so its height
+ *  changes when its top moves, and publishPanels watches it for that (data-hud-frame). */
+const FRAME_UPRIGHT =
+  'absolute top-[var(--frame-top)] right-[max(0.75rem,env(safe-area-inset-right))] ' +
+  'bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))]'
 
 /** Where the compact layout's panels end, for Sloane's chip (Concierge.tsx), which keeps clear of them:
  *  --hud-bottom is the height from the screen's top to the foot of the panels and the status chips under them
@@ -91,9 +99,22 @@ function publishPanels(el: HTMLDivElement | null) {
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null
   publish()
   watch?.observe(el)
+  // The upright frame moves its panels without changing their size when the line at the top comes or goes; its own
+  // height changes then (its foot stays put), so watching it publishes their new place. A frame later: what reads
+  // that place (her chip's top, and so the conversation's probes, as shallow in the page as the frame) changes size
+  // then in a pass of its own, never in the same observer pass (the browser reports that as a loop).
+  const frame = el.closest('[data-hud-frame]')
+  let later = 0
+  const moved = typeof ResizeObserver === 'function' && frame ? new ResizeObserver(() => {
+    cancelAnimationFrame(later)
+    later = requestAnimationFrame(publish)
+  }) : null
+  if (frame) moved?.observe(frame)
   window.addEventListener('resize', publish)
   return () => {
     watch?.disconnect()
+    moved?.disconnect()
+    cancelAnimationFrame(later)
     window.removeEventListener('resize', publish)
     root.removeProperty('--hud-bottom')
     root.removeProperty('--hud-row-bottom')
@@ -668,7 +689,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             {s.supplier.robots !== undefined && s.supplier.robots.count > 0 && <div className={`mt-0.5 truncate text-[11px] ${muted}`}>Robots · {s.supplier.robots.detail}</div>}
           </div>
 
-          <div className="absolute top-0 left-1/2 flex w-96 -translate-x-1/2 flex-col gap-2">{toasts}</div>
+          {/* Under the web copy's line asking for Sloane's model while it shows (--ask-floor, index.css). */}
+          <div className="absolute top-[max(0px,calc(var(--ask-floor)_-_max(1.25rem,env(safe-area-inset-top))))] left-1/2 flex w-96 -translate-x-1/2 flex-col gap-2">{toasts}</div>
 
           <Minimap s={s} dark={dark} ui={1} layer={mapLayer} homes={homes} className={`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 ${mapRing}`} />
 
@@ -706,7 +728,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       )}
 
       {visible && compact && (
-        <div className={FRAME_COMPACT}>
+        <div className={upright ? FRAME_UPRIGHT : FRAME_COMPACT} data-hud-frame>
           <div className="absolute top-0 left-0 flex max-w-[calc(100%_-_7.75rem)] flex-col items-start gap-2">
             <div ref={publishPanels} className="flex max-w-full flex-col items-start gap-2">
               {/* Landscape phone: header and readout side by side (wrapping if narrow), and a toast takes the
