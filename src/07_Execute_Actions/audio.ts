@@ -222,6 +222,8 @@ export const MURMUR = {
   /** Metres along the sidewalk either side of the listener. */
   spread: 7,
   height: 1.6,
+  /** How long the beds take to come over from one street's sidewalks to the next one's (a time constant, s). */
+  over: 0.3,
   /** Near agents at which the murmur reaches 63 % of full level. */
   crowdScale: 60,
   level: 0.3,
@@ -1211,11 +1213,11 @@ function filterOn(ctx: AudioContext): BiquadFilterNode {
 }
 
 /**
- * The control pass under way, as its glides need to know it: how long passes take to come round (`gap`, s), and how far
- * ahead a value is sent (`lead`, s; 0 while passes come quickly). Set as a pass begins and cleared as it ends (one pass
- * runs at a time, whoever's): a glide asked for from anywhere else goes as it always did.
+ * The control pass under way, as its glides need to know it: how long passes take to come round (`gap`, s), whether that
+ * is `slow` (PACE.quick), and how far ahead of it a line is drawn (`lead`, s). Set as a pass begins and cleared as it
+ * ends (one pass runs at a time, whoever's): a glide asked for from anywhere else goes as it always did.
  */
-const PASS = { gap: 0, lead: 0 }
+const PASS = { gap: 0, lead: 0, slow: false }
 
 /**
  * An AudioParam that follows the city. It has a dead band (no automation event for a change nobody would hear) and
@@ -1226,6 +1228,11 @@ const PASS = { gap: 0, lead: 0 }
  * wait at every pass, in every place, level and rev at once: a city that stutters along with its picture. There a
  * value goes in a straight line instead, which arrives no sooner than the next pass is due, and the next line starts
  * where this one ends: the ear is given the way between two passes that the eye is not.
+ *
+ * A place (`straight`) goes in lines at every pace. Chromium works a glide on a k-rate parameter out step by step, one
+ * step each time the value is read, and a block reads the listener's once for every panner: the listener would run ahead
+ * of the panners, and the more of them there are the further. Where a line stands is a matter of the time alone, so the
+ * listener and every sound keep the distances they were given.
  */
 class Knob {
   readonly param: AudioParam
@@ -1233,6 +1240,7 @@ class Knob {
   private last = Number.NaN
   private readonly eps: number
   private readonly rel: number
+  private readonly straight: boolean
   /**
    * The way there: from `a` at `t` in a line to `due`, or, with a `tau`, closing in from `t` on. Nothing is scheduled
    * before `due`, so while a line is under way the next movement starts at its end; `pa` at `pt` is where the one
@@ -1245,10 +1253,11 @@ class Knob {
   private pa = Number.NaN
   private pt = -Infinity
 
-  constructor(param: AudioParam, eps: number, rel = 0) {
+  constructor(param: AudioParam, eps: number, rel = 0, straight = false) {
     this.param = param
     this.eps = eps
     this.rel = rel
+    this.straight = straight
   }
 
   /** The value at time `x` (NaN where nobody knows: after a burst, or before the first value). */
@@ -1270,7 +1279,7 @@ class Knob {
   glide(v: number, now: number, tau: number): void {
     if (!representable(v) || Math.abs(v - this.last) <= this.eps + this.rel * Math.abs(v)) return
     const from = Math.max(now, this.due), a = this.at(from)
-    if (PASS.lead > 0 && tau < PACE.drawn * PASS.gap && a === a) {
+    if (PASS.lead > 0 && (this.straight || (PASS.slow && tau < PACE.drawn * PASS.gap)) && a === a) {
       const due = Math.max(now + PASS.lead, from + PACE.least)
       if (from === now) this.param.setValueAtTime(a, now)
       this.param.linearRampToValueAtTime(v, due)
@@ -1420,9 +1429,9 @@ class Spatial {
     this.shares = null
     this.hrtf = p.panningModel === 'HRTF'
     const params = typeof (p as Partial<PannerNode>).positionX === 'object'
-    this.px = params ? new Knob(kRate(p.positionX), 0.01) : null
-    this.py = params ? new Knob(kRate(p.positionY), 0.01) : null
-    this.pz = params ? new Knob(kRate(p.positionZ), 0.01) : null
+    this.px = params ? new Knob(kRate(p.positionX), 0.01, 0, true) : null
+    this.py = params ? new Knob(kRate(p.positionY), 0.01, 0, true) : null
+    this.pz = params ? new Knob(kRate(p.positionZ), 0.01, 0, true) : null
     // Which way the source faces never changes (these are points, not horns), but its three parameters are a-rate as
     // they come, and one a-rate parameter is enough for Chromium to work the whole panner out again for every sample
     // while anything moves (panner_handler.cc, IsAudioRate over all six): some seven times the work of an HRTF panner
@@ -1603,6 +1612,9 @@ interface CarVoice {
 
 interface Bed {
   pan: Spatial
+  /** Where it stands from the listener, m east and south (NaN: not placed yet): it walks and drives along with them. */
+  dx: number
+  dz: number
   input: GainNode
   gain: Knob
   /** Started once the babble buffer has finished rendering. */
@@ -1777,7 +1789,8 @@ export class Soundscape {
   /**
    * The frame every sound is placed against, or null: world coordinates go to the panners and the context's listener
    * is the head. Head space (SoundscapeOptions) has one for good (`spaceHead`); a surround output has one in either
-   * space for as long as its graph stands (build()), since its speakers stand round the head, not round the city.
+   * space for as long as its graph stands (build()), since its speakers stand round the head, not round the city, and
+   * so has a browser whose listener cannot be moved smoothly.
    */
   private head: HeadFrame | null
   private readonly spaceHead: HeadFrame | null
@@ -1885,7 +1898,7 @@ export class Soundscape {
     const dt = Math.min(this.pending, PACE.step)
     this.pending = 0
     // Sound is never worth the frame: an audio stack that throws is switched off for good instead.
-    try { this.control(f, ctx, g, dt) } catch (e) { this.fail(e) } finally { PASS.gap = PASS.lead = 0 }
+    try { this.control(f, ctx, g, dt) } catch (e) { this.fail(e) } finally { PASS.gap = PASS.lead = 0; PASS.slow = false }
   }
 
   /**
@@ -1899,7 +1912,8 @@ export class Soundscape {
     this.passAt = now
     if (wait > 0) this.gap = Math.max(Math.min(wait, PACE.most), this.gap + (wait - this.gap) * PACE.ease)
     PASS.gap = this.gap
-    PASS.lead = this.gap > PACE.quick ? Math.min(PACE.most, this.gap * PACE.reach + bite) : 0
+    PASS.slow = this.gap > PACE.quick
+    PASS.lead = Math.min(PACE.most, this.gap * PACE.reach + bite)
     return now
   }
 
@@ -2174,9 +2188,13 @@ export class Soundscape {
     const level = murmurLevel(f.crowd.near, f.crowd.waiting, f.crowd.crossing, f.daylight)
     this.murmur = level * MURMUR.level * outside
     murmurLayout(L.x, L.z, this.layout)
+    // The beds keep up with the listener, and are eased over to the next street's sidewalks when that is the nearer one.
+    const over = 1 - Math.exp(-dt / MURMUR.over)
     for (let i = 0; i < g.beds.length; i++) {
-      const b = g.beds[i]
-      b.pan.place(this.layout[i * 2], MURMUR.height, this.layout[i * 2 + 1], now, 0.3)
+      const b = g.beds[i], dx = this.layout[i * 2] - L.x, dz = this.layout[i * 2 + 1] - L.z
+      b.dx = b.dx === b.dx ? b.dx + (dx - b.dx) * over : dx
+      b.dz = b.dz === b.dz ? b.dz + (dz - b.dz) * over : dz
+      b.pan.place(L.x + b.dx, MURMUR.height, L.z + b.dz, now, 0.03)
       b.gain.glide(this.murmur * murmurSwell(now, i), now, 0.4)
     }
     rv?.beds.glide(wet * eavesdrop(MURMUR.spread, 0).reverbSend, now, REVERB.glide)
@@ -2186,7 +2204,7 @@ export class Soundscape {
     const airNow = airLevel(f.daylight) * AIR.level * outside
     for (let i = 0; i < g.air.length; i++) {
       const a = g.air[i]
-      a.pan.place(L.x + (i % 2 === 0 ? AIR.distance : -AIR.distance), L.y, L.z, now, 0.3)
+      a.pan.place(L.x + (i % 2 === 0 ? AIR.distance : -AIR.distance), L.y, L.z, now, 0.03)
       a.gain.glide(airNow, now, AIR.glide)
     }
 
@@ -2928,7 +2946,7 @@ export class Soundscape {
       for (const p of g.fading) releasePeer(p)
       g.fading.length = 0
       // A shared context lives on for the other players: this graph leaves it instead.
-      if (this.held) try { g.exit.disconnect() } catch { /* already gone */ }
+      if (this.held) try { g.exit.disconnect(); g.ride?.ear.disconnect() } catch { /* already gone */ }
     }
     if (this.held && this.share) {
       this.held = false
@@ -2944,7 +2962,12 @@ export class Soundscape {
     // Six speakers where the output has them and two were not asked for (speakers.ts); a host's own output node is two
     // channels, as ever. Their sounds are placed against the head in either space: the speakers stand round it.
     const six = !this.output && surroundOutput(ctx, this.want)
-    this.head = this.spaceHead ?? (six ? { on: false, cut: false, ring: true, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null)
+    // And so they are where the listener cannot be moved smoothly (Firefox gives it no AudioParams, only a call that
+    // sets it at once): the whole city would step with the picture, a jolt at every frame drawn. Its panners' own places
+    // move smoothly there as anywhere, so the listener stays where it is and they are given how each sound stands to it.
+    const l = ctx.listener
+    const moves = typeof (l as Partial<AudioListener>).positionX === 'object'
+    this.head = this.spaceHead ?? (six || !moves ? { on: false, cut: false, ring: six, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null)
     if (this.head) this.head.ring = six
     // A gentle safety limiter; its time constants stay at the defaults (3 ms in, 250 ms out).
     const limit = (): DynamicsCompressorNode => {
@@ -3197,7 +3220,7 @@ export class Soundscape {
       const input = ctx.createGain()
       input.gain.value = 0
       input.connect(pan.node)
-      beds.push({ pan, input, gain: new Knob(input.gain, 0.002), source: null })
+      beds.push({ pan, dx: Number.NaN, dz: Number.NaN, input, gain: new Knob(input.gain, 0.002), source: null })
     }
 
     // The city's air plays from the first moment, at a day's level until the first control pass says what hour it is:
@@ -3279,10 +3302,8 @@ export class Soundscape {
       ? { convolver, key: '', pendingKey: null, swapAt: 0, refused: false, cache: new Map(), beds: new Knob(bedSend.gain, 0.002), tones: toneSend, cues: new Knob(cueSend.gain, 0.002) }
       : null
 
-    const l = ctx.listener
-    const params = typeof (l as Partial<AudioListener>).positionX === 'object'
-    const listener = params
-      ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
+    const listener = moves
+      ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001, 0, true))
       : null
     return {
       master: new Knob(master.gain, 0.0005), aside: new Knob(aside.gain, 0.002), ride, cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
@@ -3331,31 +3352,18 @@ export class Soundscape {
       head.on = true
       return
     }
-    if (k) {
-      if (Number.isNaN(at[0])) { k[0].jump(x, now); k[1].jump(y, now); k[2].jump(z, now) }
-      else { k[0].glide(x, now, 0.03); k[1].glide(y, now, 0.03); k[2].glide(z, now, 0.03) }
-      // A glide between orientations 90° or more apart sweeps the forward vector through (or near) zero
-      // length, where the panners' azimuth is undefined: camera cuts (entering a car) jump instead.
-      const cut = !(b[0] * at[3] + b[1] * at[4] + b[2] * at[5] > 0)
-      for (let i = 0; i < 6; i++) {
-        if (cut) k[3 + i].jump(b[i], now)
-        else k[3 + i].glide(b[i], now, 0.012)
-        at[3 + i] = b[i]
-      }
-      at[0] = x; at[1] = y; at[2] = z
-      return
+    if (!k) return
+    if (Number.isNaN(at[0])) { k[0].jump(x, now); k[1].jump(y, now); k[2].jump(z, now) }
+    else { k[0].glide(x, now, 0.03); k[1].glide(y, now, 0.03); k[2].glide(z, now, 0.03) }
+    // A glide between orientations 90° or more apart sweeps the forward vector through (or near) zero
+    // length, where the panners' azimuth is undefined: camera cuts (entering a car) jump instead.
+    const cut = !(b[0] * at[3] + b[1] * at[4] + b[2] * at[5] > 0)
+    for (let i = 0; i < 6; i++) {
+      if (cut) k[3 + i].jump(b[i], now)
+      else k[3 + i].glide(b[i], now, 0.012)
+      at[3 + i] = b[i]
     }
-    const l = ctx.listener
-    if (!(Math.abs(x - at[0]) + Math.abs(y - at[1]) + Math.abs(z - at[2]) <= 0.01) && representable(x) && representable(y) && representable(z)) {
-      at[0] = x; at[1] = y; at[2] = z
-      l.setPosition(x, y, z)
-    }
-    let turn = 0
-    for (let i = 0; i < 6; i++) turn += Math.abs(b[i] - at[3 + i])
-    if (!(turn <= 0.002)) {
-      for (let i = 0; i < 6; i++) at[3 + i] = b[i]
-      l.setOrientation(b[0], b[1], b[2], b[3], b[4], b[5])
-    }
+    at[0] = x; at[1] = y; at[2] = z
   }
 
   /**

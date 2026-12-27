@@ -5,7 +5,8 @@
  * Why does this file exist? Node has no Web Audio, so it proves the soundscape's maths directly (gearbox
  * hysteresis, gain curves, Doppler, listener basis, voice assignment, the synthesized buffers) and drives
  * the Soundscape class against a strict fake audio graph that, like browsers, throws on non-finite
- * automation values: voices fade before they switch cars, the listener falls back to the legacy API,
+ * automation values: voices fade before they switch cars, sounds are placed against the head where the listener
+ * cannot be moved smoothly,
  * walk tones start and stop per phase, speech is decoded from a copy, said at the speaker's head, follows them, is
  * muffled by the walls of the city's own geometry between them and the listener (and only by walls in the way), fades
  * out when cut (one utterance at a time), the head-locked check chime joins the master and nothing on the street (one
@@ -23,7 +24,7 @@ import {
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
   BEHIND, ECHO, behindCutoff, behindLevel, echoDelay, shadeOf,
-  AIR, LEVEL, METER, airLength, airLevel, levelOf, renderAir,
+  AIR, ASIDE, LEVEL, METER, airLength, airLevel, levelOf, renderAir,
   BAND_LOW, bandLevelOf,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
@@ -416,7 +417,7 @@ test('walk tones: one loop per period, silent at the loop point, distinct and ge
 
 // ---------------------------------------------------------------------------- Soundscape on a fake graph
 
-interface Ev { kind: 'target' | 'set' | 'cancel'; v: number; t: number; tau?: number }
+interface Ev { kind: 'target' | 'set' | 'line' | 'cancel'; v: number; t: number; tau?: number }
 
 /** WebIDL `float`: a double that rounds past the single-precision range throws, like NaN and ±Infinity. */
 const FLOAT_MAX = 3.4028234663852886e38
@@ -428,7 +429,39 @@ class FakeParam {
   value: number
   automationRate: 'a-rate' | 'k-rate' = 'a-rate'
   readonly events: Ev[] = []
+  /** What is scheduled, in order of time, as a browser keeps it: a cancellation takes out what was still to come. */
+  #plan: Ev[] = []
+  /** The value it was given before anything was scheduled. */
+  #born = 0
   constructor(v: number) { this.value = v }
+  #add(e: Ev): this {
+    if (this.#plan.length === 0) this.#born = this.at(e.t)
+    this.events.push(e)
+    let i = this.#plan.length
+    while (i > 0 && this.#plan[i - 1].t > e.t) i--
+    this.#plan.splice(i, 0, e)
+    return this
+  }
+  /** The value the browser plays at time `x`: every movement carried on until the next one takes over. */
+  at(x: number): number {
+    if (this.events.length === 0) return this.value
+    let v = this.#born, from = -Infinity
+    for (let i = 0; i < this.#plan.length; i++) {
+      const e = this.#plan[i], next = this.#plan[i + 1]
+      if (e.kind === 'line') {
+        // A line runs from the event before it. Browsers do not agree on where one that follows a glide begins.
+        assert.notEqual(this.#plan[i - 1]?.kind, 'target', 'a line drawn from a glide that nobody has pinned down')
+        if (x < e.t) return x <= from ? v : v + ((e.v - v) * (x - from)) / (e.t - from)
+        v = e.v
+      } else {
+        if (x < e.t) return v
+        if (e.kind === 'set') v = e.v
+        else v = e.v + (v - e.v) * Math.exp((e.t - Math.min(x, next && next.kind !== 'line' ? next.t : x)) / e.tau!)
+      }
+      from = e.t
+    }
+    return v
+  }
   /** The value the automation is heading for. */
   get target(): number {
     for (let i = this.events.length - 1; i >= 0; i--) if (this.events[i].kind !== 'cancel') return this.events[i].v
@@ -438,20 +471,26 @@ class FakeParam {
     float(v); float(tau)
     if (!Number.isFinite(t)) throw new TypeError('The provided double value is non-finite.')
     if (t < 0 || tau < 0) throw new RangeError('negative time')
-    this.events.push({ kind: 'target', v, t, tau })
-    return this
+    return this.#add({ kind: 'target', v, t, tau })
+  }
+  linearRampToValueAtTime(v: number, t: number) {
+    float(v)
+    if (!Number.isFinite(t)) throw new TypeError('The provided double value is non-finite.')
+    if (t < 0) throw new RangeError('negative time')
+    return this.#add({ kind: 'line', v, t })
   }
   setValueAtTime(v: number, t: number) {
     float(v)
     if (!Number.isFinite(t)) throw new TypeError('The provided double value is non-finite.')
     if (t < 0) throw new RangeError('negative time')
-    this.events.push({ kind: 'set', v, t })
+    this.#add({ kind: 'set', v, t })
     this.value = v
     return this
   }
   cancelScheduledValues(t: number) {
     if (!Number.isFinite(t) || t < 0) throw new RangeError('bad time')
     this.events.push({ kind: 'cancel', v: Number.NaN, t })
+    this.#plan = this.#plan.filter((e) => e.t < t)
     return this
   }
 }
@@ -470,6 +509,18 @@ class FakeNode {
     return undefined // older WebKit returns nothing: chains must not be relied on
   }
   disconnect() { this.outputs.length = 0; this.links.length = 0 }
+}
+/** What a node joins, by identity: a failed deepEqual over nodes would print the whole graph, which takes all the memory there is. */
+const joins = (n: FakeNode, to: readonly FakeNode[], why = 'joins'): void =>
+  assert.ok(n.outputs.length === to.length && to.every((x, i) => n.outputs[i] === x), `${why}: ${n.outputs.map((o) => o.constructor.name).join(', ') || 'nothing'}, not ${to.map((o) => o.constructor.name).join(', ') || 'nothing'}`)
+/** Asserts that what `p` plays from `from` to `to` never moves by more than `most` in a millisecond: no step, no click. */
+const unbroken = (p: FakeParam, from: number, to: number, most: number, why = ''): void => {
+  let last = p.at(from)
+  for (let t = from + 0.001; t <= to; t += 0.001) {
+    const v = p.at(t)
+    assert.ok(Math.abs(v - last) <= most, `${why} steps from ${last} to ${v} at ${t.toFixed(3)} s`)
+    last = v
+  }
 }
 /** A node's channel settings, where the graph set any (every real node has them; the fakes keep only what was set). */
 const channelsOf = (n: FakeNode) => { const c = n as unknown as { channelCount?: number; channelCountMode?: string; channelInterpretation?: string }; return [c.channelCount, c.channelCountMode, c.channelInterpretation] }
@@ -498,8 +549,8 @@ class FakeSplitter extends FakeNode {
   constructor(ctx: FakeContext, ways: number) { super(ctx); this.ways = ways }
 }
 class FakeGain extends FakeNode { gain = new FakeParam(1) }
-class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); Q = new FakeParam(1); gain = new FakeParam(0) }
-class FakeCompressor extends FakeNode { threshold = new FakeParam(-24); knee = new FakeParam(30); ratio = new FakeParam(12); attack = new FakeParam(0.003); release = new FakeParam(0.25) }
+class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); detune = new FakeParam(0); Q = new FakeParam(1); gain = new FakeParam(0) }
+class FakeCompressor extends FakeNode { reduction = 0; threshold = new FakeParam(-24); knee = new FakeParam(30); ratio = new FakeParam(12); attack = new FakeParam(0.003); release = new FakeParam(0.25) }
 /** The meter's node, present only when FakeContext.meter is set: a reading hands out `heard`. */
 class FakeAnalyser extends FakeNode {
   fftSize = 2048; smoothingTimeConstant = 0.8
@@ -513,6 +564,7 @@ class FakeAnalyser extends FakeNode {
 class FakePanner extends FakeNode {
   panningModel = 'equalpower'; distanceModel = 'inverse'; refDistance = 1; rolloffFactor = 1; maxDistance = 10000
   positionX = new FakeParam(0); positionY = new FakeParam(0); positionZ = new FakeParam(0)
+  orientationX = new FakeParam(1); orientationY = new FakeParam(0); orientationZ = new FakeParam(0)
 }
 class FakeSource extends FakeNode {
   started = -1; offset = 0; stopped = -1
@@ -806,9 +858,15 @@ test('nothing is created before the gesture; unlock builds one HRTF graph and is
     assert.ok(b.loop && b.started >= 0 && b.buffer !== null)
     assert.ok(b.offset >= 0 && b.offset < b.buffer!.length / b.buffer!.sampleRate, 'start offset inside the buffer')
   }
-  // Everything reaches the destination through cabin filter → master → limiter.
+  // Everything reaches the destination, but for the voices no car has taken: a browser works a source out for as long
+  // as anything is there to take it, so theirs join the city with their car.
   const reaches = (n: FakeNode, seen = new Set<FakeNode>()): boolean => n === ctx.destination || (!seen.has(n) && (seen.add(n), n.outputs.some((o) => reaches(o, seen))))
-  for (const n of [...panners, ...ctx.of(FakeOsc), ...loops]) assert.ok(reaches(n), `${n.constructor.name} is not connected`)
+  const cars = new Set<FakeNode>((graphOf(s) as unknown as { voices: { pan: { node: FakeNode }; tail: { node: FakeNode }; sources: FakeNode[] }[] }).voices.flatMap((v) => [v.pan.node, v.tail.node, ...v.sources]))
+  assert.equal(cars.size, VOICE.count * (2 + 3 + 1), 'two places, three oscillators and the hiss a voice')
+  const all = [...panners, ...ctx.of(FakeOsc), ...loops]
+  for (const n of all) assert.equal(reaches(n), !cars.has(n), `${n.constructor.name} ${cars.has(n) ? 'sounds for nobody' : 'is not connected'}`)
+  tick(s, frame({ cars: Array.from({ length: VOICE.count }, (_, i) => car(200, 210 + i, 8)) }))
+  for (const n of all) assert.ok(reaches(n), `${n.constructor.name} is not connected`)
   s.dispose()
 }))
 
@@ -898,18 +956,10 @@ test('a reassigned voice fades out before it switches car: gains only ever jump 
   assert.equal(outgoing.car, 5, 'switched once silent')
   assert.ok(outgoing.engineGain.param.target > 0, 'and fades in on the new car')
   for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
-  // Click-free invariant over the whole run: every hard set of a voice gain is to zero, after ≥ 5τ of fading to zero.
-  for (const v of gv.voices) for (const p of [v.engineGain.param, v.tyreGain.param]) {
-    let lastTarget: Ev | null = null
-    for (const e of p.events) {
-      if (e.kind === 'set') {
-        assert.equal(e.v, 0, 'gains only jump to silence')
-        if (lastTarget && lastTarget.v !== 0) assert.fail('jumped while audible')
-        if (lastTarget) assert.ok(e.t - lastTarget.t >= 5 * VOICE.fade - 1e-9, 'jumped before the fade finished')
-      }
-      if (e.kind === 'target') lastTarget = e
-    }
-  }
+  // Click-free invariant over the whole run: no level of a voice ever steps, and the one that changed car was silent as it did.
+  for (const v of gv.voices) for (const p of [v.engineGain.param, v.tyreGain.param]) unbroken(p, 0, ctxOf().currentTime + 1, 0.02, 'a level')
+  const taken = outgoing.freq.param.events.filter((e) => e.kind === 'cancel').at(-1)!.t
+  assert.ok(outgoing.engineGain.param.at(taken - 1e-6) < 1e-3, 'the pitch jumps to the new car in silence')
   s.dispose()
 }))
 
@@ -1000,21 +1050,33 @@ test('walk tones: a phase restarting inside the previous tail neither revives no
   s.dispose()
 }))
 
-test('legacy listener API is used where AudioListener has no AudioParams', withFakes(() => {
+test('where the listener has no AudioParams it stays put, and every sound is placed against the head, so nothing steps with the picture', withFakes(() => {
   const s = new Soundscape()
   s.unlock()
-  const l = ctxOf().listener as LegacyListener
+  const ctx = ctxOf(), l = ctx.listener as LegacyListener
   assert.ok(l instanceof LegacyListener)
-  tick(s, frame({ listener: { x: 10, y: 2, z: 20, yaw: 0, pitch: 0 } }))
-  assert.deepEqual(l.positions.at(-1), [10, 2, 20])
-  assert.deepEqual(l.orientations.at(-1)!.map((x) => Math.round(x * 1e6) / 1e6 + 0), [0, 0, -1, 0, 1, 0])
-  const [np, no] = [l.positions.length, l.orientations.length]
-  tick(s, frame({ listener: { x: 10.001, y: 2, z: 20, yaw: 0, pitch: 0 } }))
-  assert.equal(l.positions.length, np, 'dead-banded')
-  assert.equal(l.orientations.length, no, 'dead-banded')
-  tick(s, frame({ listener: { x: 12, y: 2, z: 20, yaw: 1, pitch: 0 } }))
-  assert.equal(l.positions.length, np + 1)
-  assert.equal(l.orientations.length, no + 1)
+  const pose = { x: 200, y: 2, z: 205, yaw: 0.4, pitch: 0.1 }
+  const cars = [car(212, 207, 8, Math.PI / 2)]
+  const relative = (): number[] => {
+    const out = { x: 0, y: 0, z: 0 }
+    const basis = new Float32Array(6)
+    listenerBasis(pose.yaw, pose.pitch, basis)
+    toHeadSpace(basis, pose.x, pose.y, pose.z, cars[0].x + VOICE.nose, VOICE.height, cars[0].z, out)
+    return [out.x, out.y, out.z]
+  }
+  tick(s, frame({ cars, listener: { ...pose } }))
+  const v = graphOf(s).voices.find((x) => x.car === 0)!
+  const place = [v.pan.node.positionX, v.pan.node.positionY, v.pan.node.positionZ]
+  for (let i = 0; i < 3; i++) near(place[i].target, relative()[i], 0.02)
+  // A walk and a turn move the sounds, along lines; the listener is told once, and never again.
+  for (let i = 0; i < 20; i++) {
+    pose.x += 0.02; pose.yaw += 0.01
+    tick(s, frame({ cars, listener: { ...pose } }))
+  }
+  for (let i = 0; i < 3; i++) near(place[i].target, relative()[i], 0.02)
+  assert.equal(place[0].events.at(-1)!.kind, 'line')
+  assert.deepEqual([l.positions, l.orientations], [[[0, 0, 0]], [[0, 0, -1, 0, 1, 0]]])
+  assert.equal(s.speakers, 2, 'two channels still, through the panners')
   s.dispose()
 }, true))
 
@@ -1068,14 +1130,14 @@ test('the listener jumps on a camera cut instead of sweeping its forward vector 
   assert.equal(lastKind(l.positionX), 'set', 'the first pass places the listener, no sweep in from the origin')
   assert.equal(lastKind(l.forwardZ), 'set')
   tick(s, frame({ listener: { x: 200.5, y: 1.7, z: 205, yaw: 0.05, pitch: 0 } }))
-  assert.equal(lastKind(l.positionX), 'target', 'ordinary motion glides')
-  assert.equal(lastKind(l.forwardX), 'target')
+  assert.equal(lastKind(l.positionX), 'line', 'ordinary motion goes in a line to where the next pass will find it')
+  assert.equal(lastKind(l.forwardX), 'line')
   // Entering a car: the chase camera swings round by ~180° in one frame.
   tick(s, frame({ listener: { x: 200.5, y: 1.7, z: 205, yaw: 0.05 + Math.PI * 0.97, pitch: 0 } }))
   for (const p of fwd) assert.equal(lastKind(p), 'set')
   near(l.forwardZ.value, -Math.cos(0.05 + Math.PI * 0.97), 1e-6)
   tick(s, frame({ listener: { x: 200.5, y: 1.7, z: 205, yaw: 0.1 + Math.PI * 0.97, pitch: 0 } }))
-  assert.equal(lastKind(l.forwardX), 'target', 'and glides again afterwards')
+  assert.equal(lastKind(l.forwardX), 'line', 'and in lines again afterwards')
   s.dispose()
 }))
 
@@ -1103,7 +1165,7 @@ test('an audio stack that throws mid-frame is switched off instead of breaking t
   assert.ok(s.chime('critical'), 'a chime still sounding when the stack fails')
   const gv = graphOf(s)
   const v = gv.voices.find((x) => x.car === 0)!
-  v.freq.param.setTargetAtTime = () => { throw new Error('InvalidStateError: something unforeseen') }
+  v.freq.param.setTargetAtTime = v.freq.param.linearRampToValueAtTime = () => { throw new Error('InvalidStateError: something unforeseen') }
   assert.doesNotThrow(() => tick(s, frame({ cars: [car(200, 211, 12)] }), 0.05))
   assert.equal(s.status().state, 'unsupported')
   assert.equal(ctx.state, 'closed')
@@ -1339,15 +1401,15 @@ test('check chime: head-locked into the master, one fresh source per play, only 
   const panners = pannersOf(VOICE.count, MURMUR.sources)
   assert.equal(ctx.of(FakePanner).length, panners, 'the chime adds no panner')
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + AIRS, 'and no source up front')
-  // Its gain joins the master (the gain that feeds the leveller, and through it the limiter): not the cabin's
-  // low-pass, a panner or a reverb send.
-  const [limiter, level] = ctx.of(FakeCompressor)
-  assert.deepEqual(level.outputs, [limiter])
-  const master = ctx.of(FakeGain).find((gn) => gn.outputs.includes(level))!
-  assert.equal(master.gain, graphOf(s).master.param, 'the master gain the volume and on/off drive')
+  // Its gain joins what is said to the operator, and with it the master (the volume and the switch, and then the
+  // limiter): not the leveller, the cabin's low-pass, a panner or a reverb send.
+  const [limiter] = ctx.of(FakeCompressor)
+  const master = ctx.of(FakeGain).find((gn) => gn.gain === graphOf(s).master.param)!
+  joins(master, [limiter], 'the master gain the volume and on/off drive')
   assert.equal(ch.gain.outputs.length, 1)
-  assert.equal(ch.gain.outputs[0], master)
-  assert.ok(!(ch.gain.outputs[0] instanceof FakeBiquad) && !(ch.gain.outputs[0] instanceof FakePanner))
+  const nearBus = ch.gain.outputs[0] as FakeGain
+  assert.ok(nearBus instanceof FakeGain && nearBus.gain.value === 1)
+  joins(nearBus, [master])
   assert.equal(ctx.nodes.filter((n) => n.outputs.includes(ch.gain)).length, 0, 'nothing on the street feeds it')
   assert.equal(ch.gain.gain.value, CHIME.level)
   assert.equal(ch.gain.gain.automationRate, 'a-rate')
@@ -1726,8 +1788,8 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   tick(s, frame({ room: CANYON }))
   tick(s, frame({ room: CANYON }), REVERB.swap + 0.01)
   assert.equal(bufferOf(), first)
-  // Every send only ever glides, or jumps to nothing.
-  for (const gn of sends) for (const e of gn.gain.events) assert.ok(e.kind === 'target' || (e.kind === 'set' && e.v === 0), `${e.kind} ${e.v}`)
+  // No send ever steps: a swap waits for silence, and nothing else moves one but a glide.
+  for (const gn of sends) unbroken(gn.gain, 0, ctx.currentTime + 1, 0.02, 'a send')
   // The beds sit MURMUR.spread away; a far car is wetter than a near one, never beyond wetMax.
   near(rv.beds.param.target, eavesdrop(MURMUR.spread, 0).reverbSend, 1e-9)
   const cars = [car(205, 205, 10, Math.PI / 2), car(240, 205, 10, Math.PI / 2)]
@@ -1765,13 +1827,14 @@ test('rooms: speech from another room is coupled and reverberant; in the same ro
   s.update(frame({ dt: 0.05, room: here, speaker: { x: 240, z: 208, walls: 1, room: there } }))
   const d = Math.hypot(240 - 200, 208 - 205)
   assert.deepEqual([sp.wall.frequency.target, sp.gain.gain.target], [OCCLUSION.one.cutoff, SPEECH.level * OCCLUSION.one.gain * ACOUSTICS.coupling])
-  near(send.param.target, eavesdrop(d, 1, here, there).reverbSend, 1e-9)
-  assert.ok(send.param.target > 0.2 && send.param.target <= ACOUSTICS.wetMax)
+  // Half of what the city's own sounds send: the room comes back with the city, which is brought up, and the voice is not.
+  near(send.param.target, eavesdrop(d, 1, here, there).reverbSend * SPEECH.wet, 1e-9)
+  assert.ok(send.param.target > 0.1 && send.param.target <= ACOUSTICS.wetMax * SPEECH.wet)
   assert.deepEqual([send.param.events.at(-1)!.kind, send.param.events.at(-1)!.tau], ['target', REVERB.glide])
   // The same room: the wall alone; nearer: drier.
   s.update(frame({ dt: 0.05, room: here, speaker: { x: 204, z: 208, walls: 1, room: here } }))
   assert.deepEqual([sp.wall.frequency.target, sp.gain.gain.target], [OCCLUSION.one.cutoff, SPEECH.level * OCCLUSION.one.gain])
-  near(send.param.target, eavesdrop(5, 1).reverbSend, 1e-9)
+  near(send.param.target, eavesdrop(5, 1).reverbSend * SPEECH.wet, 1e-9)
   // No rooms given: muffle(), exactly as before rooms existed.
   s.update(frame({ dt: 0.05, speaker: { x: 204, z: 208, walls: 2 } }))
   assert.deepEqual([sp.wall.frequency.target, sp.gain.gain.target], [OCCLUSION.more.cutoff, SPEECH.level * OCCLUSION.more.gain])
@@ -1813,8 +1876,7 @@ test('peers: a voice is placed at its player, muffled by the walls between, foll
   // The frame moves them, with the speech follow; the wall opens with the occlusion glide; unknown ids are ignored.
   tick(s, frame({ peers: [{ id: 1, x: 212, z: 206, walls: 0 }, { id: 9, x: 0, z: 0 }] }))
   assert.deepEqual([pv.pan.node.positionX.target, pv.pan.node.positionZ.target], [212, 206])
-  const glide = pv.pan.node.positionX.events.at(-1)!
-  assert.deepEqual([glide.kind, glide.tau], ['target', SPEECH.follow])
+  assert.equal(pv.pan.node.positionX.events.at(-1)!.kind, 'line', 'on their way, not there at once')
   assert.deepEqual([pv.gain.gain.target, pv.wall.frequency.target], [SPEECH.level, OCCLUSION.open])
   assert.equal(pv.wall.frequency.events.at(-1)!.tau, OCCLUSION.glide)
   assert.equal(ctx.of(FakePanner).length, panners + 1, 'no panner per frame')
@@ -2097,7 +2159,9 @@ test('four players: panners = 4 × (voices + beds + 1 + CUE.slots + 1) with the 
   assert.equal(ctx.of(FakeCompressor).length, 8, 'a leveller and a limiter each')
   const limiters = ctx.of(FakeCompressor).filter((c) => c.outputs.includes(ctx.destination))
   assert.equal(limiters.length, 4, 'a limiter each, into the one destination')
-  for (const c of ctx.of(FakeCompressor)) assert.ok(limiters.includes(c) || (c.outputs.length === 1 && limiters.includes(c.outputs[0] as FakeCompressor)), 'and each leveller into its own limiter')
+  const levellers = ctx.of(FakeCompressor).filter((c) => !limiters.includes(c))
+  const past = (c: FakeNode): FakeNode => { let n = c.outputs[0]; while (!(n instanceof FakeCompressor)) n = n.outputs[0]; return n }
+  assert.equal(new Set(levellers.map(past)).size, 4, 'and each leveller on its way to a limiter of its own')
   for (const p of players) while (graphOf(p).babbleJob) tick(p, frame({ crowd: { near: 0, waiting: 0, crossing: 0 } }))
   const cars = [car(210, 205, 8, Math.PI / 2), car(200, 215, 8), car(190, 205, 8, -Math.PI / 2), car(200, 195, 8, Math.PI), car(220, 205, 8, Math.PI / 2)]
   const quiet = { near: 0, waiting: 0, crossing: 0 }
@@ -2126,13 +2190,13 @@ test('head-space cut: a turn of 90° or more jumps every placed source instead o
   const v = graphOf(s).voices.find((x) => x.car === 0)!
   assert.equal(lastKind(v.pan.node.positionX), 'set', 'the first placement jumps')
   tick(s, frame({ cars, listener: { x: 200.5, y: 1.7, z: 205, yaw: 0.05, pitch: 0 } }))
-  assert.equal(lastKind(v.pan.node.positionX), 'target', 'ordinary motion glides')
+  assert.equal(lastKind(v.pan.node.positionX), 'line', 'ordinary motion goes in lines')
   tick(s, frame({ cars, listener: { x: 200.5, y: 1.7, z: 205, yaw: 0.05 + Math.PI * 0.97, pitch: 0 } }))
   for (const p of [v.pan.node.positionX, v.pan.node.positionZ]) assert.equal(lastKind(p), 'set', 'the car is on the other side now')
   for (const b of graphOf(s).beds) assert.equal(lastKind(b.pan.node.positionX), 'set', 'the beds too')
   assert.ok(v.pan.node.positionX.value < 0, 'and to the left after the turn')
   tick(s, frame({ cars, listener: { x: 200.5, y: 1.7, z: 205, yaw: 0.1 + Math.PI * 0.97, pitch: 0 } }))
-  assert.equal(lastKind(v.pan.node.positionX), 'target', 'and glides again afterwards')
+  assert.equal(lastKind(v.pan.node.positionX), 'line', 'and in lines again afterwards')
   s.dispose()
 }))
 
@@ -2830,6 +2894,7 @@ test('a car behind the buildings is duller and quieter by ratio, and more of it 
   assert.ok(cabin)
   // The graph: both of a voice's places pass through one low-pass and one level on their way to the bus, born open;
   // the echo's send is taken after them, so what rings in this street is what got round the corner.
+  const ends: (() => void)[] = []
   for (const v of trainsOf(s).voices) {
     const wall = ctx.of(FakeBiquad).find((b) => b.frequency === v.wallCut.param)!
     const level = ctx.of(FakeGain).find((gn) => gn.gain === v.wallGain.param)!
@@ -2838,18 +2903,18 @@ test('a car behind the buildings is duller and quieter by ratio, and more of it 
     assert.equal(wall.frequency.value, BEHIND.open)
     assert.equal(wall.frequency.automationRate, 'k-rate')
     assert.equal(level.gain.value, 1)
-    /** A node's outputs, read through a call (an assertion on one reading narrows nothing for the next). */
-    const outs = (n: FakeNode): FakeNode[] => n.outputs
     const send = ctx.of(FakeGain).find((gn) => gn.gain === sendOf(v as unknown as VoiceView)!.param)!
     assert.ok(send)
-    assert.deepEqual(outs(wall), [level])
-    assert.deepEqual(outs(level), [cabin, send], 'to the bus, and into the send')
-    for (const place of [v.pan.node, v.tail.node]) assert.deepEqual(outs(place), [wall], 'through the wall, and by no other way')
+    joins(wall, [level])
+    joins(level, [], 'a voice with no car sounds for nobody')
+    for (const place of [v.pan.node, v.tail.node]) joins(place, [wall], 'through the wall, and by no other way')
+    ends.push(() => joins(level, v.car >= 0 ? [cabin, send] : [], 'with a car: to the bus, and into the send'))
   }
 
   // Three cars 30 m off, alike but for the buildings between: in plain view, half hidden, deep behind a block.
   const cars: CarSample[] = [{ ...car(200, 235, 9, 0), kind: KIND.sedan }, { ...car(201, 235, 9, 0), kind: KIND.sedan, shade: 0.5 }, { ...car(199, 235, 9, 0), kind: KIND.sedan, shade: 1 }]
   for (let i = 0; i < 12; i++) tick(s, frame({ cars, room: CANYON }))
+  for (const joined of ends) joined()
   const open = voiceOf(s, 0), half = voiceOf(s, 1), deep = voiceOf(s, 2)
   assert.equal(open.wallCut.param.target, BEHIND.open)
   assert.equal(open.wallGain.param.target, 1)
@@ -3025,6 +3090,8 @@ interface SixView {
   beds: { pan: unknown }[]; air: { pan: unknown }[]; tonePan: unknown; cues: { pan: unknown }[]; speech: { pan: unknown }
 }
 const sixOf = (s: Soundscape) => (s as unknown as { graph: SixView }).graph
+/** Where what is said to the operator joins: past the cabin, the leveller and the city's stepping aside. */
+const nearOf = (s: Soundscape) => (s as unknown as { graph: { near: FakeGain } }).graph.near
 /** A node's connections, read through a call (an assertion on one reading narrows nothing for the next). */
 const outs = (n: FakeNode): FakeNode[] => n.outputs
 const [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR] = [0, 1, 2, 4, 5]
@@ -3070,22 +3137,32 @@ test('an output with six channels is driven as six speakers: every sound a share
       channels.push(speaker.links[0].input)
     }
     assert.deepEqual(channels.sort(), [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR])
-    assert.ok(reachesDestination(ctx, r.out))
   }
+  // A car's places join the city when a voice takes a car; the rest are there from the start.
+  tick(s, frame({ cars: Array.from({ length: VOICE.count }, (_, i) => car(200, 210 + i, 8)) }))
+  for (const p of places) assert.ok(reachesDestination(ctx, ringOf(p).out))
 
   // The way out. The master is six channels whatever joins it: the chime, which has no place, is the centre's.
   const master = ctx.of(FakeGain).find((n) => n.gain === graphOf(s).master.param)!
   assert.deepEqual(channelsOf(master), [6, 'explicit', 'speakers'])
   const chime = (s as unknown as { graph: { chime: { gain: FakeGain } } }).graph.chime.gain
-  assert.deepEqual(outs(chime), [master])
-  const limiters = ctx.of(FakeCompressor)
+  assert.equal(outs(chime).length, 1)
+  joins(outs(chime)[0], [master])
+  const levellers = ctx.of(FakeCompressor).filter((c) => c.threshold.value === LEVEL.threshold)
+  assert.equal(levellers.length, 1, 'one leveller, whatever the speakers')
+  const limiters = ctx.of(FakeCompressor).filter((c) => c !== levellers[0])
   assert.equal(limiters.length, 4)
   for (const l of limiters) assert.deepEqual([l.threshold.value, l.knee.value, l.ratio.value], [-10, 6, 8], 'set alike: the same make-up gain and the same delay on every speaker')
   const exit = g.exit as FakeMerger
   assert.ok(exit instanceof FakeMerger)
   assert.equal(exit.ways, 6)
-  assert.deepEqual(outs(exit), [ctx.destination])
-  assert.deepEqual(ctx.nodes.filter((n) => n.outputs.includes(ctx.destination)), [exit], 'nothing reaches the output but through it')
+  joins(exit, [ctx.destination])
+  const last = ctx.nodes.filter((n) => n.outputs.includes(ctx.destination))
+  assert.equal(last.length, 2)
+  assert.ok(last.includes(exit), 'nothing reaches the output but through it')
+  const unheard = last.find((n) => n !== exit) as FakeGain
+  assert.ok(unheard instanceof FakeGain && unheard.gain.value === 0, 'save the leveller, which only listens')
+  joins(levellers[0], [unheard])
   assert.equal(outs(master).length, 2)
   const split = outs(master).find((n) => n instanceof FakeSplitter) as FakeSplitter
   assert.equal(split.ways, 6)
@@ -3289,7 +3366,8 @@ test('six speakers in split screen: each player\'s sounds round their own head, 
   assert.equal(ctx.of(FakePanner).length, 0)
   const exits = [sixOf(a).exit, sixOf(b).exit]
   assert.notEqual(exits[0], exits[1])
-  assert.deepEqual(ctx.nodes.filter((n) => n.outputs.includes(ctx.destination)), exits)
+  const heard = () => ctx.nodes.filter((n) => n.outputs.includes(ctx.destination) && !(n instanceof FakeGain && n.gain.value === 0))
+  assert.ok(heard().length === 2 && exits.every((e) => heard().includes(e)))
   // One car, dead ahead of player 1 and to the right of player 2 (who looks down −x: yaw is to the left).
   const sedan = { ...car(0, -(10 + VOICE.nose), 0, Math.PI), kind: KIND.sedan }
   for (let i = 0; i < 3; i++) {
@@ -3302,8 +3380,10 @@ test('six speakers in split screen: each player\'s sounds round their own head, 
   assert.ok(gb[SIX_R] > 0.05 && gb[SIX_SR] > 0.05 && gb[SIX_C] + gb[SIX_L] + gb[SIX_SL] < 1e-3, `to the right of player 2: ${gb}`)
   near(Math.hypot(...ga), Math.hypot(...gb), 1e-6, 'as far from both')
   a.dispose()
-  assert.deepEqual(outs(exits[0]), [], 'player 1\'s six channels leave the output')
-  assert.deepEqual(outs(exits[1]), [ctx.destination], 'player 2\'s stay')
+  joins(exits[0], [], 'player 1\'s six channels leave the output')
+  joins(exits[1], [ctx.destination], 'player 2\'s stay')
+  // Its leveller listens to nothing any more: only player 2's still leads on.
+  assert.deepEqual(ctx.of(FakeCompressor).filter((c) => c.threshold.value === LEVEL.threshold).map((c) => c.outputs.length), [0, 1])
   assert.notEqual(ctx.state, 'closed')
   b.dispose()
   // A host's own output node is two channels, whatever the context's output has.
@@ -3334,9 +3414,8 @@ test('six speakers: a peer\'s voice has its place among them, and both ends of t
   const pv = peersOf(s).peers.get(1)! as unknown as { gain: FakeGain; wall: FakeBiquad; pan: unknown }
   const place = ringOf(pv.pan)
   assert.deepEqual(outs(pv.wall), [place.node], 'the voice joins the place\'s one-channel end')
-  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
-  assert.equal(outs(place.out).length, 2, 'the six channels join the bus and the room\'s send')
-  assert.ok(outs(place.out).includes(cabin))
+  assert.equal(outs(place.out).length, 2, 'the six channels join what is said to the operator, and the room\'s send')
+  assert.ok(outs(place.out).includes(nearOf(s)))
   assert.ok(reachesDestination(ctx, place.out))
   // To the listener's left (who looks down −z from x 200): the left speaker and the left surround.
   tick(s, frame())
@@ -3345,8 +3424,8 @@ test('six speakers: a peer\'s voice has its place among them, and both ends of t
   assert.ok(got[SIX_L] > 0.05 && got[SIX_SL] > got[SIX_L] && got[SIX_R] + got[SIX_SR] + got[SIX_C] < 1e-3, `to the left: ${got}`)
   p.detach()
   tick(s, frame(), SPEECH.fade * 6 + 0.01)
-  assert.deepEqual(outs(place.out), [], 'the six channels leave the bus')
-  assert.deepEqual(outs(place.node), [], 'and the voice\'s end leaves its speakers')
+  joins(place.out, [], 'the six channels leave the mix')
+  joins(place.node, [], 'and the voice\'s end leaves its speakers')
   s.dispose()
 }))
 
@@ -3454,61 +3533,92 @@ test('the air plays from the first press: two beds of one loop, east and west of
   for (const a of air) assert.ok(a.source.stopped >= 0, 'stopped with everything else')
 }))
 
-test('the way out to two speakers: master, leveller, limiter; a small speaker loses its lows before and is lifted after', withFakes(() => {
+test('the way out to two speakers: the leveller, the step aside, then the volume, then the limiter; a small speaker loses its lows before and is lifted after', withFakes(() => {
+  const way = (s: Soundscape, ctx: FakeContext, small: boolean): number => {
+    const g = graphOf(s) as unknown as { aside: { param: FakeParam }; near: FakeGain } & GraphView
+    const [limiter, level] = [ctx.of(FakeCompressor)[0], ctx.of(FakeCompressor)[1]]
+    assert.equal(ctx.of(FakeCompressor).length, 2)
+    assert.deepEqual([limiter.threshold.value, limiter.knee.value, limiter.ratio.value], [-10, 6, 8])
+    assert.deepEqual([limiter.attack.value, limiter.release.value], [0.003, 0.25], 'the limiter keeps the node\'s own time constants')
+    joins(limiter, [ctx.destination])
+    assert.deepEqual([level.threshold.value, level.knee.value, level.ratio.value, level.attack.value, level.release.value], [LEVEL.threshold, LEVEL.knee, LEVEL.ratio, LEVEL.attack, LEVEL.release])
+    const gainOf = (p: FakeParam): FakeGain => ctx.of(FakeGain).find((n) => n.gain === p)!
+    const master = gainOf(g.master.param), aside = gainOf(g.aside.param), cabin = ctx.of(FakeBiquad).find((n) => n.frequency === g.cabin.param)!
+    // The city, in order: the car's glass, the lows off for a small speaker, the leveller, its trim, the step aside.
+    let from: FakeNode = cabin
+    if (small) {
+      const lows = cabin.outputs[0] as FakeBiquad
+      joins(cabin, [lows])
+      assert.deepEqual([lows.type, lows.frequency.value, lows.Q.value], ['highpass', LEVEL.small.cut, 0.707])
+      from = lows
+    }
+    joins(from, [level], small ? 'the lows are gone before the leveller weighs the sound' : 'the city joins the leveller, and nothing else')
+    const lift = level.outputs[0] as FakeGain
+    joins(level, [lift])
+    assert.equal(lift.gain.value, small ? LEVEL.small.lift : LEVEL.lift)
+    joins(lift, [aside])
+    joins(aside, [master])
+    // What is said to the operator goes round all of that, lifted for a small speaker as the city is.
+    assert.equal(g.near.gain.value, small ? LEVEL.small.near : 1)
+    joins(g.near, [master])
+    // The volume comes last: half of it is a quarter of the level, whatever plays.
+    joins(master, [limiter])
+    near(master.gain.value, volumeToGain(0.8) * 2, 1e-9)
+    s.setVolume(0.4)
+    near(master.gain.target, volumeToGain(0.8) * 2 / 4, 1e-9)
+    // The city comes up from nothing over about a second, not with the first press.
+    assert.equal(aside.gain.value, 0)
+    for (let i = 0; i < 3; i++) tick(s, frame())
+    assert.deepEqual([aside.gain.target, aside.gain.events.length, aside.gain.events[0].tau], [1, 1, ASIDE.back])
+    return lift.gain.value
+  }
+  assert.ok(ASIDE.back >= 0.2 && ASIDE.back <= 0.5)
+  assert.ok(LEVEL.threshold < -40 && LEVEL.ratio > 1 && LEVEL.ratio < 4 && LEVEL.attack > 0.003 && LEVEL.release > 0.25, 'it starts far under the limiter, listens more slowly, and holds a street down gently')
   const full = new Soundscape()
   full.unlock()
-  const ctx = ctxOf()
-  const [limiter, level] = ctx.of(FakeCompressor)
-  assert.equal(ctx.of(FakeCompressor).length, 2)
-  assert.deepEqual([limiter.threshold.value, limiter.knee.value, limiter.ratio.value], [-10, 6, 8])
-  assert.deepEqual([limiter.attack.value, limiter.release.value], [0.003, 0.25], 'the limiter keeps the node\'s own time constants')
-  assert.deepEqual(limiter.outputs, [ctx.destination])
-  assert.deepEqual([level.threshold.value, level.knee.value, level.ratio.value, level.attack.value, level.release.value], [LEVEL.threshold, LEVEL.knee, LEVEL.ratio, LEVEL.attack, LEVEL.release])
-  assert.ok(LEVEL.threshold < -40 && LEVEL.ratio > 1 && LEVEL.attack > 0.003 && LEVEL.release > 0.25, 'it starts far under the limiter and listens more slowly')
-  const master = ctx.of(FakeGain).find((n) => n.gain === graphOf(full).master.param)!
-  assert.deepEqual(master.outputs, [level], 'nothing passes the leveller by')
-  assert.deepEqual(level.outputs, [limiter])
-  near(master.gain.value, volumeToGain(0.8) * 2, 1e-9)
+  const plain = way(full, ctxOf(), false)
   full.dispose()
-
   const small = new Soundscape({ small: true })
   small.unlock()
-  const c2 = ctxOf()
-  assert.notEqual(c2, ctx)
-  const [limit2, level2] = c2.of(FakeCompressor)
-  const master2 = c2.of(FakeGain).find((n) => n.gain === graphOf(small).master.param)!
-  assert.equal(master2.outputs.length, 1)
-  const lows = master2.outputs[0] as FakeBiquad
-  assert.ok(lows instanceof FakeBiquad)
-  assert.deepEqual([lows.type, lows.frequency.value, lows.Q.value], ['highpass', LEVEL.small.cut, 0.707])
-  assert.deepEqual(lows.outputs, [level2], 'the lows are gone before the leveller weighs the sound')
-  assert.equal(level2.outputs.length, 1)
-  const lift = level2.outputs[0] as FakeGain
-  assert.ok(lift instanceof FakeGain)
-  assert.equal(lift.gain.value, LEVEL.small.lift)
-  assert.ok(LEVEL.small.lift > 1)
-  assert.deepEqual(lift.outputs, [limit2], 'and the lift still passes the limiter')
-  assert.deepEqual(limit2.outputs, [c2.destination])
-  near(master2.gain.value, volumeToGain(0.8) * 2, 1e-9, 'the volume slider means what it meant')
+  const over = 20 * Math.log10(way(small, ctxOf(), true) / plain)
   small.dispose()
+  assert.ok(over > 3 && over < 6, `a phone is ${over.toFixed(1)} dB over a desk's speakers, not twice as loud`)
 }))
 
-test('six speakers have no leveller: their master is trimmed up instead, and the volume and the switch keep to that trim', withFakes(() => {
+test('six speakers have one leveller for all of them: it listens to the city folded into two, and what it takes off is taken off the six', withFakes(() => {
   FakeContext.six = 6
   FakeContext.delays = true
   const s = new Soundscape()
   s.unlock()
   const ctx = ctxOf()
   assert.equal(s.speakers, 6)
-  for (const c of ctx.of(FakeCompressor)) assert.deepEqual([c.threshold.value, c.knee.value, c.ratio.value], [-10, 6, 8], 'every compressor is a limiter')
-  const trim = 2 * LEVEL.six
-  near(graphOf(s).master.param.value, volumeToGain(0.8) * trim, 1e-9)
+  const g = graphOf(s) as unknown as { aside: { param: FakeParam } } & GraphView
+  const ear = ctx.of(FakeCompressor).filter((c) => c.threshold.value === LEVEL.threshold)
+  assert.equal(ear.length, 1)
+  assert.deepEqual([ear[0].knee.value, ear[0].ratio.value, ear[0].attack.value, ear[0].release.value], [LEVEL.knee, LEVEL.ratio, LEVEL.attack, LEVEL.release])
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === g.cabin.param)!
+  const ride = cabin.outputs.find((n) => n !== ear[0]) as FakeGain
+  assert.ok(cabin.outputs.length === 2 && cabin.outputs.includes(ear[0]) && ride instanceof FakeGain, 'the city goes through one gain, and past one listener')
+  assert.equal(ride.gain.value, LEVEL.six)
+  assert.ok(ride.outputs.length === 1 && (ride.outputs[0] as FakeGain).gain === g.aside.param)
+  tick(s, frame())
+  assert.equal(ride.gain.target, LEVEL.six, 'a quiet city is left as it is')
+  ear[0].reduction = -20
+  tick(s, frame())
+  near(ride.gain.target, LEVEL.six / 10, 1e-9, 'twenty decibels less')
+  // An engine whose reading is not a number leaves the level where it was.
+  ;(ear[0] as unknown as { reduction: unknown }).reduction = { value: -40 }
+  tick(s, frame())
+  near(ride.gain.target, LEVEL.six / 10, 1e-9)
+  assert.equal(s.status().state, 'running')
+  // The volume and the switch are the same as on two.
+  near(graphOf(s).master.param.value, volumeToGain(0.8) * 2, 1e-9)
   s.setVolume(0.5)
-  near(graphOf(s).master.param.target, volumeToGain(0.5) * trim, 1e-9)
+  near(graphOf(s).master.param.target, volumeToGain(0.5) * 2, 1e-9)
   s.setEnabled(false)
   assert.equal(graphOf(s).master.param.target, 0)
   s.setEnabled(true)
-  near(graphOf(s).master.param.target, volumeToGain(0.5) * trim, 1e-9)
+  near(graphOf(s).master.param.target, volumeToGain(0.5) * 2, 1e-9)
   s.dispose()
 }))
 
@@ -3609,7 +3719,7 @@ test("probe() says what the sound is: its state, the output's own word, the voic
   // A stack that throws is released, and now the reason is kept.
   tick(s, frame({ cars: [car(200, 210, 10)] }))
   const v = graphOf(s).voices.find((x) => x.car === 0)!
-  v.freq.param.setTargetAtTime = () => { throw new TypeError('something unforeseen') }
+  v.freq.param.setTargetAtTime = v.freq.param.linearRampToValueAtTime = () => { throw new TypeError('something unforeseen') }
   tick(s, frame({ cars: [car(200, 211, 12)] }), 0.05)
   const after = s.probe()
   assert.equal(after.state, 'unsupported')
@@ -3618,12 +3728,11 @@ test("probe() says what the sound is: its state, the output's own word, the voic
   s.dispose()
 }))
 
-test("beep() plays the sound check's beep through the master, and nothing where nothing can sound", withFakes(() => {
+test("beep() plays the sound check's beep through the city's own way out, and nothing where nothing can sound", withFakes(() => {
   const s = new Soundscape()
   assert.equal(s.beep(), false, 'nothing before the first press')
   s.unlock()
   const ctx = ctxOf()
-  const master = ctx.of(FakeGain).find((g) => g.outputs.some((o) => o instanceof FakeCompressor))!
   const sources = ctx.of(FakeBufferSource).length
   ctx.currentTime = 2
   assert.equal(s.beep(), true)
@@ -3635,14 +3744,14 @@ test("beep() plays the sound check's beep through the master, and nothing where 
   for (const x of src.buffer!.data) peak = Math.max(peak, Math.abs(x))
   near(peak, BEEP.level, 0.02)
   near(src.started, 2.01, 1e-9)
-  // Its own gain, into the master itself: the switch, the volume, the leveller and the limiter apply.
+  // Its own gain, in among what is said to the operator: the switch, the volume and the limiter apply, no more.
   const gain = src.outputs[0] as FakeGain
   assert.ok(gain instanceof FakeGain)
   near(gain.gain.value, BEEP.city, 1e-9)
-  assert.deepEqual(gain.outputs, [master])
+  joins(gain, [nearOf(s)])
   src.onended!()
-  assert.deepEqual(src.outputs, [])
-  assert.deepEqual(gain.outputs, [])
+  joins(src, [])
+  joins(gain, [])
   // Switched off or asleep there is no beep, and no source is made for one.
   s.setEnabled(false)
   assert.equal(s.beep(), false)
