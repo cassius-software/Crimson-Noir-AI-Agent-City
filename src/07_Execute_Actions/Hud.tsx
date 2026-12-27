@@ -670,7 +670,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
 
           <div className="absolute top-0 left-1/2 flex w-96 -translate-x-1/2 flex-col gap-2">{toasts}</div>
 
-          <Minimap s={s} dark={dark} ui={1} layer={mapLayer} homes={homes} className={`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 ${mapRing}`} />
+          <Minimap s={s} dark={dark} ui={1} layer={mapLayer} homes={homes} className={`absolute bottom-0 left-0 h-52 w-52 rounded-full border-4 ${mapRing}`} />
 
           <div className={`absolute right-0 bottom-0 flex items-end gap-4 px-5 py-4 ${panel}`} data-fade={driving ? 'speed' : 'status'}>
             {driving ? (
@@ -790,7 +790,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
           <div className="absolute top-0 right-0 flex flex-col items-end gap-2" data-hud="minimap">
             {/* The microphone's badge stands in the minimap's lower-left corner, inside its box, so it moves nothing. */}
             <div className="relative">
-              <Minimap s={s} dark={dark} ui={208 / 112} layer={mapLayer} homes={homes} className={`h-28 w-28 overflow-hidden rounded-full border-2 ${mapRing}`} />
+              <Minimap s={s} dark={dark} ui={208 / 112} layer={mapLayer} homes={homes} className={`h-28 w-28 rounded-full border-2 ${mapRing}`} />
               {micBadge && <div className="absolute bottom-0 left-0">{micBadge}</div>}
               {micWordsChip}
             </div>

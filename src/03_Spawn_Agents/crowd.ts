@@ -448,10 +448,13 @@ function weavePaint(clothIn: V3, weaveIn: U1, rigIn: V3, slotIn: F1, footprintIn
         // Flecks of a pale and a coloured thread in a mottled cloth (the noise on the near body alone).
         // Past the pixel the flecks fade to their mean: one cell in twelve and a half, half pale and half coloured.
         const mottle = near ? valueNoise(rest.mul(700), 9.1).sub(0.5).mul(0.35).mul(fine(0.0014)) : float(0)
+        // The far body has the mean alone, as a number: written as a mix of two equal numbers it is an expression of
+        // literals only, which Firefox's shader compiler refuses, and the whole city with it.
         const cell = rest.mul(520).floor()
-        const sharp = near ? fine(0.002) : float(0)
-        const fleck = mix(float(0.08), near ? step(0.92, lattice(cell, 12.7)) : float(0.08), sharp)
-        const thread = mix(mix(light, accent, 0.5), near ? select(lattice(cell, 14.3).greaterThan(0.5), light, accent) : light, sharp)
+        const sharp = near ? fine(0.002) : null
+        const mean = mix(light, accent, 0.5)
+        const fleck = sharp ? mix(float(0.08), step(0.92, lattice(cell, 12.7)), sharp) : float(0.08)
+        const thread = sharp ? mix(mean, select(lattice(cell, 14.3).greaterThan(0.5), light, accent), sharp) : mean
         out.assign(mix(cloth.mul(mottle.add(1)), thread, fleck.mul(0.6)))
       })
       If(is(WEAVE.linen), () => {
