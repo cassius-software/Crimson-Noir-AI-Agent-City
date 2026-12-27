@@ -215,13 +215,23 @@ const REAL_PLACES = /\b(?:Toronto|Ontario|Mississauga|Brampton|Scarborough|Etobi
 /** The code of a source file without its comments (a line comment starts at // not preceded by a colon, as in URLs). */
 const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
+/**
+ * The one exception: the open-data licences' own attribution statements, which those licences ask for word for word
+ * (credits.ts, three calls of its `licence` helper, each naming the government that grants the licence and its page).
+ * Exactly those calls are taken out of credits.ts before the scan; anything else there that names a real place fails.
+ */
+const CREDITS = join('src', '07_Execute_Actions', 'credits.ts')
+const LICENCE_CALLS = /\blicence\('(?:Ontario|Canada|Toronto)', 'https:\/\/[a-z.]+\.ca\/[^']*'\)/g
+
 test('no real place name in anything the product shows: every string in the shipped source is fictional', () => {
   const shipped = [...files(join(ROOT, 'src'))].filter((f) => f !== SELF && !/\.test\.tsx?$/.test(f) && !/\.(md|css)$/.test(f))
   assert.ok(shipped.length > 50, `${shipped.length} files read`)
   for (const f of shipped) {
-    const m = code(readHeld(f, 'utf8')).match(REAL_PLACES)
+    const text = code(readHeld(f, 'utf8'))
+    const m = (relative(ROOT, f) === CREDITS ? text.replace(LICENCE_CALLS, '') : text).match(REAL_PLACES)
     assert.equal(m, null, `${relative(ROOT, f)}: "${m?.[0]}"`)
   }
+  assert.equal(code(readHeld(join(ROOT, CREDITS), 'utf8')).match(LICENCE_CALLS)?.length, 3, 'the three licences, and no more')
   assert.equal(code('const a = "x" // Toronto\n/* Ontario */ fetch("http://localhost") // Yonge').match(REAL_PLACES), null, 'comments are skipped, URLs kept')
   assert.ok(code("const label = 'Clear · Toronto'").match(REAL_PLACES), 'a string is caught')
 })

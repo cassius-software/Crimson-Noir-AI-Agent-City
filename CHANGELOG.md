@@ -63,6 +63,17 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
 
+- **A credits card for the map's data, in every build.** The surveyed region is built from open government data,
+  and each of its three licences (the Open Government Licence of Ontario, of Canada and of Toronto) asks for its
+  attribution statement and a link to the licence; no screen showed them before. The card (`CreditsCard.tsx`, its
+  words in `credits.ts`) prints each licence's own default statement word for word, with the sources the pack names
+  and the licence's page, keeps the pack's other lines, and says that no government or data provider endorsed the
+  product and that the map is not a survey and must not guide anyone. The generated metropolis and the procedural city
+  get their own lines and the same notice. It opens from `?credits` and from "Map credits" at the end of the welcome
+  card's fine print, holds the keyboard while open and closes on Esc. The real-name scan takes out exactly the three
+  licence statements and nothing else. `credits.test.ts` (4) is new; in a browser the card showed the three statements
+  with working links on a desktop and a phone, and Esc put it away.
+
 ### Changed
 
 - **The Spire is lower and the West Sprawl's main hub has a new name, so neither copies a real place.** The Spire

@@ -314,6 +314,8 @@ export interface ConciergeProps {
   goal?: { text: string; answers?: readonly string[] }
   /** Optional: the host opens the wardrobe (Customizer.tsx); the chip and the full list then offer it. */
   onLook?(): void
+  /** Optional: the host opens the credits card (CreditsCard.tsx); the fine print then ends with the way to it. */
+  onCredits?(): void
   /** Optional: the host steps the language (src/lang/browser.ts cycleLanguage); the full list then offers it, named
    *  in the language it switches to, so a player who cannot read the current one can still find their own. */
   onLanguage?(): void
@@ -375,7 +377,7 @@ export interface ConciergeProps {
   onOpen?(open: boolean): void
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onCredits, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
   useLang()
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
@@ -978,7 +980,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // at the text size's zoom (NOTICE_ROOM_REM), closing the list's lines and scrolling with them.
   const noticeInList = wide && !noticeRoom
   const notice = (!tight && !noticeInList) || view === 'help'
-  const orc = ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>
+  // The fine print ends with the way to the credits card (the map's data and its licences), wherever it shows: on the
+  // card, or in the full list where the card has no room for it.
+  const creditsLink = onCredits ? <>{' · '}<button type="button" onClick={onCredits} className="underline underline-offset-2 hover:text-noir-titanium-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-credits="open">Map credits</button></> : null
+  const orc = <>{ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>}{creditsLink}</>
   const gap = tight ? 'mt-2' : 'mt-3'
   // On the card: a field is a well with the pale ring when it takes the keyboard; the one filled crimson button of the
   // view (Continue, Send, Copy brief, the model on offer) and the plain button beside it (Skip, Cancel, Back, Done), which
