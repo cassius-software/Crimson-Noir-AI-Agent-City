@@ -182,7 +182,7 @@ test('the console\'s car command works on the same builds, through the one purse
 test('the HUD shows the way in only at the wheel of a stopped car; the Menu has the item only at the wheel', () => {
   assert.ok(hud.includes('const garageChip = car && car.stopped && !car.showroom && !terminalOpen && ('))
   const chip = between(hud, 'const garageChip =', '</button>')
-  assert.ok(chip.includes('onClick={() => onGarage?.()}') && chip.includes('data-hint="garage"') && chip.includes('<span>Garage</span>'))
+  assert.ok(chip.includes('onClick={() => onGarage?.()}') && chip.includes('data-hint="garage"') && chip.includes("<span>{tr('hud.garage')}</span>"), 'its word from the catalogs (hudWords.test.ts holds the English)')
   assert.equal(count(hud, '{garageChip}'), 2, 'in both layouts')
   assert.ok(app.includes("onGarage: hud.input.mode === 'vehicle' ? askGarage : undefined,"))
   assert.ok(app.includes('const askGarage = useCallback(() => { engineRef.current?.openGarage() }, [])'), 'the chip and the Menu ask the engine, which checks')

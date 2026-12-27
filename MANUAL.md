@@ -289,7 +289,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?lang=fr` | The page's language for this visit: `en`, `fr`, `es`, `pt-BR` or `de` (`?lang=auto` follows the device over a kept choice); not kept (see Languages) |
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
-| `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
+| `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in seventeen steps that ends when the console opens on its last step: `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
 | `?profile` | GPU timestamps |
 | `?debug` | Exposes `window.__SIM__` test hooks; off by default |
 
@@ -1620,107 +1620,112 @@ reading order. The rects tile the canvas exactly, in whole pixels.
 
 ### The first walk (the first-run tutorial)
 
-Sloane's first walk is the first-run tutorial: six stages that a brand-new visitor goes through before the city is
-theirs, each one a thing to do rather than a thing to read. It holds the visitor only until they reach the Ring-0
-console: the moment the console opens on the last stage, everything is open. A visitor who already knows the console
-can end it from any stage with a three-line program typed there. Sloane never calls it a lesson. It is built as a setting (`src/07_Execute_Actions/onboarding/firstWalkStore.ts`
-`FIRST_WALK_DEFAULT`, one constant): **on by default**, so every first run of the city shell opens on the walk until it
-has been passed once, with `?tutorial=0` and the expert path (`?onboarding=0`) the only ways to keep it away, and
-`?tutorial=1` the way to walk it again. The pass is kept in this browser (`localStorage`, key
-`civic-simulation:first-walk:v1`), written only when the walk is passed (the console reached on the last stage, or
-the exit program run); `?boot=tty` never shows it (there is no city to walk).
+Sloane's first walk is the first-run tutorial: seventeen steps in seven short chapters that a brand-new visitor goes
+through before the city is theirs. Each step is one thing to do rather than a thing to read, and together they cover
+what a visitor meets on the street: moving, Sloane, the clock, the cars and the Garage, the workplaces, the shops and
+the homes, the wardrobe, the ways of seeing the city, and the console. It holds the visitor only until they reach the
+Ring-0 console: the moment the console opens on the last step, everything is open, and the console lessons after it
+stay optional. Nothing before the last step opens the city: no button, no key and no program. Sloane never calls it a
+lesson. It is built as a setting (`src/07_Execute_Actions/onboarding/firstWalkStore.ts` `FIRST_WALK_DEFAULT`, one
+constant): **on by default**, so every first run of the city shell opens on the walk until it has been passed once,
+with `?tutorial=0` and the expert path (`?onboarding=0`) the only ways to keep it away, and `?tutorial=1` the way to
+walk it again. The pass is kept in this browser (`localStorage`, key `civic-simulation:first-walk:v1`), written only
+when the console opens on the last step; `?boot=tty` never shows it (there is no city to walk). Each step is kept as
+it is done (key `civic-simulation:first-walk:steps:v1`), so a reload carries on from the next one; the pass clears
+that record.
 
-- **The card** (`FirstWalk.tsx`) stands in Sloane's own style under the readout on a wide screen, in the band above the
-  stick and the buttons and under her chip on a phone held upright, between the stick and the buttons on a phone held
-  sideways (above the captions and a shop's chip at the foot), and at the foot of the screen while the console is
-  open. On a wide screen from 960 px across, Sloane's own open card (her name question, a goal) stands to its left
-  rather than under it; anywhere else the walk's card steps aside while hers is open and comes back when she settles
-  into her chip. On a phone held upright (under 640 px across, the touch controls on screen) that band is all of the
-  city you see between the HUD and your thumbs, so there the card folds: a one-line **strip** under the HUD's header, beside the minimap, always shows the stage's
-  number and title, and the card opens under Sloane's chip for each new line and at a tap on the strip. It folds again
-  at your next touch outside it (the stick, a drag on the view, a button), after a few metres on the move, or as you
-  get into a car; at the wheel a new line is spoken (and told to a screen reader beside the strip) and the strip's
-  dot pulses until you tap it. Open, it shows
-  Sloane's line cut to as many lines as the band holds (two to six) over the stage's button, and **More** unfolds the
-  whole line, what the stage is and the five W's (Less folds them back). A finger dragged across the short card's words
-  turns the view, as the first stage asks. Folding is not closing: the strip has no close either, and the walk still
-  ends only at the console. Open, it stands under Sloane's chip and above the captions and a
-  shop's chip; where that band is short of 7 rem it ends above the buttons, over those chips; and where even that is
-  short (beside a car or at the wheel on a short phone) it stands above her chip, over the HUD's header, the strip and
-  the minimap.
-  It never covers her chip, which the stages ask you to tap. A tablet keeps the whole card. Sideways, where the band between the thumbs is too short for it (large text, or the foot's chips
-  taking the room), her chip moves up to the top row and the card stands under it over the HUD's header and readout;
-  it stays there until the screen changes size. At the wheel sideways the card steps aside (Sloane still says its
-  lines) and comes back when you get out. It names the stage (1 of
-  6), says the one thing to do in your device's own words (the keys, the pad's buttons by their layout, or the touch
-  controls and the Menu), tells you what it is in words a five-year-old follows, and answers the **five W's** one at
-  a time: its button names the next one (**Who?**, then **What?**, **When?**, **Where?** and **Why?**), and each
-  answer is just as plain and true of the city as it runs (you, a person on the street and not a floating camera;
-  Sloane, the city's concierge; the First Law under every wheel and a parked car that waits for a driver; the sixteen
-  workplaces; the closed business-casual wardrobe; the console at the top of the screen, its own language and the four
-  laws of the Ring-0 kernel).
-  The first card also reads your machine in three rows: the device (a phone, a laptop or desktop, a workstation) and
-  its graphics, as the engine sized the city for at boot; the picture tier the city runs at now (it follows the
-  quality governor), with a bar from Lite to Peak; and Sloane as the brain readout has her: *Thinking on this device*
-  (the model kept in this page, or the one the app carries), *Thinking with a model on this machine* (a model server
-  here), *Thinking off this machine* (the gateway), else her default model's progress while it comes, else *Ready to
-  plan*, which her scripted planner always is. The row's title is the readout's whole line, the same one `ask` prints
-  as its brain row. Reading it asks nothing of the network or the model. It has **no
-  close button, no skip and no key that puts it away**; the card says so. Sloane says each line aloud when the sound is on, and the configured model may reword a
-  line when it answers in time and keeps the key or command the line needs.
-- **The six stages** (`src/09_Cognition/firstWalk.ts`), each finished by what the page sees, never by a button:
-  1. **Look and walk**: a turn of the head of about twenty degrees and three metres on foot.
-  2. **Talk to Sloane**: a goal sent from the chip in your own words (opening the microphone with `recruit listen`
-     or turning the captions counts too).
-  3. **The parked fleet**: get into a car (the stage is passed over on a map with no cars).
-  4. **Inside a workplace**: stand inside one of the sixteen workplaces (passed over on a surveyed map, which has none).
-  5. **Your look**: open the wardrobe card from **Look** on Sloane's chip (or **Change my look** in her list) and put
-     it away again (**Done**, its close button or Escape); changing something is up to you. The card is the wardrobe
-     described under The character customizer. On a map with shops (the city's five, Lakefront Metro's; see
-     Storefronts) a shop does it too: walk in, open its card (B or E on a keyboard, the south face button on a pad, the
-     **Browse** chip on touch), try a line on if you like (trying on is free; buying costs credits), and put the card
-     away (**Done**, ×, Escape, the console, or walking out). Sloane names the shops only where there are some; the
-     walk's card steps aside while a shop's card is open, as it does for the wardrobe. On a map with homes for sale
-     (the city's seven, Lakefront Metro's up to seven; see Homes) a home does it as well: step inside, open its
-     doorstep card (B or E on a keyboard, the south face button on a pad, the **For sale** chip on touch), read the
-     deed (the Micro-Loft's costs nothing to claim; the others need a level and credits), and put the card away
-     (**Done**, ×, Escape, B or the console). Sloane names the homes only where there are some, and the walk's card
-     steps aside while a doorstep card is open.
-  6. **The console**: open it (the ~ key, the left of 1 under Esc; the Menu's **Console** on touch; the card's button,
-     or the pad's menu and its Console, on a pad, which also raises the on-screen keys). The moment it opens on this stage the walk is passed: Sloane says the city is yours, the console
-     prints her line and where to go from here (Esc closes it, or its **Close** button on touch; `help` lists every
-     command), the card goes and the pass is kept. Arriving at this stage with the console already open counts as
-     reaching it. Opening the console on an earlier stage passes nothing; the walk goes on where it was. (On the look
-     stage the console puts an open wardrobe, shop or home card away, which finishes that stage; the console then
-     stands open on the last one, and the walk is passed.)
+- **The seventeen steps** (`src/09_Cognition/firstWalk.ts`), each finished by what the city sees, never by a press of
+  the card:
 
-  Doing a later stage early counts (a car entered while still learning to walk); Sloane says nothing of it until its
-  turn would have come. Sloane says each stage as it starts and, after twenty seconds with no progress, one hint, more
-  plainly (the nearest workplace by name, distance and compass point, say): never within twenty seconds of her last
-  line, and never the same hint twice.
-- **A lent hand.** After eight seconds with nothing done on a stage (a turn of the head or a few steps count as
-  something on the first), the walk offers help without being asked: the stage's button is ringed in crimson, the
-  card offers to do it for you (with the stage's keys or buttons, where it has some), and where the control the stage
-  asks for is on screen it is ringed too: Sloane's chip on the second stage and **Look** on it on the fifth on every
-  device, and on touch the stick on the first, the **Enter car** button on the third and the **Menu** and its
-  **Console** on the last. The rings breathe unless the system asks for reduced motion; in high contrast they are
-  yellow, dashed and still, so they are never mistaken for the focus ring, and they step aside while the dwell click
-  marks a control. The hand is taken back the moment the stage is done.
-- **The marker.** From the start of the car and indoor stages a **marker** stands over the nearest parked car or the
-  nearest workplace's doorway, labelled *Parked car* or *Workplace door* with its distance (where no car is parked,
-  the nearest one in traffic, labelled *Car*), and a crimson double ring
-  marks it on the minimap (at the map's edge, on its side, when it is farther than the map shows). Its chip is drawn
-  only while the place is in front of you (in split screen, in player 1's view). The marker is drawn by the HUD alone:
-  it is no ping, nothing rallies to it and it never reaches the realm.
-- **The accessible path.** Every card has one button that has Sloane do the stage's action for a visitor who cannot
-  (a switch, a screen reader, a phone with no keyboard): *Walk for me* turns the head and walks four metres; *Plan one
-  for me* plans "make it night" as the chip would; *Take me to a car* puts you down at the nearest parked car's door
-  and opens it; *Take me inside* puts you down just inside the nearest workplace's doorway; *Open the wardrobe* opens the
-  wardrobe card (the walk's card steps aside while it is open, and **Done** brings it back); *Open the console* opens
-  the console, which ends the walk, so the walk is completable with taps alone. Everything goes through the same controls the operator
-  tier has (`engine.simControls`), never past the realm: the car's door is the realm's to open, as always.
-- **The exit program**, for a visitor who already knows the console: typed there one `noir` line at a time on any
-  stage (the console's session keeps `seal` and `swarm` between lines), it ends the walk at once:
+  | Chapter | Step | Done when |
+  |---|---|---|
+  | On foot | Look and walk | the head turned about twenty degrees and three metres walked (in either order) |
+  | | Run | running on foot (Shift on a keyboard, the touch **Run** button, the left stick's click on a pad) |
+  | | Ping a spot | a ping placed (Q, the touch **Ping** button, RB) |
+  | Sloane | Talk to Sloane | a goal sent from her chip in your own words (the microphone or the captions count too) |
+  | | Turn the clock | the clock moved an hour by its controls (`]` and `[`, the d-pad's right and left, the Menu's **Clock +1 h**); a clock Sloane sets for a goal does not count |
+  | Cars | The parked fleet | at the wheel of a car |
+  | | Drive | 25 metres driven |
+  | | The Garage | the Garage's card opened at the wheel of a car that stands still, and put away |
+  | | Get out | back on foot |
+  | Places | Inside a workplace | standing inside one of the workplaces |
+  | | A shop | a shop's card opened and put away (**Done**, ×, Escape, B on a pad, the console, or walking out) |
+  | | A home | a home's doorstep card opened and put away |
+  | You | Your look | the wardrobe card opened and put away; changing something is up to you |
+  | Views | Rain mode | rain mode turned on, then off again (M, or the Menu's **Rain mode**) |
+  | | Hide the HUD | the HUD hidden, then shown again (H, or the Menu's **Hide HUD**) |
+  | | Ghost view | ghost view turned on, then off again (G, or the Menu's **Ghost view**) |
+  | The console | The console | the console open on this step (the ~ key, the left of 1 under Esc; the Menu's **Console** on touch and on a pad) |
+
+  A step the map or the device cannot show is passed over, and the card counts only the steps this walk has: the
+  car steps on a map with no cars, the workplace on a surveyed map, a shop or a home on a map with none, the Garage in
+  a headset, ghost view in a headset, in split screen or with the post chain off. A step on the card that turns out
+  not to work once it is tried (its button pressed in a headset, say) is left out on the spot, and the next step's
+  first line says so before what to do ("“The Garage” doesn't work on this device, so I've left it out."). Rain mode
+  and ghost view fill the screen with moving lights, and their effect on someone who gets seizures or migraines from
+  moving light has not been measured, so they are the walk's one exception to "every step is required", for safety:
+  their cards say "This one fills the screen with moving lights." before anything moves, with a **Pass this one**
+  button beside the step's own (and on a pad, in the pad's menu), and the next step's first line says it was passed
+  as asked; a device that asks for less motion (the system's reduce-motion setting) leaves both out from the start.
+  A step passed this way is kept with the steps done, so a reload does not ask again. Doing a later step early counts,
+  and Sloane says so in a short line beside the card ("Ahead of me: that's … done too"), at most once in eight
+  seconds and never over a step she is still asking for. A reload on the step that gets out of the car, on foot,
+  counts as already out. Opening the console before the last step passes nothing: Sloane says once, kindly, that it
+  is the walk's last stop and how to put it away for now, and the walk goes on where it was. Arriving at the last
+  step with the console already open is reaching it.
+- **When a step stalls.** Sloane says each step as it starts. After eight seconds with nothing done on it (any part of
+  a step counts as something), the walk lends a hand: the card's button is ringed in crimson, the card shows the
+  step's keys and offers to do it, and the control the step asks for is ringed on the screen where it is drawn:
+  Sloane's chip, **Look** on it, the HUD's **Garage**, **Browse** and **For sale** chips on every device, and on touch
+  the stick, the **Run**, **Ping**, **Enter car** and **Exit car** buttons, and the **Menu** with the item the step
+  needs in its list (the clock, rain mode, the HUD, ghost view, the console). After twenty seconds she gives one
+  plainer hint (the nearest workplace by name, distance and compass point, say), and after forty-five she offers to do
+  the step for you, naming the card's button; once she has, the button comes first on the card. Never within twenty
+  seconds of her last line, and never the same line twice. The rings breathe unless the system asks for reduced
+  motion; in high contrast they are yellow, dashed and still, and they step aside while the dwell click marks a
+  control. The hand is taken back the moment the step is done.
+- **The card** (`FirstWalk.tsx`) names the walk, the chapter and the step (7 of 17), with a bar of one segment a step,
+  grouped by chapter, the steps done in white and the one you are on in crimson. Beside the step's title it draws the
+  controls the step asks for, as your device shows them (the keys, the pad's buttons by their layout, the touch
+  controls). It says the one thing to do in your device's own words, what it is in plain, short words, and
+  answers the **five W's** one at a time: its button names the next one (**Who?**, then **What?**, **When?**,
+  **Where?** and **Why?**), each answer plain and true of the city as it runs. When a step is done a small **Done**
+  stamp with its title shows for a moment as the next one comes. **All the steps** opens the whole list by chapter
+  (done, you are here, still to come); it changes nothing. The first card also reads your machine in three rows: the
+  device and its graphics, the picture tier the city runs at now with a bar from Lite to Peak, and Sloane as the brain
+  readout has her (reading it asks nothing of the network or the model). It has **no close button, no skip and no key
+  that puts it away**; the card says so. Sloane says each line aloud when the sound is on, and the configured model
+  may reword a line when it answers in time and keeps the key or command the line needs.
+
+  Where it stands: under the readout on a wide screen, in the band above the stick and the buttons and under her chip
+  on a phone, between the stick and the buttons on a phone held sideways, and at the foot of the screen while the
+  console is open. On a wide screen from 960 px across, Sloane's own open card stands to its left; anywhere else the
+  walk's card steps aside while hers is open. It steps aside too while the wardrobe, a shop's card, a home's doorstep
+  card or the Garage is open. On a phone held upright (under 640 px across, the touch controls on screen) the card
+  folds to a one-line **strip** under the HUD's header, beside the minimap, which always shows the step's number and
+  title; the card opens under Sloane's chip for each new line and at a tap on the strip, and folds again at your next
+  touch outside it, after a few metres on the move, or as you get into a car (at the wheel a new line is spoken and
+  told to a screen reader beside the strip, and the strip's dot pulses until you tap it). Open there, it shows
+  Sloane's line cut to as many lines as the band holds over the step's button, and **More** unfolds the rest. Folding
+  is not closing: the strip has no close either.
+- **The marker.** On the car steps a **marker** stands over the nearest parked car (*Parked car*, or *Car* where none
+  is parked), and on the workplace, shop and home steps over the nearest doorway (*Workplace door*, *Shop door*,
+  *Home door*), with its distance, and a crimson double ring marks it on the minimap. It is drawn by the HUD alone: it
+  is no ping, nothing rallies to it and it never reaches the realm.
+- **The accessible path.** Every card has one button that has Sloane do the step for a visitor who cannot do it
+  themselves (a switch, a screen reader, a phone with no keyboard): *Walk for me*, *Run for me*, *Ping for me*,
+  *Plan one for me* (she plans "make it night" as the chip would), *Turn it for me*, *Take me to a car* (put down at
+  the nearest parked car's door, which the realm opens), *Drive for me* (the gas held until the car has gone the 25
+  metres), *Open the Garage* (the handbrake until the car stands still, then the Garage's card), *Get me out*, *Take
+  me inside*, *Take me to a shop* and *Take me to a home* (just inside the nearest doorway, the card opened),
+  *Open the wardrobe*, *Show me rain mode*, *Show me* (the HUD hidden and shown again), *Show me ghost view* and *Open
+  the console*, so the walk is completable with taps alone. A pad reaches the same button as the first item of its
+  own menu, and the shop's card and the wardrobe take the pad (A presses, the d-pad moves, B or Menu puts them away).
+  The steps that open a card (the Garage, a shop, a home, the wardrobe) are done when you put the card away.
+  Everything goes through the same controls the operator tier has (`engine.simControls`) and the keys a visitor
+  holds, never past the realm.
+- **The exit program**, for a visitor who already knows the console: typed there one `noir` line at a time, it opens
+  the city on the walk's last step:
 
   ```
   noir let seal = verify_ring0();
@@ -1728,7 +1733,8 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
   noir unlock_city(seal, swarm);
   ```
 
-  The three words are ordinary Crimson Noir Script intrinsics (`docs/crimson-noir-script.md`) behind an exam the city
+  Before the last step `unlock_city` names the step the walk is on and opens nothing; every step comes first. The
+  three words are ordinary Crimson Noir Script intrinsics (`docs/crimson-noir-script.md`) behind an exam the city
   wires into the console (`src/07_Execute_Actions/onboarding/exam.ts`). None of them bypasses the Ring-0 gate or the
   elite tier, and the exam has no write of its own. `verify_ring0()` is a seal: a 32-bit hash of what holds right now
   (the four laws by rank and title, the gate's fifteen checks by name, the page's air gap as the host vouches for it,
@@ -1743,21 +1749,16 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
   a map without workplaces (a surveyed region) its lanes read the city around where you started and nobody is asked
   over. The swarm stays at work after the city opens: `lanes` shows it, `lanes stop` closes it, and the MIC chip reads
   "Team 24 · 16 workplaces". `unlock_city(seal, swarm)` opens the city for a seal that matches the live one and a swarm
-  of one or more, refuses with its reason otherwise, and after the pass answers that the city is already yours. After
-  each line the console prints what the doors said. In the console shell (`?boot=tty`) there is no city and no exam: the
-  three words answer so. `tutorial status` reads the stage and `tutorial program` the program; there is no `tutorial off`.
-  `tutorial` alone reads the stage and lists the console lessons (below).
-- **Debug hooks** (`?debug`): `__SIM__.walk()` is the stage on the card (`null` when off or passed) and
-  `__SIM__.walkNote(event)` reports an event into it, for the browser smoke. Its `walk` scenario does the whole walk
-  on the accessible path in CI's Chrome (the machine rows, the console opened early passing nothing, every button,
-  the lent hand and its rings, both markers, the console ending the walk with Sloane's line printed, the pass kept, and
-  the exit program after it); `walkhome` ends it with the ~ key; `walkphone` waits for the hand lent on the touch
-  stick, opens the console from the touch Menu on an early stage (nothing passes) and ends the walk there with the exit
-  program, the ring and any marker gone after it. How the card and the rings stand on a
-  real phone, a pad or a screen reader is unverified.
-- **Verified:** the stage engine, the switch and the store, the page wiring and the lines' plainness, admissibility
-  and brand scrub are pinned by the node tests. How the card stands on a real phone, a pad and a screen reader is
-  unverified.
+  of one or more on the last step, refuses with its reason otherwise, and after the pass answers that the city is
+  already yours. After each line the console prints what the doors said. In the console shell (`?boot=tty`) there is
+  no city and no exam: the three words answer so. `tutorial status` reads the step and `tutorial program` the program;
+  there is no `tutorial off`. `tutorial` alone reads the step and lists the console lessons (below).
+- **Debug hooks** (`?debug`): `__SIM__.walk()` is the step on the card (`null` when off or passed) and
+  `__SIM__.walkNote(event)` reports an event into it, for the browser smoke.
+- **Verified:** the step engine, the saved steps, the switch and the store, the page wiring and the lines' plainness,
+  admissibility and brand scrub are pinned by the node tests, and every step was done on its accessible path in a
+  headless Chrome on the software adapter (2026-12-27). How the card stands on a real phone, a pad and a screen reader
+  is unverified.
 
 ### The console lessons (the tutorial's second stage)
 
@@ -6845,8 +6846,29 @@ reset and a real pad.
 ## Languages
 
 The page's words come from catalogs in `src/lang` (English is the source; `docs/translating.md` is the guide for
-translators). This first slice translates the touch Menu, the pad's menu and the Language item on Sloane's card;
-the HUD, the cards, the onboarding, the first walk and the console still speak English, and are next.
+translators). Translated so far: the touch Menu, the pad's menu, the Language item on Sloane's card, the HUD's own
+words (its chips, its panels, the microphone's pill and what a screen reader is told of it), the city action card,
+a shop's card (its purse, each line's terms and why it waits, its buttons and what a purchase did) and a home's card
+(the deed, the sky floor's row, the furnishing view's tabs, strip, finishes, plan, toolbar and every line it says
+after a press, the Staff tab's words among them) and the control hints (what each key, button or touch control does,
+on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as printed) and Sloane's card (the name
+question, the greetings, the goal dialogue's frame, the conversation's waits, the ways to get a model and the chip)
+and the wardrobe's own words (its tabs, slot names, views, buttons, tattoo zones and what covers one, the shop locks,
+the look code row and an agent's frame and voice rows) and the first-visit card (Sloane's four questions and last
+line, the answers, the button that walks in, the build's progress and the skip link) and the first walk (each card's
+title, what Sloane asks, her hints, the plain words, the five questions' answers, the lent hand, the machine card,
+the strip and the markers' labels), with numbers in the language's own digits and separators. The
+wardrobe's choices are shown translated too (garments, cuts, accessories, designs, pronouns, voices), while what is
+stored, a look code and the console's `look set` keep the English names, so a code or a command works in every
+language. Sloane's goal chips are shown translated and send the English
+goal the engine reads; a goal typed in another language is not understood yet, and the card says so. Names
+stay as they are (a shop's, its lines', a home's, a person's). Words the city hands them ready made (a district's
+name, a toast, a caption, a quality tier's name, Sloane's team line, what an agent proposes, where a home stands, a
+rest's words, why a home waits, the goal engine's questions and plan, a mentor's nudge, the model's own words, the
+touch buttons' labels, the readout of where Sloane thinks), Sloane's voice and the console still speak English, and
+are next. On the first-visit card and the first walk in another language Sloane's voice speaks the English of the
+line shown, as a film keeps its voices and subtitles the rest, and a configured model rewords English lines only
+(the card keeps the translated script's line).
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's
@@ -6856,14 +6878,23 @@ the HUD, the cards, the onboarding, the first walk and the console still speak E
   translated again, so a preview never shows an out-of-date sentence.
 - **Choosing.** The touch Menu's and the pad's menu's **Language** item (the globe) steps through Auto, English,
   Français, Español, Português (Brasil) and Deutsch, the menu staying open; each is named in its own language, so a
-  player who cannot read the current one can still find theirs. Sloane's card has the same item under Help. The
-  console's `lang` does the same by tag.
+  player who cannot read the current one can still find theirs. Sloane's card has the same item under Help, and the
+  first-visit card at its foot, so a newcomer can switch before the first answer (the whole conversation so far is
+  redrawn in the language chosen). The console's `lang` does the same by tag.
 - **What is checked.** Every line of every language parses; a translation has only English's keys, the same values
   and choices, and the plural forms its own language uses; no line carries a direction override, a hidden character,
   markup, a web address or anything the 14A screen refuses (`src/lang/catalogs.test.ts`). A language written in a
   script other than Latin is not offered until the 14A screen reads that script. The translations in this slice
   were written by Claude and have not yet been read by a native speaker of each language.
-- **Not yet.** Right-to-left languages, fonts for other scripts, speech in other languages (the page's own
+- **Right to left.** The page writes the language's direction onto `<html dir>`. The wardrobe, the shop's and the
+  home's cards, the pad's menu, the onboarding, the title bar and the recovery card are laid out by start and end
+  rather than left and right, so they turn round for a right-to-left language; an arrow along a row turns with it, a
+  look code stays left to right, and a field a player types in follows the text typed. `?lang=ar-XB` (hidden, never
+  offered) shows the page so turned with its words in English. Over the city, the HUD, Sloane's card, the talk layer
+  and the first walk turn inside their panels, but every panel keeps its corner, as in a game: the minimap, the
+  readouts and Sloane's card stay where a player's eyes expect them, and the touch controls stay left to right (the
+  stick under the left thumb, the buttons under the right) in every language (`src/lang/rtlWiring.test.ts`).
+- **Not yet.** A right-to-left language itself, fonts for other scripts, speech in other languages (the page's own
   recogniser and the voices are English), Sloane's model answering in the player's language, and the installers'
   and operating systems' own language settings.
 
@@ -7357,9 +7388,9 @@ plain yes.
 - Keys and mouse: in part. Stand-in: Chrome posing as an iPhone. Console text is typed as injected keys and a mouse
   move leaves the touch controls up. An iPad's keyboard is untried. Still to show: An iPad with a keyboard and
   trackpad in Safari; the manual says this was not yet tried. Shown by: `tools/browser/smoke.mjs`, `phone: a mouse
-  moving over a touch-first screen keeps the touch controls`, `walkphone: the exit program typed in the console ends
-  the walk from stage` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra
-  and Peak, lite, the console alone`).
+  moving over a touch-first screen keeps the touch controls`, `walkphone: the exit program typed on step` (all run by
+  `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console
+  alone`).
 - Touch: in part. Stand-in: Chrome as an iPhone, injected touches. Each of the 15 control actions is tapped, held or
   dragged and its effect read. Not Safari's touch handling. Still to show: Safari's own touch handling on a real
   iPhone: no city runs in the Simulator, so no check can touch it there. Shown by: `tools/browser/smoke.mjs`, `every

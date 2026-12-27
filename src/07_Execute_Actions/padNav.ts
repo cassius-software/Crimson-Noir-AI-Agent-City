@@ -19,6 +19,7 @@
  * One press does one thing: while the on-screen keys or the pad's menu have the pads (borrowPads), every screen that
  * reads them through readPads sees none, so the south button that types a letter does not also press a card's
  * button, and by the edge rule a button still held when the pads come back counts from its next press.
+ * usePadClose adds east (B) and Menu as the way out of a card a player opened on the street (the shop's, the wardrobe).
  * What breaks if it is removed? A player with only a pad has no way out of a failed boot or a halted city.
  */
 import { useEffect, type RefObject } from 'react'
@@ -182,4 +183,29 @@ export function usePadNav(root: RefObject<HTMLElement | null>, active = true, ac
     raf = requestAnimationFrame(poll)
     return () => cancelAnimationFrame(raf)
   }, [root, active, accept])
+}
+
+/** East (B) and Menu, the buttons a card that a pad can put away reads itself (usePadNav has A and the d-pad). */
+const CLOSE_BUTTONS: readonly number[] = Object.freeze([1, PAD.start])
+
+/**
+ * A card a pad puts away: east (B) closes it, and so does Menu where both hands are on the pad (with one hand Menu is
+ * that hand's press or move, padStep). A press is an edge, as in usePadNav: a button held as the card appears counts
+ * from its next press. `accept` limits it to some pads, as in usePadNav. Used with usePadNav by the cards a walk step
+ * or a player opens on the street (the shop's card, the wardrobe), so a pad never leaves its player stuck in one.
+ */
+export function usePadClose(active: boolean, onClose: () => void, accept?: (padIndex: number) => boolean): void {
+  useEffect(() => {
+    if (!active) return
+    let raf = 0
+    let prev: Set<string> = new Set()
+    const poll = () => {
+      const { held, down } = padEdges(prev, padsFor(readPads(), accept), CLOSE_BUTTONS)
+      prev = held
+      if (down.has(1) || (down.has(PAD.start) && pageHand() === 'both')) { onClose(); return }
+      raf = requestAnimationFrame(poll)
+    }
+    raf = requestAnimationFrame(poll)
+    return () => cancelAnimationFrame(raf)
+  }, [active, onClose, accept])
 }

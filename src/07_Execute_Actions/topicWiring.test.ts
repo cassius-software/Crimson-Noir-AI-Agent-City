@@ -71,7 +71,7 @@ test('the bridge expands a leading ~ to the root, as the rows print it', () => {
 
 test('HUD: the topic count is a readout line (not on a phone), from the snapshot field alone', () => {
   const hud = read('./Hud.tsx')
-  assert.match(hud, /\{!compact && s\.output\.topics && \(\n\s*<div className=\{`truncate tabular-nums \$\{muted\}`\} data-hud="topics">\n\s*namespace \{s\.output\.topics\.count\.toLocaleString\(\)\} topics/)
+  assert.match(hud, /\{!compact && s\.output\.topics && \(\n\s*<div className=\{`truncate tabular-nums \$\{muted\}`\} data-hud="topics">\n\s*\{tr\('hud\.topics', \{ n: s\.output\.topics\.count \}\)\}/)
   assert.doesNotMatch(hud, /namespace\.ts'|TopicBus/, 'the HUD reads the snapshot, never the bus')
 })
 

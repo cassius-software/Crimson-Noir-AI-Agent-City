@@ -3638,7 +3638,7 @@ test('xr: the status line at once; vr, ar and off reach the bridge inside the ke
 
 test('tutorial reads the walk\'s stage and the exit program from the exam, or says the shell has none; noir hands the exam over, prints what its doors said, and opens no write', () => {
   const b = fake()
-  const program = ["the exit program, from any stage, one 'noir' line at a time (the session keeps seal and swarm between lines):", ...PROGRAM.map((l) => `  noir ${l}`)]
+  const program = ["the exit program, which opens the city on the first walk's last stage, one 'noir' line at a time (the session keeps seal and swarm between lines):", ...PROGRAM.map((l) => `  noir ${l}`)]
   // No exam (the console shell): one plain line, then the console lessons (lessons.test.ts pins them); the program on
   // its own word; nothing touched, and no `tutorial off`.
   const bare = texts(run('tutorial', b, []))
@@ -3669,12 +3669,12 @@ test('tutorial reads the walk\'s stage and the exit program from the exam, or sa
     spawnSubagents: (n, role) => { doors.push(['spawn', n, role]); said.push(`spawn_subagents: 2 of ${n} sub-agents at work for ${role}`); return 2 },
     unlockCity: (seal, swarm) => { doors.push(['unlock', seal, swarm]); said.push('unlock_city: the city is yours'); return true },
     report: () => said.splice(0),
-    status: () => 'tutorial: the first walk, stage 6 of 6 (console); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)',
+    status: () => 'tutorial: the first walk, stage 17 of 17 (console); every stage comes first, and it ends when you reach the console on the last one',
     program: () => PROGRAM,
   }
-  assert.deepEqual(texts(run('tutorial status', e, [])), ['tutorial: the first walk, stage 6 of 6 (console); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)'])
+  assert.deepEqual(texts(run('tutorial status', e, [])), ['tutorial: the first walk, stage 17 of 17 (console); every stage comes first, and it ends when you reach the console on the last one'])
   // In the city, `tutorial` alone is the walk's stage and then the console lessons; `tutorial program` is the exam's.
-  assert.deepEqual(texts(run('tutorial', e, [])).slice(0, 2), ['tutorial: the first walk, stage 6 of 6 (console); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)', `console lessons, 0 of ${LESSONS.length} finished:`])
+  assert.deepEqual(texts(run('tutorial', e, [])).slice(0, 2), ['tutorial: the first walk, stage 17 of 17 (console); every stage comes first, and it ends when you reach the console on the last one', `console lessons, 0 of ${LESSONS.length} finished:`])
   e.exam.program = () => ['print(1);']
   assert.deepEqual(texts(run('tutorial program', e, [])), [program[0], '  noir print(1);'])
   e.exam.program = () => PROGRAM

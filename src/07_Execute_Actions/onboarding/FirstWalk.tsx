@@ -29,12 +29,15 @@
  * stage is, the five W's). That short card takes touches on its buttons only: a finger dragged across its words turns the
  * view, as the first stage asks, and folds it. Folding puts nothing away for good: the strip has no close either, and
  * the walk still ends only at the console.
+ * Its words are in the page's language (the walk's catalog, src/lang/en/walk.ts): the stage's card as the hook hands it
+ * over, Sloane's line as shown (`beat.shown`, said again in the page's language; the English line where that is
+ * English) and the card's own words; Sloane's voice says the English line (`beat.text`) in every language.
  * What breaks if it is removed? The walk has no face: Sloane's lines are heard but never seen, and a visitor without
  * a keyboard or a mouse has no way through it.
  */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react'
 import { createPortal } from 'react-dom'
-import { assistControlsOf, assistLine, type AssistControl, type Beat, type StageCard } from '../../09_Cognition/firstWalk.ts'
+import { askW, assistControlsOf, assistLine, chapterOf, chapterTitleOf, leavable, titleOf, type Beat, type Chapter, type Stage, type StageCard } from '../../09_Cognition/firstWalk.ts'
 import { besideRoom } from '../Concierge.tsx'
 import { glyph, glyphKind, type GlyphFamily } from '../glyphs.ts'
 import { GlyphKey } from '../Hud.tsx'
@@ -45,9 +48,8 @@ import { sloaneOf, type MachineReading } from './useFirstWalk.ts'
 import { familyOf } from './useMentor.ts'
 import { FOLD_METRES, UNMEASURED, fitLines } from './walkFold.ts'
 import { insideKeys } from '../../04_Connect_Hardware/keyboardSense.ts'
-
-/** What each key the card shows while it lends a hand does, in a word or two. */
-const CONTROL_WORD: Record<AssistControl, string> = { look: 'Look', move: 'Walk', interact: 'Get in', console: 'Console' }
+import { tr } from '../../lang/store.ts'
+import { useLang } from '../../lang/useLang.ts'
 
 /** Where the card stands (full class strings, so Tailwind sees them). The card is inside the text size's zoom
  *  (index.css `.ui-zoom`), like the HUD it keeps clear of: the HUD's wide readout is 18 rem wide and about 14 rem tall
@@ -123,7 +125,8 @@ function SloaneBrainRow(): JSX.Element {
       <dt className="text-noir-titanium-300">{CONCIERGE_NAME}</dt>
       <dd className="text-noir-titanium-100" data-walk-brain={brain.brain ?? 'unknown'} data-walk-where={row.detail}>
         <span aria-hidden="true" title={row.detail}>{row.text}</span>
-        <span className="sr-only">{row.text}: {row.detail}</span>
+        {/* The readout's line is the console's, in English on every page: marked so a reader voices it as English. */}
+        <span className="sr-only">{row.text}: <span lang="en">{row.detail}</span></span>
       </dd>
     </>
   )
@@ -161,6 +164,8 @@ export interface FirstWalkCardProps {
   termOpen: boolean
   /** The accessible path: Sloane does this stage's action. */
   onShow(): void
+  /** Passes a step that fills the screen with moving lights (rain mode, ghost view: firstWalk.ts LEAVABLE). */
+  onLeave?(): void
   /** Sloane's spoken voice: called once with each new line. */
   onSay?(text: string): void
   /** Sloane's own card is open (Concierge onOpen): anywhere but a wide window from 60 rem across, where the two stand side by side, this card steps aside until hers closes. */
@@ -171,9 +176,40 @@ export interface FirstWalkCardProps {
   zoom?: number
   /** Metres walked plus driven so far (snapshot.experience): on a phone held upright the open card folds once the visitor has covered a few since it opened, whatever moved them (a paired pad sends no touch). */
   travelled?: number
+  /** Sloane has offered to do the step (useFirstWalk offering): the card's button comes first in its row. */
+  offering?: boolean
+  /** The steps this walk has, in order, and those done so far (useFirstWalk steps, done): the card's path and its done stamp. */
+  steps?: readonly Stage[]
+  done?: readonly Stage[]
 }
 
-export function FirstWalkCard({ visible, card, beat, assisting = false, family = 'keyboard', machine = null, overlay, termOpen, onShow, onSay, crowded = false, driving = false, zoom = 1, travelled }: FirstWalkCardProps): JSX.Element | null {
+/** How long the done stamp stays on the card after a step is done (the next step's line comes with it). */
+const STAMP_MS = 2600
+const NONE: readonly Stage[] = []
+
+/** The walk's steps in their chapters, in order (the card's bar and its list of steps). */
+function chaptersOf(steps: readonly Stage[]): { chapter: Chapter; steps: Stage[] }[] {
+  const out: { chapter: Chapter; steps: Stage[] }[] = []
+  for (const s of steps) {
+    const c = chapterOf(s)
+    const last = out.at(-1)
+    if (last && last.chapter === c) last.steps.push(s)
+    else out.push({ chapter: c, steps: [s] })
+  }
+  return out
+}
+
+/** A small tick, drawn (no font has to carry it). */
+function Tick({ className }: { className: string }): JSX.Element {
+  return (
+    <svg viewBox="0 0 12 12" className={className} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 6.5 5 9l4.5-5.5" />
+    </svg>
+  )
+}
+
+export function FirstWalkCard({ visible, card, beat, assisting = false, family = 'keyboard', machine = null, overlay, termOpen, onShow, onLeave, onSay, crowded = false, driving = false, zoom = 1, travelled, offering = false, steps = NONE, done = NONE }: FirstWalkCardProps): JSX.Element | null {
+  useLang()
   const compact = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const sideways = useSyncExternalStore(SIDEWAYS.subscribe, SIDEWAYS.matches, SIDEWAYS.server)
   const tight = squeezedAt(zoom)
@@ -201,7 +237,16 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
   const [ws, setWs] = useState(0)
   const [more, setMore] = useState(false)
   const [stage, setStage] = useState(card.stage)
-  if (stage !== card.stage) { setStage(card.stage); setWs(0); setMore(false) }
+  /** The step just done, stamped on the card for a moment as the next one comes (none for a step passed over). */
+  const [stamp, setStamp] = useState<Stage | null>(null)
+  if (stage !== card.stage) { setStage(card.stage); setWs(0); setMore(false); setStamp(done.includes(stage) && steps.includes(stage) ? stage : null) }
+  useEffect(() => {
+    if (stamp === null) return
+    const t = setTimeout(() => setStamp(null), STAMP_MS)
+    return () => clearTimeout(t)
+  }, [stamp])
+  /** The list of every step, open (a look back at what is done and ahead at what is to come; it changes nothing). */
+  const [pathOpen, setPathOpen] = useState(false)
   /** Folded to the strip (it counts only where the card folds). A new line opens the card, except at the wheel, where
    *  it is heard and the strip marks it unread until a tap; getting into a car folds it. Adjusted while rendering, from
    *  the values seen last. */
@@ -265,7 +310,11 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
   // The strip, in the HUD's own column under its header (a portal: it is drawn with the HUD's panels and zoomed with
   // them, and stays while Sloane's open card has this card step aside): the stage's number and title, and a tap opens
   // or folds the card. It is not shown where the card itself is put away whole (the wardrobe, a shop's card, a halt).
-  const line = beat && beat.stage === card.stage ? beat.text : card.ask
+  // An aside (a later step done early, the console opened early) is a note beside the step's line, never in its place.
+  const line = beat && beat.stage === card.stage && beat.kind !== 'aside' ? (beat.shown ?? beat.text) : card.ask
+  const aside = beat && beat.kind === 'aside' ? (beat.shown ?? beat.text) : null
+  const region = tr('walk.region', { index: card.index, count: card.count, title: card.title })
+  const speaker = tr('walk.speaker', { concierge: CONCIERGE_NAME })
   // With the strip the line is told from beside it (a live region that stays while the card folds and opens), so a
   // reader hears each new line, folded or not; the open card's own line is then not a live region too.
   const strip = visible && foldable && slot !== null && createPortal(
@@ -275,20 +324,20 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
       type="button"
       onClick={() => { setFolded(open && shown); setUnread(false) }}
       aria-expanded={open && shown}
-      aria-label={`Your first walk, ${card.index} of ${card.count}: ${card.title}.${unread ? ` A new line from ${CONCIERGE_NAME}.` : ''} ${open && shown ? 'Fold' : 'Show'} ${CONCIERGE_NAME}’s line.`}
+      aria-label={[`${region}.`, ...(unread ? [tr('walk.stripUnread', { concierge: CONCIERGE_NAME })] : []), tr('walk.stripToggle', { open: open && shown ? 'yes' : 'no', concierge: CONCIERGE_NAME })].join(' ')}
       data-walk-strip={card.stage}
       data-walk-unread={unread || undefined}
       data-walk-assist={assisting || undefined}
-      className="noir-glass pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 rounded-noir-panel px-3 py-1.5 text-left font-noir-text text-[12px] leading-4 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
+      className="noir-glass pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 rounded-noir-panel px-3 py-1.5 text-start font-noir-text text-[12px] leading-4 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
     >
       <span className={`inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson ${unread || assisting ? 'animate-pulse motion-reduce:animate-none' : ''}`} aria-hidden="true" />
-      <span className="shrink-0 tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
+      <span className="shrink-0 tabular-nums text-noir-titanium-300">{tr('walk.count', { index: card.index, count: card.count })}</span>
       <span className="min-w-0 truncate font-semibold text-noir-titanium-100">{card.title}</span>
       <svg viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 text-noir-titanium-300 ${open && shown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M2.5 4.5 6 8l3.5-3.5" />
       </svg>
     </button>
-    <span className="sr-only" role="status" aria-live="polite" data-walk-told>{CONCIERGE_NAME}: {line}</span>
+    <span className="sr-only" role="status" aria-live="polite" data-walk-told>{speaker} {line}</span>
     </>,
     slot,
   )
@@ -337,7 +386,14 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
    *  keeps its touches, and so does one standing above Sloane's chip. */
   const through = brief && fit.whole && fit.below
   /** The keys the stage asks for, in the device's glyphs (none where the family has no such control). */
-  const keys = assistControlsOf(card.stage).map((c) => ({ c, g: glyph(c, family) })).filter((k) => k.g !== '')
+  const keys = assistControlsOf(card.stage).map((c) => ({ c, g: glyph(c === 'leave' ? 'interact' : c, family) })).filter((k) => k.g !== '')
+  const chapters = chaptersOf(steps)
+  const doneSet = new Set(done)
+  /** A step of moving lights: said before it starts, with a button that passes it. */
+  const lights = leavable(card.stage) && onLeave !== undefined
+  const showButton = (
+    <button type="button" onClick={onShow} className={`noir-button ${assisting || offering ? 'is-active walk-assist' : ''}`} data-walk-show data-walk-assist={assisting || undefined} data-walk-offer={offering || undefined}>{card.show}</button>
+  )
   return (
     <>
       {strip}
@@ -347,7 +403,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
         <section
           ref={cardRef}
           role="region"
-          aria-label={`Your first walk, ${card.index} of ${card.count}: ${card.title}`}
+          aria-label={region}
           data-walk={card.stage}
           data-walk-index={card.index}
           data-walk-through={through || undefined}
@@ -359,27 +415,94 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             <>
               <header className="flex items-center gap-2">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson" aria-hidden="true" />
-                <span className="noir-label">Your first walk</span>
-                <span className="ml-auto text-[12px] tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
+                <span className="noir-label">{tr('walk.yourFirstWalk')}</span>
+                <span className="min-w-0 truncate text-[12px] font-semibold text-noir-titanium-200" data-walk-chapter={card.chapter}>{card.chapterTitle}</span>
+                <span className="ms-auto text-[12px] tabular-nums text-noir-titanium-300">{tr('walk.count', { index: card.index, count: card.count })}</span>
               </header>
-              <div className="flex gap-1" aria-hidden="true">
-                {Array.from({ length: card.count }, (_, i) => (
-                  <span key={i} className={`h-1 flex-1 rounded-full ${i < card.index - 1 ? 'bg-noir-titanium-100' : i === card.index - 1 ? 'bg-noir-crimson' : 'bg-noir-control-edge'}`} />
-                ))}
+              {/* The bar: one segment a step, in a group a chapter, so the way ahead reads as a few short parts. */}
+              {chapters.length > 0 ? (
+                <div className="flex gap-1.5" aria-hidden="true" data-walk-bar>
+                  {chapters.map((c) => (
+                    <span key={c.chapter} className="flex gap-0.5" style={{ flexGrow: c.steps.length, flexBasis: 0 }}>
+                      {c.steps.map((s) => (
+                        <span key={s} className={`h-1.5 flex-1 rounded-full ${doneSet.has(s) ? 'bg-noir-titanium-100' : s === card.stage ? 'bg-noir-crimson' : 'bg-noir-control-edge'}`} />
+                      ))}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex gap-1" aria-hidden="true">
+                  {Array.from({ length: card.count }, (_, i) => (
+                    <span key={i} className={`h-1 flex-1 rounded-full ${i < card.index - 1 ? 'bg-noir-titanium-100' : i === card.index - 1 ? 'bg-noir-crimson' : 'bg-noir-control-edge'}`} />
+                  ))}
+                </div>
+              )}
+              {stamp !== null && (
+                <p role="status" className="flex items-center gap-1.5 self-start rounded-full border border-noir-titanium-300 bg-noir-control px-2.5 py-0.5 text-[12px] font-semibold text-noir-titanium-100 motion-safe:animate-[walk-stamp_0.45s_ease-out]" data-walk-stamp={stamp}>
+                  <Tick className="h-3 w-3 text-noir-go" />{tr('walk.stamp', { title: titleOf(stamp) })}
+                </p>
+              )}
+              <div className="flex items-center gap-2.5">
+                <h2 className="min-w-0 flex-1 text-[17px] font-semibold leading-[22px] text-noir-titanium-100">{card.title}</h2>
+                {/* The step's control, drawn as the device shows it: the picture of what to press, before the words. */}
+                {keys.length > 0 && (
+                  <span className="flex shrink-0 items-center gap-1.5" data-walk-keys>
+                    {keys.map((k) => <GlyphKey key={k.c} glyph={k.g} kind={glyphKind(k.c === 'leave' ? 'interact' : k.c, family)} />)}
+                  </span>
+                )}
               </div>
-              <h2 className="text-[17px] font-semibold leading-[22px] text-noir-titanium-100">{card.title}</h2>
             </>
           )}
           <p ref={lineRef} className={`shrink-0 text-[15px] leading-5 text-noir-titanium-100 ${brief ? 'line-clamp-3' : ''}`} style={brief ? { WebkitLineClamp: fit.lines } : undefined} aria-live={foldable ? undefined : 'polite'} data-walk-line>
-            <span className="text-noir-titanium-300">{CONCIERGE_NAME}: </span>{line}
+            <span className="text-noir-titanium-300">{speaker} </span>{line}
           </p>
-          {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-200">{card.eli5}</p>}
+          {lights && (
+            <p className="flex shrink-0 items-start gap-2 rounded-noir-control border border-noir-crimson bg-noir-control px-2.5 py-1.5 text-[13px] font-semibold leading-[18px] text-noir-titanium-100" data-walk-lights>
+              <svg viewBox="0 0 16 16" className="mt-px h-4 w-4 shrink-0 text-noir-crimson" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 1.8 15 14.2H1L8 1.8Z" /><path d="M8 6.2v3.6" /><path d="M8 12h.01" />
+              </svg>
+              {tr('walk.lights')}
+            </p>
+          )}
+          {aside !== null && !brief && (
+            <p className="rounded-noir-control border-s-2 border-noir-crimson bg-noir-control px-2.5 py-1.5 text-[13px] leading-[18px] text-noir-titanium-100" aria-live="polite" data-walk-aside={beat?.why ?? undefined}>
+              {aside}
+            </p>
+          )}
 
+          {/* The step's actions right under what to do, so its button is in view before the explanations. */}
+          <div className="flex shrink-0 flex-wrap items-center gap-2 [&>button]:pointer-events-auto">
+            {/* Once Sloane has offered to do the step, its button comes first. */}
+            {offering && showButton}
+            {!brief && ws < card.ws.length && (
+              <button type="button" onClick={() => setWs((n) => n + 1)} className="noir-button" data-walk-w={card.ws[ws]!.w}>{askW(card.ws[ws]!.w)}</button>
+            )}
+            {!offering && showButton}
+            {lights && <button type="button" onClick={onLeave} className="noir-button" data-walk-leave>{tr('walk.passLights')}</button>}
+            {!brief && chapters.length > 0 && (
+              <button type="button" onClick={() => setPathOpen((o) => !o)} aria-expanded={pathOpen} className="noir-button" data-walk-path-button>{tr('walk.path', { open: pathOpen ? 'yes' : 'no' })}</button>
+            )}
+            {foldable && <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="noir-button" data-walk-more>{more ? tr('walk.less') : tr('walk.more')}</button>}
+          </div>
+          {/* The lent hand: which control does the step, under the button that does it for you. */}
+          {!brief && assisting && (
+            <div className="flex flex-col gap-1.5 rounded-noir-control border border-noir-crimson bg-noir-control px-3 py-2" data-walk-hand>
+              {foldable && keys.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
+                  {keys.map((k) => (
+                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c === 'leave' ? 'interact' : k.c, family)} />{tr('walk.control', { control: k.c })}</span>
+                  ))}
+                </div>
+              )}
+              <p className="text-[13px] leading-[18px] text-noir-titanium-100">{assistLine(card.stage, { family: familyOf(family) })}</p>
+            </div>
+          )}
+          {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-200">{card.eli5}</p>}
           {!brief && machine && card.index === 1 && (
-            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label="Your machine" data-walk-machine>
-              <dt className="text-noir-titanium-300">Device</dt>
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label={tr('walk.yourMachine')} data-walk-machine>
+              <dt className="text-noir-titanium-300">{tr('walk.device')}</dt>
               <dd className="text-noir-titanium-100">{machine.device}{machine.graphics ? `, ${machine.graphics}` : ''}</dd>
-              <dt className="text-noir-titanium-300">Picture</dt>
+              <dt className="text-noir-titanium-300">{tr('walk.picture')}</dt>
               <dd className="flex items-center gap-2 text-noir-titanium-100">
                 <span className="tabular-nums">{machine.picture}</span>
                 <span className="h-1 w-16 overflow-hidden rounded-full bg-noir-control-edge" aria-hidden="true">
@@ -390,33 +513,35 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             </dl>
           )}
 
-          {!brief && assisting && (
-            <div className="flex flex-col gap-1.5 rounded-noir-control border border-noir-crimson bg-noir-control px-3 py-2" data-walk-hand>
-              {keys.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
-                  {keys.map((k) => (
-                    <span key={k.c} className="inline-flex items-center gap-1.5"><GlyphKey glyph={k.g} kind={glyphKind(k.c, family)} />{CONTROL_WORD[k.c]}</span>
-                  ))}
-                </div>
-              )}
-              <p className="text-[13px] leading-[18px] text-noir-titanium-100">{assistLine(card.stage, { family: familyOf(family) })}</p>
-            </div>
-          )}
-
           {!brief && ws > 0 && (
-            <ol className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-noir-titanium-200" aria-label="Who, what, when, where and why" data-walk-ws={ws}>
-              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-l-2 border-noir-control-edge pl-2.5"><span className="font-semibold text-noir-titanium-100">{w.w}?</span> {w.answer}</li>)}
+            <ol className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-noir-titanium-200" aria-label={tr('walk.fiveWs')} data-walk-ws={ws}>
+              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-s-2 border-noir-control-edge ps-2.5"><span className="font-semibold text-noir-titanium-100">{askW(w.w)}</span> {w.answer}</li>)}
             </ol>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 [&>button]:pointer-events-auto">
-            {!brief && ws < card.ws.length && (
-              <button type="button" onClick={() => setWs((n) => n + 1)} className="noir-button" data-walk-w={card.ws[ws]!.w}>{card.ws[ws]!.w}?</button>
-            )}
-            <button type="button" onClick={onShow} className={`noir-button ${assisting ? 'is-active walk-assist' : ''}`} data-walk-show data-walk-assist={assisting || undefined}>{card.show}</button>
-            {foldable && <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="noir-button" data-walk-more>{more ? 'Less' : 'More'}</button>}
-          </div>
-          {!brief && <p className="text-[11px] leading-4 text-noir-titanium-300">No skip: the city opens the moment you reach the console, on the last card.</p>}
+          {!brief && pathOpen && chapters.length > 0 && (
+            <ol className="flex flex-col gap-1.5 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label={tr('walk.pathTitle')} data-walk-path>
+              {chapters.map((c) => (
+                <li key={c.chapter} className="flex flex-col gap-0.5">
+                  <span className="noir-label">{chapterTitleOf(c.chapter)}</span>
+                  <ol className="flex flex-col gap-0.5">
+                    {c.steps.map((s) => {
+                      const state = doneSet.has(s) ? 'done' : s === card.stage ? 'now' : 'ahead'
+                      return (
+                        <li key={s} className={`flex items-center gap-1.5 ${state === 'ahead' ? 'text-noir-titanium-300' : 'text-noir-titanium-100'} ${state === 'now' ? 'font-semibold' : ''}`} data-walk-step={s} data-walk-state={state}>
+                          {state === 'done' ? <Tick className="h-3 w-3 shrink-0 text-noir-go" /> : <span className={`ms-0.5 me-0.5 inline-block h-2 w-2 shrink-0 rounded-full ${state === 'now' ? 'bg-noir-crimson' : 'border border-noir-control-edge'}`} aria-hidden="true" />}
+                          <span>{titleOf(s)}</span>
+                          <span className="sr-only">{tr('walk.pathState', { state })}</span>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {!brief && <p className="text-[11px] leading-4 text-noir-titanium-300">{tr('walk.noSkip')}</p>}
         </section>
       </div>
     </>

@@ -448,8 +448,9 @@ html[data-rest~='guide']:not([data-walk-assist]) [data-fade='guide']:not([data-w
 }
 
 /* The first walk's lent hand (App.tsx data-walk-assist, 09_Cognition/firstWalk.ts assistTargetOf): after a few seconds
-   with nothing done on a stage, the control the stage asks for (the touch stick, Sloane's chip, the touch Enter car
-   button, the Look word on her chip, the touch Menu and its Console item) and the card's own button are ringed in the
+   with nothing done on a step, the control the step asks for (the touch stick, Sloane's chip, the touch Enter car,
+   Run, Ping and Exit car buttons, the Look word on her chip, the HUD's Garage, Browse and For sale chips, the touch
+   Menu and its item for the step: data-walk-item) and the card's own button are ringed in the
    brand's crimson, breathing unless the system asks for reduced motion. An outline, which the glass's high
    contrast rules leave alone; in high contrast it is yellow, dashed and still, so it is never mistaken for the solid
    focus ring. The same list in all three rules, so nothing but a ringed control is touched, and each steps aside while
@@ -459,13 +460,39 @@ html[data-rest~='guide']:not([data-walk-assist]) [data-fade='guide']:not([data-w
     html[data-walk-assist='chip'] [data-concierge='chip'],
     html[data-walk-assist='look'] [data-concierge='chip-look'],
     html[data-walk-assist='enter'] [data-touch-tap='enter'],
+    html[data-walk-assist='run'] [data-touch-tap='run'],
+    html[data-walk-assist='ping'] [data-touch-tap='ping'],
+    html[data-walk-assist='exit'] [data-touch-tap='exit'],
+    html[data-walk-assist='garage'] [data-hint='garage'],
+    html[data-walk-assist='shop'] [data-hint='shop'],
+    html[data-walk-assist='home'] [data-hint='home'],
     html[data-walk-assist='menu'] [data-touch='menu'],
-    html[data-walk-assist='menu'] [data-menu-item='console'],
+    html[data-walk-assist='menu'][data-walk-item='console'] [data-menu-item='console'],
+    html[data-walk-assist='menu'][data-walk-item='clock-forward'] [data-menu-item='clock-forward'],
+    html[data-walk-assist='menu'][data-walk-item='rain'] [data-menu-item='rain'],
+    html[data-walk-assist='menu'][data-walk-item='hud'] [data-menu-item='hud'],
+    html[data-walk-assist='menu'][data-walk-item='ghost'] [data-menu-item='ghost'],
     .walk-assist
   ):not([data-dwell]) {
   outline: 3px solid #e8203a;
   outline-offset: 3px;
   animation: walk-assist 1.4s ease-in-out infinite;
+}
+/* The first walk's done stamp (FirstWalk.tsx data-walk-stamp): a small pop as a step is done; still where the system
+   asks for reduced motion (the card uses it under motion-safe only). */
+@keyframes walk-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 @keyframes walk-assist {
   0%,
@@ -482,8 +509,18 @@ html[data-rest~='guide']:not([data-walk-assist]) [data-fade='guide']:not([data-w
       html[data-walk-assist='chip'] [data-concierge='chip'],
       html[data-walk-assist='look'] [data-concierge='chip-look'],
       html[data-walk-assist='enter'] [data-touch-tap='enter'],
+      html[data-walk-assist='run'] [data-touch-tap='run'],
+      html[data-walk-assist='ping'] [data-touch-tap='ping'],
+      html[data-walk-assist='exit'] [data-touch-tap='exit'],
+      html[data-walk-assist='garage'] [data-hint='garage'],
+      html[data-walk-assist='shop'] [data-hint='shop'],
+      html[data-walk-assist='home'] [data-hint='home'],
       html[data-walk-assist='menu'] [data-touch='menu'],
-      html[data-walk-assist='menu'] [data-menu-item='console'],
+      html[data-walk-assist='menu'][data-walk-item='console'] [data-menu-item='console'],
+      html[data-walk-assist='menu'][data-walk-item='clock-forward'] [data-menu-item='clock-forward'],
+      html[data-walk-assist='menu'][data-walk-item='rain'] [data-menu-item='rain'],
+      html[data-walk-assist='menu'][data-walk-item='hud'] [data-menu-item='hud'],
+      html[data-walk-assist='menu'][data-walk-item='ghost'] [data-menu-item='ghost'],
       .walk-assist
     ):not([data-dwell]) {
     animation: none;
@@ -494,8 +531,18 @@ html[data-contrast='high'] :is(
     html[data-walk-assist='chip'] [data-concierge='chip'],
     html[data-walk-assist='look'] [data-concierge='chip-look'],
     html[data-walk-assist='enter'] [data-touch-tap='enter'],
+    html[data-walk-assist='run'] [data-touch-tap='run'],
+    html[data-walk-assist='ping'] [data-touch-tap='ping'],
+    html[data-walk-assist='exit'] [data-touch-tap='exit'],
+    html[data-walk-assist='garage'] [data-hint='garage'],
+    html[data-walk-assist='shop'] [data-hint='shop'],
+    html[data-walk-assist='home'] [data-hint='home'],
     html[data-walk-assist='menu'] [data-touch='menu'],
-    html[data-walk-assist='menu'] [data-menu-item='console'],
+    html[data-walk-assist='menu'][data-walk-item='console'] [data-menu-item='console'],
+    html[data-walk-assist='menu'][data-walk-item='clock-forward'] [data-menu-item='clock-forward'],
+    html[data-walk-assist='menu'][data-walk-item='rain'] [data-menu-item='rain'],
+    html[data-walk-assist='menu'][data-walk-item='hud'] [data-menu-item='hud'],
+    html[data-walk-assist='menu'][data-walk-item='ghost'] [data-menu-item='ghost'],
     .walk-assist
   ):not([data-dwell]) {
   outline-color: #ffd400;

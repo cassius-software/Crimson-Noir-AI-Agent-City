@@ -22,7 +22,7 @@ import { DEPTH, GRID, HOME_PIECES } from '../02_Define_The_Rules/homeGrid.ts'
 import { canPlace, fitLayout, type Piece } from '../02_Define_The_Rules/homeLayout.ts'
 import { freshHomes, layoutOf, withHome, type HomeRecord } from '../05_Observe_Environment/homeStore.ts'
 import {
-  FocusOrigin, REST_TAB, SKY_WALLS, STAFF_TAB, STICK, TABS, TOWER_TAB, Visit, placeWords, stickStep, verdictWords, type FurnishHooks, type RestHooks, type StaffAgent, type StaffHooks,
+  FocusOrigin, REST_TAB, STAFF_TAB, STICK, TABS, TOWER_TAB, Visit, placeWords, skyWalls, stickStep, verdictWords, type FurnishHooks, type RestHooks, type StaffAgent, type StaffHooks,
   type StickState,
 } from './furnishVisit.ts'
 import type { FloorWhere } from './homeView.ts'
@@ -39,6 +39,7 @@ function visitOf(home: number, record: HomeRecord, owned: Iterable<number>, rest
   const keeper = {
     owns: (id: number) => lines.has(id),
     buy: (id: number) => { lines.add(id); return { verdict: GATE.bought, message: 'Bought' } },
+    purse: { credits: () => 1000 },
   } as unknown as Shopkeeper
   const hooks: FurnishHooks = {
     refusal: () => null, begin: () => {}, setDraft: (d) => { drafts.push(d) }, blocked: () => new Uint8Array(GRID * GRID),
@@ -621,9 +622,9 @@ test('a visit upstairs keeps to the sky plan: the cursor inside its 20 by 20 cel
   // The Walls tab: its walls are its windows, nothing to choose, nothing edited.
   v.run({ tab: 2 })
   v.run('next')
-  assert.equal(v.said, SKY_WALLS)
+  assert.equal(v.said, skyWalls())
   v.run('prev')
-  assert.equal(v.said, SKY_WALLS)
+  assert.equal(v.said, skyWalls())
   assert.equal(sent.length, 0)
   // The floor still changes upstairs.
   v.run({ tab: 1 })

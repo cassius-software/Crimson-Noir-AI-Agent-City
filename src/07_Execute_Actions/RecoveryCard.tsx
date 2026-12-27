@@ -141,7 +141,7 @@ export function RecoveryCard({ failure, adapter = '', onConsole, kept = NOTHING_
           <MonolithLogo size={32} title="" />
           <h1 id={title} className="text-lg font-semibold leading-snug">{failure.headline}</h1>
         </div>
-        <ul id={body} className="list-disc space-y-1.5 pl-5 leading-relaxed text-noir-titanium-200">
+        <ul id={body} className="list-disc space-y-1.5 ps-5 leading-relaxed text-noir-titanium-200">
           {failure.steps.map((s) => <li key={s} className="break-words">{s}</li>)}
         </ul>
         <div className="mt-5 flex flex-wrap gap-2">

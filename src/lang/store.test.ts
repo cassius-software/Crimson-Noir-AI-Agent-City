@@ -62,7 +62,9 @@ test('every English line of the Menu, word for word (the smoke and the first wal
     ['lang.preview', { name: 'Français' }, 'Français (preview)'],
   ]
   for (const [key, args, line] of want) assert.equal(tr(key, args), line, key)
-  assert.equal(new Set(want.map(([k]) => k)).size, englishLines(EN).length, 'every English line is pinned here')
+  // The HUD's lines are pinned the same way beside it (07_Execute_Actions/hudWords.test.ts).
+  const pinned = englishLines(EN).filter(([k]) => k.startsWith('menu.') || k.startsWith('lang.'))
+  assert.equal(new Set(want.map(([k]) => k)).size, pinned.length, 'every Menu and Language line is pinned here')
 })
 
 test('a key that does not exist shows as itself; a missing value as its name; nothing throws', () => {
@@ -85,7 +87,7 @@ test('a translation where it is current, formatted in the device\'s region of th
   assert.equal(activeLang().intl, 'fr-CA')
   assert.equal(tr('menu.ghost'), 'Vue fantôme')
   assert.equal(tr('menu.textSize', { size: 125 }), `Taille du texte 125${NBSP}%`)
-  assert.equal(tr('menu.hud', { shown: 'yes' }), 'Masquer l’ATH')
+  assert.equal(tr('menu.hud', { shown: 'yes' }), 'Masquer le HUD')
   assert.equal(tr('menu.state', { item: 'Vue fantôme', on: 'yes' }), 'Vue fantôme · Activé')
   setLang(stateFor('de', 'kept'))
   assert.equal(tr('menu.console'), 'Konsole')

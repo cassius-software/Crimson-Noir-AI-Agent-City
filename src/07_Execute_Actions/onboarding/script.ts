@@ -13,6 +13,8 @@
 import { REGIONS, ZONE, type Zone } from '../../01_Initialize_World/lakefront.ts'
 import { zoneOf } from '../../01_Initialize_World/lakefrontPack.ts'
 import type { Profile } from '../../05_Observe_Environment/profile.ts'
+import type { MsgKey } from '../../lang/catalog.ts'
+import { tr, type Say } from '../../lang/store.ts'
 
 /** The concierge's name: Sloane (they/them), the one voice the page greets, guides and nudges with. */
 export const CONCIERGE_NAME = 'Sloane'
@@ -21,43 +23,53 @@ export const CONCIERGE_NAME = 'Sloane'
 export type Step = 'name' | 'place' | 'time' | 'sound' | 'ready'
 export const STEPS: readonly Step[] = Object.freeze(['name', 'place', 'time', 'sound', 'ready'])
 
-/** One of the one-word choices a step offers. */
-export interface Choice<T> { label: string; value: T; blurb: string }
+/**
+ * One of the one-word choices a step offers. `label` and `blurb` are its English (the answer's name in the page:
+ * React's key and the button's data-choice, whatever the language); `words` are its lines in the catalogs
+ * (../../lang/en/onboarding.ts), the word on the button and the sentence about it, which the card shows.
+ */
+export interface Choice<T> { label: string; value: T; blurb: string; words: readonly [MsgKey, MsgKey] }
 
 /** Where to start: one plain word per region, and what the visitor is told about it. */
 export const PLACES: readonly Choice<Zone>[] = Object.freeze([
-  { label: 'Downtown', value: ZONE.metropolis, blurb: 'Tall towers by the lake, and The Spire, the tallest of all.' },
-  { label: 'West', value: ZONE.westSprawl, blurb: 'Quiet streets of houses, and a busy place called Transit City.' },
-  { label: 'East', value: ZONE.eastBluffs, blurb: 'Houses on the cliffs, looking out over the lake.' },
-  { label: 'North', value: ZONE.northRidge, blurb: 'Wide streets up on the ridge, with towers around the stations.' },
-  { label: 'Ravine', value: ZONE.grandRavine, blurb: 'A deep green valley running right through the city.' },
+  { label: 'Downtown', value: ZONE.metropolis, blurb: 'Tall towers by the lake, and The Spire, the tallest of all.', words: ['onboarding.downtown', 'onboarding.downtownAbout'] },
+  { label: 'West', value: ZONE.westSprawl, blurb: 'Quiet streets of houses, and a busy place called Transit City.', words: ['onboarding.west', 'onboarding.westAbout'] },
+  { label: 'East', value: ZONE.eastBluffs, blurb: 'Houses on the cliffs, looking out over the lake.', words: ['onboarding.east', 'onboarding.eastAbout'] },
+  { label: 'North', value: ZONE.northRidge, blurb: 'Wide streets up on the ridge, with towers around the stations.', words: ['onboarding.north', 'onboarding.northAbout'] },
+  { label: 'Ravine', value: ZONE.grandRavine, blurb: 'A deep green valley running right through the city.', words: ['onboarding.ravine', 'onboarding.ravineAbout'] },
 ])
 export const TIMES: readonly Choice<number>[] = Object.freeze([
-  { label: 'Morning', value: 9, blurb: 'Fresh light, long shadows.' },
-  { label: 'Sunset', value: 17, blurb: 'Warm golden light.' },
-  { label: 'Night', value: 22, blurb: 'Street lights and lit windows.' },
+  { label: 'Morning', value: 9, blurb: 'Fresh light, long shadows.', words: ['onboarding.morning', 'onboarding.morningAbout'] },
+  { label: 'Sunset', value: 17, blurb: 'Warm golden light.', words: ['onboarding.sunset', 'onboarding.sunsetAbout'] },
+  { label: 'Night', value: 22, blurb: 'Street lights and lit windows.', words: ['onboarding.night', 'onboarding.nightAbout'] },
 ])
 export const SOUNDS: readonly Choice<boolean>[] = Object.freeze([
-  { label: 'On', value: true, blurb: 'You will hear the city around you.' },
-  { label: 'Off', value: false, blurb: 'Quiet. You can turn it on later.' },
+  { label: 'On', value: true, blurb: 'You will hear the city around you.', words: ['onboarding.soundOn', 'onboarding.soundOnAbout'] },
+  { label: 'Off', value: false, blurb: 'Quiet. You can turn it on later.', words: ['onboarding.soundOff', 'onboarding.soundOffAbout'] },
 ])
 
 /** What the visitor has answered so far. */
 export interface Answers { name: string; place: Zone | null; hour: number | null; audio: boolean | null }
 export const NO_ANSWERS: Answers = Object.freeze({ name: '', place: null, hour: null, audio: null })
 
-/** The name used when the visitor would rather not give one. */
+/** What English calls the visitor who would rather not give a name (another language may use no word for them). */
 export const NO_NAME = 'friend'
 
-/** Sloane's line for a step, given the answers so far (plain words, one or two short sentences). */
-export function lineFor(step: Step, a: Answers, concierge: string): string {
-  const name = a.name || NO_NAME
+
+/**
+ * Sloane's line for a step, given the answers so far (plain words, one or two short sentences), in the language in
+ * use; `say` = trEnglish makes the English one (what Sloane's voice speaks and a configured model rewords).
+ */
+export function lineFor(step: Step, a: Answers, concierge: string, say: Say = tr): string {
   switch (step) {
-    case 'name': return `Hi, I’m ${concierge}. I’m going to build you a whole city to walk around in. While we talk, it’s already being built. First, what should I call you?`
-    case 'place': return `Nice to meet you, ${name}. Your city has five parts. Where would you like to start?`
-    case 'time': return `${placeOf(a.place)?.blurb ?? 'Good choice.'} Should it be morning, sunset or night when you arrive?`
-    case 'sound': return 'Last one. Do you want sound on?'
-    case 'ready': return `That’s everything, ${name}. Your city is ready. Press the button to walk in. You can look around by dragging, and walk with the arrow keys or the stick.`
+    case 'name': return say('onboarding.askName', { concierge })
+    case 'place': return a.name ? say('onboarding.askPlace', { name: a.name }) : say('onboarding.askPlaceNoName')
+    case 'time': {
+      const place = placeOf(a.place)
+      return say('onboarding.askTime', { about: place ? say(place.words[1]) : say('onboarding.goodChoice') })
+    }
+    case 'sound': return say('onboarding.askSound')
+    case 'ready': return a.name ? say('onboarding.ready', { name: a.name }) : say('onboarding.readyNoName')
   }
 }
 
@@ -90,13 +102,14 @@ export function answer(a: Answers, step: Step, value: unknown): Answers {
   }
 }
 
-/** What the visitor's choice reads as in the transcript (their side of the conversation). */
-export function said(step: Step, a: Answers): string {
+/** What the visitor's choice reads as in the transcript (their side of the conversation), in the language in use. */
+export function said(step: Step, a: Answers, say: Say = tr): string {
+  const word = (c: Choice<unknown> | null | undefined): string => (c ? say(c.words[0]) : '')
   switch (step) {
-    case 'name': return a.name || 'I’d rather not say'
-    case 'place': return placeOf(a.place)?.label ?? ''
-    case 'time': return TIMES.find((t) => t.value === a.hour)?.label ?? ''
-    case 'sound': return SOUNDS.find((s) => s.value === a.audio)?.label ?? ''
+    case 'name': return a.name || say('onboarding.ratherNotSay')
+    case 'place': return word(placeOf(a.place))
+    case 'time': return word(TIMES.find((t) => t.value === a.hour))
+    case 'sound': return word(SOUNDS.find((s) => s.value === a.audio))
     default: return ''
   }
 }

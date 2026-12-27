@@ -4,7 +4,8 @@
 /**
  * Why does this file exist? It is the first walk's exam: the three doors the exit program opens, built over what the
  * page already has and nothing more. The walk itself ends the moment the visitor reaches the console on its last
- * stage; the exit program is the way out from any stage, for a visitor who already knows the console. `verify_ring0` is a seal: a 32-bit FNV-1a hash of what holds right now (the four
+ * step, and every step before it comes first: the exit program skips none, so on an earlier step `unlock_city` says
+ * which step the visitor is on and opens nothing. `verify_ring0` is a seal: a 32-bit FNV-1a hash of what holds right now (the four
  * laws by rank and title, the gate's fifteen checks by name, the host's vouch that the page is contained, the Ring-0
  * audit standing) salted with a number drawn once per page load, so the seal is 0 when any of it fails and a number
  * typed from memory never matches. `spawn_subagents` sets n sub-agents to work for a role through Sloane's team runner
@@ -12,7 +13,7 @@
  * wherever the player stands, under the lane limits and the Ring-0 gate, with anyone within earshot who has a desk's
  * skill asked over as the runner finds them. It answers with how many lanes are running after their first tick, never
  * with the number wished for, and opens nothing while the page is not contained or the realm is halted. `unlock_city`
- * opens the city, on whatever stage the walk is, for a seal that matches the live one and a swarm of one or more, by
+ * opens the city, on the walk's last step, for a seal that matches the live one and a swarm of one or more, by
  * telling the walk, which keeps the pass; it writes to nothing else. Every door leaves one plain line the console
  * prints after the run, so the visitor reads why the city stayed shut. Nothing here bypasses the Ring-0 gate or the
  * elite tier: the exam has no write surface, and Crimson Noir Script reaches it only through the host the console hands
@@ -40,7 +41,7 @@ export interface ExamHost {
   swarm(n: number, role: string): ExamSwarm
   /** A number drawn once per page load (crypto.getRandomValues), so a seal never outlives the page. */
   nonce: number
-  /** The stage the walk is on: null when the walk is off or passed. */
+  /** The step the walk is on: null when the walk is off or passed. */
   stage(): Stage | null
   /** Whether the walk is on at all this visit (firstWalkStore.ts needsFirstWalk). */
   on(): boolean
@@ -180,9 +181,15 @@ export function createExam(host: ExamHost): ExamBridge {
     },
     unlockCity(seal: number, swarm: number): boolean {
       if (!host.on()) off()
-      if (host.stage() === null) {
+      const stage = host.stage()
+      if (stage === null) {
         say('unlock_city: the city is already yours')
         return true
+      }
+      // No step is skipped: before the last one, the program says where the walk is and opens nothing.
+      if (stage !== 'console') {
+        say(`unlock_city: refused, the first walk is on stage ${STAGES.indexOf(stage) + 1} of ${STAGES.length} (${stage}); every stage comes first, and the city opens on the last one, the console`)
+        return false
       }
       const now = live()
       if ((seal >>> 0) === 0 || (seal >>> 0) !== now) {
@@ -206,7 +213,7 @@ export function createExam(host: ExamHost): ExamBridge {
       if (!host.on()) return 'tutorial: the first walk is off this visit (?tutorial=1 starts it)'
       const s = host.stage()
       if (s === null) return 'tutorial: the first walk is passed: the city is yours'
-      return `tutorial: the first walk, stage ${STAGES.indexOf(s) + 1} of ${STAGES.length} (${s}); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)`
+      return `tutorial: the first walk, stage ${STAGES.indexOf(s) + 1} of ${STAGES.length} (${s}); every stage comes first, and it ends when you reach the console on the last one`
     },
     program: () => PROGRAM,
   })

@@ -216,7 +216,9 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
 
   return (
     <>
-      <div ref={layer} className="pointer-events-none absolute inset-0 z-10 select-none" style={ROOT_STYLE}>
+      {/* Left to right in every language: the stick stays under the left thumb and the buttons under the right, where
+          a player's hands expect them (the Menu's sheet, outside this layer, reads in the language's direction). */}
+      <div ref={layer} dir="ltr" className="pointer-events-none absolute inset-0 z-10 select-none" style={ROOT_STYLE}>
         <LookZone key={`look-${epoch}`} input={input} />
         <Stick key={`stick-${epoch}`} input={input} />
         <div
@@ -234,11 +236,11 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
               <div className="flex gap-3 portrait:flex-col portrait:items-end landscape:max-[600px]:gap-2">
                 <div className="flex items-center gap-3 landscape:max-[600px]:gap-2">
                   {menuButton}
-                  <TapButton label="Ping" onTap={press(() => input.press('ping'))} />
+                  <TapButton label="Ping" tap="ping" onTap={press(() => input.press('ping'))} />
                 </div>
                 <div className="flex gap-3 portrait:flex-col portrait:items-end portrait:max-[376px]:flex-row landscape:max-[600px]:gap-2">
                   <TapButton label="Reset" onTap={press(() => input.press('reset'))} />
-                  <TapButton label="Exit car" onTap={press(() => input.press('interact'))} />
+                  <TapButton label="Exit car" tap="exit" onTap={press(() => input.press('interact'))} />
                 </div>
               </div>
               <div className="flex items-end gap-3 portrait:max-[376px]:flex-col">
@@ -253,11 +255,12 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
                 {nearVehicle && <TapButton label="Enter car" tap="enter" onTap={press(() => input.press('interact'))} />}
               </div>
               <div className="flex items-end gap-3 portrait:max-[376px]:flex-col">
-                <TapButton label="Ping" round onTap={press(() => input.press('ping'))} />
+                <TapButton label="Ping" round tap="ping" onTap={press(() => input.press('ping'))} />
                 <TapButton
                   label="Run"
                   pressed={run}
                   round
+                  tap="run"
                   onTap={() => { input.setTouchButton('run', !input.touchHeld('run')); rerender() }}
                 />
               </div>
@@ -484,7 +487,7 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
             data-menu-item={it.id}
             onClick={act(it.run, !it.keep)}
             onContextMenu={noMenu}
-            className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-left text-[13px] font-semibold tracking-tight select-none"
+            className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-start text-[13px] font-semibold tracking-tight select-none"
           >
             {it.icon === 'language' && <LanguageGlyph />}
             {menuText(it)}

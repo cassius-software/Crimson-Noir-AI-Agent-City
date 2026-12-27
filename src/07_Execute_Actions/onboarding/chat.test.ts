@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url'
 import type { FetchLike } from '../../09_Cognition/localCompute.ts'
 import { createMindRouter, type RouterRequest } from '../../09_Cognition/router.ts'
 import type { AnswerRequest, Mind, Piece } from '../operator.ts'
+import { sloane as SAYS } from '../../lang/en/sloane.ts'
 import {
   CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
 } from './voice.ts'
@@ -210,7 +211,8 @@ test('sloaneChat: the person\'s words the 14A screen refuses reach no model, as 
   assert.equal(m.asked.length, 0, 'no model was asked')
   const card = read('07_Execute_Actions/Concierge.tsx')
   assert.match(card, /if \(r\.kind === 'refused' && turnsRef\.current\.at\(-1\)\?\.who === 'you'\) turnsRef\.current = turnsRef\.current\.slice\(0, -1\)/, 'and the card keeps no such turn')
-  assert.match(card, /case 'refused': return 'Let’s keep it to the city\. What would you like it to do\?'/, 'nor repeats it')
+  assert.match(card, /case 'refused': return tr\('sloane\.refused'\)/, 'nor repeats it')
+  assert.equal(SAYS.refused, 'Let’s keep it to the city. What would you like it to do?')
 })
 
 test('sloaneChat has no deadline of its own: the router\'s waits bound a reply, so a model loading in this page is never stopped by Sloane', () => {
@@ -507,19 +509,23 @@ test('the card: talk goes to the Chat (never a Mind), streams onto the card, is 
   assert.match(card, /advance\(new FiveWhys\(goalText, \{ chatting \}\), \[\]\)/)
   assert.match(card, /else startGoal\(text, dialogue\.brief\?\.chat === true\)/, 'in a conversation, what maps to nothing is its next turn')
   assert.match(card, /const spoken = talking \? \(talk && talk\.state !== 'waiting' \? talkLine\(talk\) : ''\) : spokenLine\(/, 'said once whole, never as it streams')
-  assert.match(card, /const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat\. I can still change the city for you: try “make it night”\.'/)
-  assert.match(card, /data-action="model-file"/)
-  assert.match(card, /Choose a model file/)
-  assert.match(card, /Qwen2\.5 0\.5B Instruct at Q4_K_M, about 0\.4 GB/)
-  assert.match(card, /Or start Ollama, LM Studio or a llama\.cpp server on this computer and ask again/)
-  assert.match(card, /in OLLAMA_ORIGINS/, 'a page Ollama refuses by default says how to allow it')
+  // Sloane's words are the catalog's (src/lang/en/sloane.ts); the English is held here as it was.
+  assert.match(card, /case 'none': return tr\('sloane\.noModel'\)/)
+  assert.equal(SAYS.noModel, 'No language model is answering this page yet, so I can’t chat. I can still change the city for you: try “make it night”.')
+  assert.match(card, /data-action="model-file">\n\s*\{tr\('sloane\.chooseFile'\)\}/)
+  assert.equal(SAYS.chooseFile, 'Choose a model file')
+  assert.match(SAYS.smallModel, /Qwen2\.5 0\.5B Instruct at Q4_K_M, about 0\.4 GB/)
+  assert.equal(SAYS.server, 'Or start Ollama, LM Studio or a llama.cpp server on this computer and ask again.')
+  assert.equal(SAYS.serverOrigin, 'Or start Ollama, LM Studio or a llama.cpp server on this computer and ask again (Ollama answers this page only with {origin} in OLLAMA_ORIGINS).', 'a page Ollama refuses by default says how to allow it')
+  assert.match(card, /if \(!\/\^https\?:\/\.test\(origin\) \|\| LOOPBACK_PAGE\.test\(origin\)\) return tr\('sloane\.server'\)\n\s*return tr\('sloane\.serverOrigin', \{ origin \}\)/)
   // Where the app runs its own model and it could not start: its reason in place of the site's and the browser's hints
   // only, said only while that model is what answers (the provider auto or native, never another one chosen), and the
   // line about starting a model server kept wherever one can run beside the app (a computer, not a phone or tablet).
   assert.match(card, /const app = talk\?\.state === 'none' && appModel !== null && appModel\.blamed\(\) \? appModel : null/)
-  assert.match(card, /\{app \? `\$\{appHint\(app\.why\)\} ` : site \? siteHint\(site, from\) : onPickModel && !noPageModel \? `\$\{SMALL_MODEL_HINT\} ` : noPageModel \? /, 'in place of the site\'s and the browser\'s hints')
-  assert.match(card, /\{\(!app \|\| app\.servers\) && \(<>\n\s*Or start Ollama, LM Studio or a llama\.cpp server on this computer and ask again/, 'still said on a computer')
-  assert.match(card, /return `The model inside this app couldn’t start: \$\{why\.replace\(\/\[\.\\s\]\+\$\/, ''\)\}\.`/)
+  assert.match(card, /\{app \? `\$\{appHint\(app\.why\)\} ` : site \? `\$\{siteHint\(site, from\)\} ` : onPickModel && !noPageModel \? `\$\{tr\('sloane\.smallModel'\)\} ` : noPageModel \? /, 'in place of the site\'s and the browser\'s hints')
+  assert.match(card, /\{\(!app \|\| app\.servers\) && serverLine\(typeof window === 'undefined' \? '' : window\.location\.origin\)\}/, 'still said on a computer')
+  assert.match(card, /return tr\('sloane\.appModel', \{ why: why\.replace\(\/\[\.\\s\]\+\$\/, ''\) \}\)/)
+  assert.equal(SAYS.appModel, 'The model inside this app couldn’t start: {why}.')
   assert.match(card, /const open = view === 'goal' && \(!dialogue\.brief \|\| dialogue\.brief\.chat === true\)/, 'words heard while the conversation is open are its next turn')
   // A second message never cuts short a reply still on its way (a model loading in this page for it would load again):
   // the next turn waits for it, or for the person's own Stop, and the chip opens the conversation as it stands.
@@ -562,7 +568,9 @@ test('the card: the site\'s model is offered when no model answers, got in one t
   assert.match(card, /const offering = talk\?\.state === 'none' && siteModel !== null && !noPageModel/, 'offered only when no model answers, where this browser can run one')
   assert.match(card, /siteModel\.offer\(\)\.then\(/, 'the card asks the manifest when it first offers it (the page\'s own start is App\'s)')
   assert.match(card, /data-action="site-model"/)
-  assert.match(card, /\{site\.kept \? 'Use the model kept here' : `Get the model · \$\{site\.size\}`\}/, 'the button says the size before anything is downloaded')
+  assert.match(card, /\{site\.kept \? tr\('sloane\.useKept'\) : tr\('sloane\.getModel', \{ size: site\.size \}\)\}/, 'the button says the size before anything is downloaded')
+  assert.equal(SAYS.useKept, 'Use the model kept here')
+  assert.equal(SAYS.getModel, 'Get the model · {size}')
   // One job a page (siteJob.ts), whoever started it: the card reads it, the tap starts it, the Stop stops it.
   assert.match(card, /const job = useSyncExternalStore\(siteModel\?\.job\.subscribe \?\? NO_SUBSCRIBE, siteModel\?\.job\.state \?\? NO_JOB, NO_JOB\)/)
   assert.match(card, /const getting: SiteModelProgress \| null = job\?\.phase === 'running' \? job : null/)
@@ -571,22 +579,26 @@ test('the card: the site\'s model is offered when no model answers, got in one t
   assert.match(card, /const stopGetting = \(\) => \{\n\s*if \(siteModel\?\.job\.stop\('person'\)\) refocusKeys\(\)/, 'a Stop after the hand-off does nothing: siteJob.ts stop refuses it, and the copy runs to its end')
   assert.doesNotMatch(card, /getCtl|handed\.current/, 'the card holds no download of its own: a card that goes leaves the page\'s job running (the city\'s end stops it)')
   assert.match(card, /role="progressbar"/)
-  assert.match(card, /\{getting\.step === 'download' && <button type="button" onClick=\{stopGetting\} className=\{link\} aria-label=\{`Stop getting \$\{SLOANE\.name\}’s model`\} data-action="stop-model">Stop<\/button>\}/, 'Stop while it downloads, named apart from the reply\'s Stop; the copy into the page runs to its end')
+  assert.match(card, /\{getting\.step === 'download' && <button type="button" onClick=\{stopGetting\} className=\{link\} aria-label=\{tr\('sloane\.stopModel', \{ name: SLOANE\.name \}\)\} data-action="stop-model">\{tr\('sloane\.stop'\)\}<\/button>\}/, 'Stop while it downloads, named apart from the reply\'s Stop; the copy into the page runs to its end')
+  assert.equal(SAYS.stopModel, 'Stop getting {name}’s model')
   // Each job's end is met once, whoever started it: a conversation still on the card is asked again.
   assert.match(card, /if \(!job \|\| job\.phase === 'running' \|\| job\.id === endMet\.current\) return\n\s*endMet\.current = job\.id\n\s*meetEnd\(job\)\n\s*\}, \[job\]\)/)
   assert.match(card, /if \(onChat\.current && talk\?\.state === 'none' && turnsRef\.current\.at\(-1\)\?\.who === 'you'\) \{\n\s*setStarting\(true\)\n\s*askTurns\(turnsRef\.current\)/, 'the last turn is asked again once the model is kept, only while the card is still on that conversation and it found no model (a reply on its way, stopped or held is left alone)')
   assert.match(card, /if \(end\.how === 'tap'\) refocusAtEnd\(\)/, 'only the visitor\'s own tap brings focus back to the field')
   assert.match(card, /useEffect\(\(\) => \{ onChat\.current = dialogue\.brief\?\.chat === true \}\)/, 'read when the download ends, not from the render that started it')
   assert.match(card, /\}, \[offering, fetchingSite, noneOf, siteModel\]\)/, 'the offer is asked again at each conversation with no model and after each try, so "kept" is never stale and a site out of reach once is asked again')
-  assert.match(card, /downloaded once from this site, checked against the copy this page was built for, and kept in this browser \(Apache-2\.0\)/)
+  assert.match(SAYS.siteHint, /downloaded once from this site, checked against the copy this page was built for, and kept in this browser \(Apache-2\.0\)/)
+  assert.match(card, /return tr\(from === 'app' \? 'sloane\.appHint' : from === 'launcher' \? 'sloane\.launcherHint' : 'sloane\.siteHint', args\)/)
   // The Windows app's model is beside the app already: the card says it is copied from the app, not downloaded.
   assert.match(card, /const from: SiteModelFrom = siteModel\?\.from \?\? 'site'/)
-  assert.match(card, /it came with this app, and is checked against the copy the app was built for and kept in this page \(Apache-2\.0\)/)
-  assert.match(card, /const verb = from === 'site' \? 'Downloading' : `Copying from \$\{copiedFrom\(from\)\}`/)
+  assert.match(SAYS.appHint, /it came with this app, and is checked against the copy the app was built for and kept in this page \(Apache-2\.0\)/)
+  assert.match(card, /return tr\('sloane\.gettingAmount', \{ from, done: Math\.floor\(p\.done \/ unit\), total: Math\.round\(p\.total \/ unit\), unit: name \}\)/)
+  assert.match(SAYS.gettingAmount, /^\{from, select, site \{Downloading\} launcher \{Copying from the launcher\} other \{Copying from the app\}\} · /)
   // The NixOS package's model is on this machine too: copied from the launcher that serves it, kept in the browser.
-  assert.match(card, /return from === 'launcher' \? 'the launcher' : 'the app'/)
-  assert.match(card, /it came with this package and is served by its launcher on this machine, checked against the copy this page was built for, and kept in this browser \(Apache-2\.0\)/)
-  assert.equal(card.match(/from === 'site' \? (?:'Downloading the model'|`Downloading \$\{SLOANE\.name\}’s model`) : `Copying (?:the|\$\{SLOANE\.name\}’s) model from \$\{copiedFrom\(from\)\}`/g)?.length, 2, 'both bars name where it is copied from')
+  assert.match(SAYS.launcherHint, /it came with this package and is served by its launcher on this machine, checked against the copy this page was built for, and kept in this browser \(Apache-2\.0\)/)
+  assert.match(card, /aria-label=\{getting\.step === 'download' \? tr\('sloane\.barGetting', \{ from \}\) : tr\('sloane\.barKeeping'\)\}/)
+  assert.match(card, /aria-label=\{getting\.step === 'download' \? tr\('sloane\.stripGetting', \{ name: SLOANE\.name, from \}\) : tr\('sloane\.stripKeeping', \{ name: SLOANE\.name \}\)\}/)
+  for (const bar of [SAYS.barGetting, SAYS.stripGetting]) assert.match(bar, / launcher \{Copying .*? from the launcher\} other \{Copying .*? from the app\}\}$/, 'both bars name where it is copied from')
   assert.equal(card.match(/\{gettingLine\(getting, from\)\}/g)?.length, 2, 'the conversation and the card\'s foot both say where it comes from')
   assert.match(card, /<p role="status"[^>]*data-site-why>/, 'why it ended short is said on the card, and announced')
   assert.match(card, /const whySeen = !\(job\?\.phase === 'failed' && job\.how === 'tap' && job\.id !== whySeenId\)/, 'only a tapped try that ended short keeps the conversation open for its reason')

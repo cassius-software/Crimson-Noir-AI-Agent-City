@@ -18,23 +18,30 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { BRAIN_UNKNOWN, type BrainDefault, type BrainReadout } from '../../09_Cognition/brainReadout.ts'
 import { PROGRAM } from '../../09_Cognition/firstWalk.ts'
+import { EN } from '../../lang/en/index.ts'
 import { TICK_MS, beaconOf, bearingOf, machineOf, nearestPlace, sloaneOf, wordsOf } from './useFirstWalk.ts'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 const shown = (src: string) => src.replace(/^import .*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
 test('the hook\'s readers: the device\'s words from the glyphs, a bearing, the nearest workplace', () => {
-  assert.deepEqual(wordsOf('keyboard'), { move: 'W A S D', look: 'Mouse', interact: 'E', console: '~' })
-  assert.deepEqual(wordsOf('touch'), { move: 'Stick', look: 'Drag', interact: 'Enter car', console: 'Menu' })
-  assert.deepEqual(wordsOf('abxy'), { move: 'L', look: 'R', interact: 'A', console: 'Menu' }, 'a pad opens the console from its own menu (PadMenu.tsx)')
+  // The keys the walk's lines name, as the glyph table (glyphs.ts) draws them on that device: the run, ping, gas and
+  // brake steps speak of the same controls the player's hands are on.
+  assert.deepEqual(wordsOf('keyboard'), { move: 'W A S D', look: 'Mouse', interact: 'E', console: '~', run: 'Shift', ping: 'Q', throttle: 'W', brake: 'S' })
+  assert.deepEqual(wordsOf('touch'), { move: 'Stick', look: 'Drag', interact: 'Enter car', console: 'Menu', run: 'Run', ping: 'Ping', throttle: 'Stick ▲', brake: 'Brake' })
+  assert.deepEqual(wordsOf('abxy'), { move: 'L', look: 'R', interact: 'A', console: 'Menu', run: 'LS', ping: 'RB', throttle: 'RT', brake: 'LT' }, 'a pad opens the console from its own menu (PadMenu.tsx)')
   assert.equal(wordsOf('bayx').interact, 'B')
+  assert.equal(wordsOf('bayx').throttle, 'ZR')
   assert.equal(bearingOf(0, 0, 10, 1), 'east')
   assert.equal(bearingOf(0, 0, -10, 1), 'west')
   assert.equal(bearingOf(0, 0, 1, -10), 'north')
   assert.equal(bearingOf(0, 0, 1, 10), 'south')
   const rooms = [{ name: 'Medical Triage Clinic', door: { x: 100, z: 0 } }, { name: 'Executive Boardroom', door: { x: 0, z: -30 } }]
-  assert.deepEqual(nearestPlace(rooms, 0, 0), { name: 'the Executive Boardroom', metres: 30, bearing: 'north' })
-  assert.deepEqual(nearestPlace(rooms, 90, 0), { name: 'the Medical Triage Clinic', metres: 10, bearing: 'east' })
+  // The room's own name: the hint's line puts the article before it (walk hintWorkNear, "the {room}"), so a name that
+  // starts with one loses it there ("the Sanctuary", never "the The Sanctuary").
+  assert.deepEqual(nearestPlace(rooms, 0, 0), { name: 'Executive Boardroom', metres: 30, bearing: 'north' })
+  assert.deepEqual(nearestPlace(rooms, 90, 0), { name: 'Medical Triage Clinic', metres: 10, bearing: 'east' })
+  assert.equal(nearestPlace([{ name: 'The Sanctuary: Ring-0 Executive Console Deck', door: { x: 0, z: 5 } }], 0, 0)?.name, 'Sanctuary: Ring-0 Executive Console Deck')
   assert.equal(nearestPlace([], 0, 0), null)
   assert.equal(TICK_MS, 1000)
 })
@@ -69,10 +76,10 @@ test('Sloane\'s row: the model she thinks with where one answers, else her defau
   // A model answering wins over her default model still on its way.
   assert.equal(sloaneOf(brain({ settled: true, brain: 'server', local: true, default: coming({}) })).text, 'Thinking with a model on this machine')
   // No model answering: her default model's progress while it comes, in whole percent.
-  assert.equal(sloaneOf(brain({ default: coming({}) })).text, 'Getting her model, 25%')
-  assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ step: 'keep', done: 399, total: 400 }) })).text, 'Keeping her model, 99%')
-  assert.equal(sloaneOf(brain({ default: coming({ done: 0, total: 0 }) })).text, 'Getting her model, 0%', 'nothing counted yet is 0, never NaN')
-  assert.equal(sloaneOf(brain({ default: coming({ from: 'native', state: 'checking', step: null, done: 3, total: 4 }) })).text, 'The app checks her model, 75%')
+  assert.equal(sloaneOf(brain({ default: coming({}) })).text, 'Getting Sloane’s model, 25%')
+  assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ step: 'keep', done: 399, total: 400 }) })).text, 'Keeping Sloane’s model, 99%')
+  assert.equal(sloaneOf(brain({ default: coming({ done: 0, total: 0 }) })).text, 'Getting Sloane’s model, 0%', 'nothing counted yet is 0, never NaN')
+  assert.equal(sloaneOf(brain({ default: coming({ from: 'native', state: 'checking', step: null, done: 3, total: 4 }) })).text, 'The app checks Sloane’s model, 75%')
   // Otherwise ready to plan, which is always true: the scripted planner answers, her model is kept, held or none.
   for (const state of ['kept', 'held', 'waiting', 'none'] as const) {
     assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ state, step: null }) })).text, 'Ready to plan', state)
@@ -97,7 +104,7 @@ test('the marker: the nearest parked car on the car stage, the nearest doorway o
   for (const stage of ['move', 'voice', 'style', 'console', null] as const) assert.equal(beaconOf(stage, { cars, rooms }, 0, 0), null, `${stage}: no marker`)
 })
 
-test('the hook listens and never writes: readings from the snapshot, the engine asked only for its rooms, its car count and whether it has shops and homes, the pass kept once', () => {
+test('the hook listens and never writes: readings from the snapshot, the engine asked only for its rooms, its car count, whether it has shops and homes and whether the Garage and ghost view show, the pass and each step kept', () => {
   const src = read('./useFirstWalk.ts')
   assert.match(src, /engine\.workplaces\(\)/)
   assert.match(src, /engine\.simControls\(\)\.vehicles\.count\(\) > 0/)
@@ -106,14 +113,22 @@ test('the hook listens and never writes: readings from the snapshot, the engine 
   assert.match(src, /homes: engine\.homes\.length > 0/, 'the look stage names the homes only on a map that has them')
   assert.doesNotMatch(src, /engine\.homes(?!\.length > 0)/, 'and of the homes, only whether there are any')
   assert.doesNotMatch(src, /engine\.(?!workplaces\b|simControls\b)[a-zA-Z]+\(/, 'nothing else of the engine is called')
+  // The Garage and ghost view steps are passed over where the page cannot show them (a headset, a split screen).
+  assert.match(src, /garage: engine\.garageShows, rain: !calm\(\), ghost: engine\.ghostShows && !calm\(\),/, 'the steps of moving lights left out where the device asks for less motion')
+  assert.match(src, /window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches/)
+  assert.doesNotMatch(shown(src), /engine\.(?!workplaces\b|simControls\b|shops\.length\b|homes\.length\b|garageShows\b|ghostShows\b)[a-zA-Z]+/, 'nothing else of the engine is read')
   assert.doesNotMatch(src, /simControls\(\)\.(?!vehicles\.count\(\))/, 'and of the controls, only the car count')
   assert.match(src, /insideRoom\(r, x, z\)/)
   assert.match(src, /hud\.customer\.viewYaw/)
   assert.match(src, /hud\.input\.mode === 'vehicle'/)
-  assert.match(src, /w\.read\(readingOf\(hud, engine, termOpen\), now\(\)\)/)
+  assert.match(src, /w\.read\(readingOf\(hud, engine, termOpen, hudShown\), now\(\)\)/)
+  // Each step done is kept as it is done, so a reload carries on from it (and the first reading restores them).
+  assert.match(src, /done: loadWalkSteps\(\)/)
+  assert.match(src, /saveWalkSteps\(w\.did, undefined, w\.left\)/, 'the steps done and those passed by choice')
+  assert.match(src, /left: loadWalkLeft\(\),/)
   // The first reading is taken as the walk starts, before the card can be pressed: a turn made before the next snapshot
   // (Walk for me, pressed at once) is not the anchor itself.
-  assert.match(src, /w\.start\(now\(\)\)\n\s+walk\.current = w\n(?:\s+\/\/[^\n]*\n)*\s+if \(h\) w\.read\(readingOf\(h, engine, latest\.current\.termOpen\), now\(\)\)\n\s+sync\(\)/)
+  assert.match(src, /w\.start\(now\(\)\)\n\s+walk\.current = w\n(?:\s+\/\/[^\n]*\n)*\s+if \(h\) w\.read\(readingOf\(h, engine, latest\.current\.termOpen, latest\.current\.hudShown\), now\(\)\)\n\s+sync\(\)/)
   assert.match(src, /if \(w\.passed && !kept\.current\) \{\s*kept\.current = true\s*saveFirstWalkPassed\(/)
   assert.match(src, /mustKeep\(s, b\.keep\)/, 'a rewording that drops the key or command is not shown')
   assert.match(src, /const line = useCallback\(\(_text: string\) => \{ note\('console'\) \}, \[note\]\)/, 'any console line is the console in use')
@@ -150,20 +165,25 @@ test('App: the walk is switched on from the URL and the pass record, fed the Con
   // Or a home's doorstep card put away (Done, ×, Escape, B, the console, walking out of the home, a headset) after it was open.
   assert.match(src, /if \(homeWas\.current && homeOpen === null\) walkRef\.current\.note\('home'\)\s*homeWas\.current = homeOpen !== null/)
   assert.match(src, /\}, \[lookOpen, storeOpen, homeOpen\]\)/, 'the effect that hears the cards runs when the doorstep card opens or closes')
-  assert.match(src, /<FirstWalkCard\s+visible=\{veilDone && !lookOpen && storeOpen === null && homeOpen === null && locked === null\}/, 'the walk\'s card steps aside for the wardrobe, a shop\'s card and a home\'s doorstep card')
+  assert.match(src, /<FirstWalkCard\s+visible=\{veilDone && !lookOpen && storeOpen === null && homeOpen === null && !garageOpen && locked === null\}/, 'the walk\'s card steps aside for the wardrobe, a shop\'s card, a home\'s doorstep card and the Garage')
+  // The Garage step: its card put away after it was open.
+  assert.match(src, /if \(garageWas\.current && !garageOpen\) walkRef\.current\.note\('garage'\)/)
   assert.match(src, /onShow=\{showWalk\}/)
   assert.match(src, /walk: \(\) => walkRef\.current\.stage/, 'the smoke reads the stage')
   // The accessible path goes through the same controls the operator tier has, and the console's handle.
-  assert.match(src, /case 'move': \{\s*e\.input\.yaw \+= 0\.7/)
+  assert.match(src, /case 'move': e\.input\.yaw \+= 0\.7; walkOn\(1\.4, WALK\.walkMetres\); return/)
   assert.match(src, /case 'style': openLook\(\); return/, 'the look stage\'s button opens the wardrobe card the chip opens')
   assert.match(src, /case 'console': termRef\.current\?\.open\(\); return/, 'the last stage\'s button opens the console, which ends the walk')
   assert.doesNotMatch(src, /case 'ring0'|case 'exam'/, 'the old Ring-0 and program stages are gone')
   // While it lends a hand: the control lit (one attribute on the root, taken away with the hand), the marker placed
   // from the HUD's own cars and the engine's rooms, and taken away when the walk is over.
   assert.match(src, /const assistTarget = walking && fw\.assisting && fw\.stage !== null \? assistTargetOf\(fw\.stage, familyOf\(hud\?\.supplier\.glyphs \?\? 'keyboard'\)\) : null/)
-  assert.match(src, /if \(assistTarget === null\) \{ delete root\.dataset\.walkAssist; return \}\s*root\.dataset\.walkAssist = assistTarget\s*return \(\) => \{ delete root\.dataset\.walkAssist \}/)
+  assert.match(src, /if \(assistTarget === null\) \{ delete root\.dataset\.walkAssist; delete root\.dataset\.walkItem; return \}\s*root\.dataset\.walkAssist = assistTarget/)
+  assert.match(src, /return \(\) => \{ delete root\.dataset\.walkAssist; delete root\.dataset\.walkItem \}/)
+  // On touch the Menu is ringed, and in its list the item the step asks for (index.css data-walk-item).
+  assert.match(src, /const WALK_MENU_ITEM: Partial<Record<Stage, string>> = \{ clock: 'clock-forward', rain: 'rain', hud: 'hud', ghost: 'ghost', console: 'console' \}/)
   assert.match(src, /e\.setBeacon\(walking && hud \? beaconOf\(fw\.stage, \{\s*cars: hud\.map\.map\(/)
-  assert.match(src, /rooms: e\.workplaces\(\),\s*\}, hud\.customer\.x, hud\.customer\.z\) : null\)/)
+  assert.match(src, /rooms: e\.workplaces\(\),\s*shops: e\.shops,\s*homes: e\.homes,\s*\}, hud\.customer\.x, hud\.customer\.z, hud\.input\.mode === 'vehicle'\) : null\)/)
   // The walk passed: the banner printed in the console once and the passed line said (the card is gone by then).
   assert.match(src, /if \(b === null \|\| b\.kind !== 'passed' \|\| passedSaid\.current !== -1\) return\s*passedSaid\.current = b\.id\s*termRef\.current\?\.print\(passedBanner\(profile\?\.name \?\? '', familyOf\(hud\?\.supplier\.glyphs \?\? 'keyboard'\)\)\)\s*onSay\(b\.text\)/)
   // The exam behind the exit program: composed in the console bridge over the host's vouch for the air gap, the
@@ -350,9 +370,10 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /const strip = visible && foldable && slot !== null && createPortal\(\n\s+<>\n\s+<button\n/)
   // Beside the strip, a live region tells each new line, folded or open (the open card's line is then not one too),
   // and an unread line is in the strip's name; a fold that takes the focused card away gives the focus to the strip.
-  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{CONCIERGE_NAME\}: \{line\}<\/span>/)
+  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{speaker\} \{line\}<\/span>/)
+  assert.match(card, /const speaker = tr\('walk\.speaker', \{ concierge: CONCIERGE_NAME \}\)/)
   assert.match(card, /aria-live=\{foldable \? undefined : 'polite'\} data-walk-line>/)
-  assert.match(card, /\$\{unread \? ` A new line from \$\{CONCIERGE_NAME\}\.` : ''\}/)
+  assert.match(card, /\.\.\.\(unread \? \[tr\('walk\.stripUnread', \{ concierge: CONCIERGE_NAME \}\)\] : \[\]\)/)
   assert.match(card, /if \(!document\.activeElement \|\| document\.activeElement === document\.body\) stripRef\.current\?\.focus\(\{ preventScroll: true \}\)/)
   assert.match(card, /if \(!shown \|\| !open\) return strip \|\| null\n/)
   assert.match(card, /<>\n\s+\{strip\}\n/)
@@ -382,16 +403,16 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /const below = !pill \|\| el\.getBoundingClientRect\(\)\.top >= pill\.getBoundingClientRect\(\)\.bottom - 1\n/)
   assert.match(card, /\$\{through \? 'pointer-events-none' : 'pointer-events-auto'\}/)
   assert.match(card, /<div className="flex shrink-0 flex-wrap items-center gap-2 \[&>button\]:pointer-events-auto">/)
-  assert.match(card, /\{foldable && <button type="button" onClick=\{\(\) => setMore\(\(m\) => !m\)\} aria-expanded=\{more\} className="noir-button" data-walk-more>\{more \? 'Less' : 'More'\}<\/button>\}/)
+  assert.match(card, /\{foldable && <button type="button" onClick=\{\(\) => setMore\(\(m\) => !m\)\} aria-expanded=\{more\} className="noir-button" data-walk-more>\{more \? tr\('walk\.less'\) : tr\('walk\.more'\)\}<\/button>\}/)
   // A fold is not a close: nothing in the card ends the walk or reports to it but the stage's own button (the hook's
   // props), and the strip stays on screen with the stage's number and title.
   const calls = [...shown(card).matchAll(/\bon[A-Z]\w*\(/g)].map((m) => m[0])
   assert.deepEqual([...new Set(calls)].sort(), ['onOutside(', 'onShow('].sort())
-  assert.match(card, /\{card\.index\} of \{card\.count\}<\/span>\n\s+<span className="min-w-0 truncate font-semibold text-noir-titanium-100">\{card\.title\}<\/span>/)
+  assert.match(card, /\{tr\('walk\.count', \{ index: card\.index, count: card\.count \}\)\}<\/span>\n\s+<span className="min-w-0 truncate font-semibold text-noir-titanium-100">\{card\.title\}<\/span>/)
   // The HUD's layer stands over the touch layer and under Sloane's, so the strip (and the HUD's other few buttons)
   // take their taps on a phone, where the look area covers half the screen.
   const hudZ = Number(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-noir-text /.exec(hud)?.[1])
-  const touchZ = Number(/<div ref=\{layer\} className="pointer-events-none absolute inset-0 z-(\d+) select-none"/.exec(touch)?.[1])
+  const touchZ = Number(/<div ref=\{layer\} dir="ltr" className="pointer-events-none absolute inset-0 z-(\d+) select-none"/.exec(touch)?.[1])
   const sloaneZ = [...concierge.matchAll(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-noir-text /g)].map((m) => Number(m[1]))
   assert.ok(touchZ > 0 && hudZ > touchZ, `the HUD (${hudZ}) over the touch layer (${touchZ})`)
   assert.ok(sloaneZ.length > 0 && sloaneZ.every((z) => z > hudZ), 'and under Sloane')
@@ -438,8 +459,8 @@ test('the card has no close, no skip and no key that puts it away; every stage h
   assert.doesNotMatch(src, /<button[^>]*>\s*(?:Close|Skip|Dismiss|Later|Not now)\b/i)
   assert.match(src, /data-walk-show/)
   // The five W's, one at a time: the button names the next one (Who? What? When? Where? Why?), and each answer shows its W.
-  assert.match(src, /data-walk-w=\{card\.ws\[ws\]!\.w\}>\{card\.ws\[ws\]!\.w\}\?<\/button>/)
-  assert.match(src, /\{w\.w\}\?<\/span> \{w\.answer\}/)
+  assert.match(src, /data-walk-w=\{card\.ws\[ws\]!\.w\}>\{askW\(card\.ws\[ws\]!\.w\)\}<\/button>/)
+  assert.match(src, /\{askW\(w\.w\)\}<\/span> \{w\.answer\}/)
   assert.match(src, /\{card\.eli5\}/)
   assert.doesNotMatch(src, /data-walk-why|card\.whys|eli8|And why\?/, 'the five W\'s, not five whys')
   assert.doesNotMatch(src, /data-walk-run|data-walk-line-button|onType|onRun/, 'no program on the card any more')
@@ -457,10 +478,14 @@ test('the card has no close, no skip and no key that puts it away; every stage h
   assert.match(src, /const brain = useSyncExternalStore\(subscribeBrain, readBrain, readBrain\)\s+const row = sloaneOf\(brain\)/)
   assert.match(src, /data-walk-brain=\{brain\.brain \?\? 'unknown'\} data-walk-where=\{row\.detail\}/)
   // The line once to a screen reader: the shown words and their title hidden from it, the words and the line said once.
-  assert.match(src, /<span aria-hidden="true" title=\{row\.detail\}>\{row\.text\}<\/span>\s+<span className="sr-only">\{row\.text\}: \{row\.detail\}<\/span>/)
+  // The readout's line is English on every page (the console's words): a reader is told so, and voices it as English.
+  assert.match(src, /<span aria-hidden="true" title=\{row\.detail\}>\{row\.text\}<\/span>\n[^\n]*\{\/\*[^\n]*\*\/\}\n\s+<span className="sr-only">\{row\.text\}: <span lang="en">\{row\.detail\}<\/span><\/span>/)
   assert.match(src, /<SloaneBrainRow \/>/)
   assert.doesNotMatch(src, /installed\(|\.answer\(|\.load\(|job\.start|bindBrain|lookState|\.models\(/, 'the card reads the readout and nothing else of the mind')
   const text = shown(src)
   assert.doesNotMatch(text, /[Tt]utorial|lesson/, 'Sloane calls it a walk')
-  assert.match(text, /No skip: the city opens the moment you reach the console, on the last card\./)
+  // The walk's words are in its catalog (src/lang/en/walk.ts), and none of them calls it a tutorial or a lesson either.
+  for (const [key, line] of Object.entries(EN.walk)) assert.doesNotMatch(line, /[Tt]utorial|[Ll]esson/, `walk.${key}: Sloane calls it a walk`)
+  assert.match(src, /\{tr\('walk\.noSkip'\)\}/)
+  assert.equal(EN.walk.noSkip, 'No skip: the city opens the moment you reach the console, on the last card.')
 })

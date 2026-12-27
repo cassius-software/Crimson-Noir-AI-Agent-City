@@ -17,7 +17,7 @@ import { currentLines, englishLines, type MsgKey } from './catalog.ts'
 import { TRANSLATIONS } from './catalogs.ts'
 import { EN } from './en/index.ts'
 import { PSEUDO, rowOf, SOURCE, type Dir, type LocaleRow } from './locales.ts'
-import { formatParts, type Args, type Part } from './message.ts'
+import { formatNumber, formatParts, type Args, type NumberStyle, type Part } from './message.ts'
 import { formatTagFor } from './negotiate.ts'
 import { pseudo } from './pseudo.ts'
 
@@ -122,6 +122,36 @@ export function trParts(key: MsgKey, args?: Args): Part[] {
 /** A line in the language in use, as one string (see trParts). */
 export function tr(key: MsgKey, args?: Args): string {
   return trParts(key, args).map((p) => (typeof p === 'string' ? p : p.text)).join('')
+}
+
+/**
+ * A way of saying a line: `tr` (the page's language) or `trEnglish` (English, for a line spoken aloud or handed to a
+ * model). Code that builds sentences from lines takes one, so the same code writes the card's words and the voice's.
+ */
+export type Say = (key: MsgKey, args?: Args) => string
+
+/**
+ * A line in English whatever the language in use, as tr would write it in English: for words that go where only
+ * English is read or heard (a configured model, which is asked and answers in English; Sloane's voice, which speaks
+ * English while the card shows the player's language). The key itself where the line is missing or will not format.
+ */
+export function trEnglish(key: MsgKey, args?: Args): string {
+  const english = ENGLISH.get(key)
+  if (english === undefined) return key
+  try {
+    return formatParts(state.tag === SOURCE ? state.intl : 'en', english, args).map((p) => (typeof p === 'string' ? p : p.text)).join('')
+  } catch (e) {
+    console.error(`lang: ${key}: ${e instanceof Error ? e.message : String(e)}`)
+    return key
+  }
+}
+
+/**
+ * A number on its own (a count beside its label, no sentence around it) in the language in use's digits and
+ * separators: 12 345 in French, 12.345 in German, 12,345 in English. `style` as a line's `{n, number, ...}` (message.ts).
+ */
+export function num(n: number, style: NumberStyle = 'plain'): string {
+  return formatNumber(state.intl, n, style)
 }
 
 /**

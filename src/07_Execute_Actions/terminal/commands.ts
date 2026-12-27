@@ -140,7 +140,7 @@ const CORE = [
   { name: 'rooms', usage: 'rooms', summary: 'the indoor workplaces of this map: slot, kind, lot, doorway, stations and name (the city has sixteen; the metropolis the lots its window gave)' },
   { name: 'r0', usage: 'r0 <words...>|r0 reset|r0 words', summary: "the console's own stack machine (Turing-complete, sandboxed: it reaches nothing of the city)" },
   { name: 'noir', usage: 'noir <source>|noir reset|noir words|noir asm <source>', summary: "Crimson Noir Script, the console's typed, compiled language (a bounded bytecode VM with lane types; reads the city's columns as copies; its writes need the elite tier)" },
-  { name: 'tutorial', usage: 'tutorial [<n>|hint|next|stop|status|program]', summary: "the console lessons, in Crimson Noir Script and then on files and the shell (tutorial lists them, tutorial <n> starts one), and Sloane's first walk: the stage you are on, and the three-line program that ends it from any stage" },
+  { name: 'tutorial', usage: 'tutorial [<n>|hint|next|stop|status|program]', summary: "the console lessons, in Crimson Noir Script and then on files and the shell (tutorial lists them, tutorial <n> starts one), and Sloane's first walk: the stage you are on, and the three-line program that opens the city on its last stage" },
   { name: 'exit', usage: 'exit', summary: 'close the console (also Esc, or the key left of 1 on an empty line)' },
 ] as const
 
@@ -2546,7 +2546,7 @@ const HANDLERS: Record<Name, Handler> = {
   // The console lessons (lessons.ts) and the walk: `tutorial` lists the lessons under the walk's stage, `tutorial <n>`
   // starts one (the session then watches each line, dispatch below), hint, next and stop steer it; `status` and
   // `program` read the walk. There is no `tutorial off`: the console, reached on the walk's last stage, is the way out,
-  // and the program the shortcut from any stage.
+  // and every stage before it comes first (the program opens the city on the last stage only).
   tutorial(args, b, _history, _line, session) {
     const a = args[0]
     if (args.length > 1) return fail(usage('tutorial'))
@@ -2555,7 +2555,7 @@ const HANDLERS: Record<Name, Handler> = {
     if (a === undefined) return { lines: [walk(), ...lessonList(finishedOf(b, session))] }
     if (a === 'status') return { lines: [walk()] }
     if (a === 'program') {
-      return { lines: [sys("the exit program, from any stage, one 'noir' line at a time (the session keeps seal and swarm between lines):"), ...(e?.program() ?? EXAM_PROGRAM).map((l) => out(`  noir ${l}`))] }
+      return { lines: [sys("the exit program, which opens the city on the first walk's last stage, one 'noir' line at a time (the session keeps seal and swarm between lines):"), ...(e?.program() ?? EXAM_PROGRAM).map((l) => out(`  noir ${l}`))] }
     }
     if (/^\d+$/.test(a)) {
       const n = Number(a)

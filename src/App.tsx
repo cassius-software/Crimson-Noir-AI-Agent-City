@@ -143,7 +143,7 @@ import { swarmTeam, teamRows } from './06_Make_Decisions/dispatch.ts'
 import type { GoalPlan } from './07_Execute_Actions/terminal/bridge.ts'
 import type { Voice as SpeechVoice } from './07_Execute_Actions/operator.ts'
 import type { Event as MentorEvent } from './09_Cognition/tutorial.ts'
-import { WALK, assistTargetOf, passedBanner, type WalkEvent } from './09_Cognition/firstWalk.ts'
+import { WALK, assistTargetOf, leavable, passedBanner, type Stage, type WalkEvent } from './09_Cognition/firstWalk.ts'
 import { cycleLanguage, langBridge } from './lang/browser.ts'
 import { tr } from './lang/store.ts'
 import { useLang } from './lang/useLang.ts'
@@ -1054,6 +1054,8 @@ interface SpeakerLink { sound(): boolean; source: { voice: SpeechVoice; out: Con
 /** The city: the engine over the canvas, the HUD, the Concierge, the touch controls and the drop-down console. */
 /** The most "Walk for me" keeps walking for, wall-clock ms (the stage's three metres end it long before on any ordinary frame). */
 const SHOW_WALK_MS = 60_000
+/** The touch Menu's item (menuItems.ts ids) each first-walk step rings while the walk lends a hand (index.css data-walk-item). */
+const WALK_MENU_ITEM: Partial<Record<Stage, string>> = { clock: 'clock-forward', rain: 'rain', hud: 'hud', ghost: 'ghost', console: 'console' }
 
 function GuiShell({ options, plan, mentored, restarted = false, walk, voice, speaker, link, access, prefersMore, onAccess, adapterHint = '' }: {
   options: Options; plan: MapPlan; mentored: boolean; restarted?: boolean; walk: boolean; voice: Voice; speaker: ConciergeSpeaker; link: SpeakerLink
@@ -1329,16 +1331,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // While a proposal waits, the pad's edges and the touch taps are the card's (04_Connect_Hardware/input.ts shield): the
   // south face button presses the card, never the car door, so the OK cannot break the proposer's tether. Keys, sticks
   // and the mouse stay the game's.
-  useEffect(() => { engineRef.current?.input.shield(act !== null) }, [act])
+  // The same while the shop's card or the wardrobe is up and has the pad (its A and d-pad move through the card, its B
+  // and Menu put it away): no car door, clock step or ping from the same press.
+  const padCard = !termOpen && (storeOpen !== null || lookOpen)
+  useEffect(() => { engineRef.current?.input.shield(act !== null || padCard) }, [act, padCard])
   // The card's two buttons (and its Y and N): through the operator bridge, so the proposal runs under the proposer's
   // tether like `act ok`; a press after the proposal ended (the console answered first, the tether broke) is nothing.
   const allowAct = useCallback(() => { try { void bridge?.operator.acts.allow('card').result.catch(noop) } catch { /* already ended */ } }, [bridge])
   const refuseAct = useCallback(() => { try { bridge?.operator.acts.refuse('card') } catch { /* already ended */ } }, [bridge])
-  // The first walk (onboarding/useFirstWalk.ts): Sloane's six stages before the city is the visitor's, ended the moment
-  // the console opens on the last one (or by the console's exit program, from any stage). Its reports come from the
-  // Concierge (a goal sent), the console (a line run, its opening), the HUD (the microphone, the captions) and the
-  // exam; walkRef is the handlers' view of it.
-  const fw = useFirstWalk({ active: walk && veilDone, engine, hud, family: hud?.supplier.glyphs ?? 'keyboard', name: profile?.name ?? '', voice, termOpen })
+  // The first walk (onboarding/useFirstWalk.ts): Sloane's steps before the city is the visitor's, every one of them
+  // before the console, ended the moment the console opens on the last one. Its reports come from the Concierge (a
+  // goal sent), the console (a line run, its opening), the HUD (the microphone, the captions), the cards put away (the
+  // Garage, the wardrobe, a shop's, a home's) and the exam; it reads whether the HUD shows (its HUD step). walkRef is
+  // the handlers' view of it.
+  const fw = useFirstWalk({ active: walk && veilDone, engine, hud, family: hud?.supplier.glyphs ?? 'keyboard', name: profile?.name ?? '', voice, termOpen, hudShown: hudVisible })
   const walking = walk && !fw.passed
   // Sloane's card (not her chip) on screen: in a wide window too narrow for both, the walk's card steps aside for it.
   const [sloaneOpen, setSloaneOpen] = useState(false)
@@ -1374,6 +1380,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const onTalkChip = useCallback((serial: number) => talkCtl?.press('tap', serial), [talkCtl])
   const walkRef = useRef(fw)
   useEffect(() => { walkRef.current = fw }, [fw])
+  // The newest snapshot, for the walk's accessible path (at a wheel or on foot as it acts).
+  const walkHudRef = useRef(hud)
+  useEffect(() => { walkHudRef.current = hud }, [hud])
   const onGoalSent = useCallback(() => walkRef.current.note('goal'), [])
   const listening = hud?.supplier.recruiting?.listening === true
   useEffect(() => { if (listening) walkRef.current.note('mic') }, [listening])
@@ -1388,13 +1397,17 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   }, [captionsOn, hasHud])
   // The walk's lent hand (09_Cognition/firstWalk.ts assistTargetOf): the control the stage asks for, lit on the page
   // while the walk is assisting (index.css draws the ring from the root's data-walk-assist; nothing else reads it).
+  // Where the target is the touch Menu, the root also names the item to ring in its list (data-walk-item).
   const assistTarget = walking && fw.assisting && fw.stage !== null ? assistTargetOf(fw.stage, familyOf(hud?.supplier.glyphs ?? 'keyboard')) : null
+  const assistItem = assistTarget === 'menu' && fw.stage !== null ? WALK_MENU_ITEM[fw.stage] ?? null : null
   useEffect(() => {
     const root = document.documentElement
-    if (assistTarget === null) { delete root.dataset.walkAssist; return }
+    if (assistTarget === null) { delete root.dataset.walkAssist; delete root.dataset.walkItem; return }
     root.dataset.walkAssist = assistTarget
-    return () => { delete root.dataset.walkAssist }
-  }, [assistTarget])
+    if (assistItem === null) delete root.dataset.walkItem
+    else root.dataset.walkItem = assistItem
+    return () => { delete root.dataset.walkAssist; delete root.dataset.walkItem }
+  }, [assistTarget, assistItem])
   // The walk's marker (useFirstWalk.ts beaconOf): the nearest parked car on the car stage, the nearest workplace's
   // doorway on the indoor stage, drawn by the HUD over the world and on the minimap (engine.setBeacon: view-only).
   useEffect(() => {
@@ -1403,7 +1416,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     e.setBeacon(walking && hud ? beaconOf(fw.stage, {
       cars: hud.map.map((c) => ({ x: c.x, z: c.z, mode: c.player ? 'player' : c.parked ? 'parked' : 'moving' })),
       rooms: e.workplaces(),
-    }, hud.customer.x, hud.customer.z) : null)
+      shops: e.shops,
+      homes: e.homes,
+    }, hud.customer.x, hud.customer.z, hud.input.mode === 'vehicle') : null)
   }, [walking, fw.stage, hud])
   // The walk passed (the console reached, or the exit program run): Sloane says her line once, and the console prints
   // it with where to go from here.
@@ -1577,40 +1592,139 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   }, [bridge])
 
   /**
-   * The walk's accessible path (FirstWalk.tsx's one button per stage): Sloane does the stage's action for a visitor
-   * who cannot. A turn of the head and four metres forward, as the keys would do it; a goal planned as the card plans
-   * one; the visitor put down at the nearest parked car's door and the door opened; put down just inside the nearest
-   * workplace's doorway; the wardrobe card opened (the visitor puts it away, which finishes the stage); the console
-   * opened, which ends the walk. Everything goes
-   * through the same controls the console's operator tier has (engine.simControls), never past the realm.
+   * The walk's accessible path (FirstWalk.tsx's one button per step): Sloane does the step's action for a visitor who
+   * cannot, and the walk sees it done the way it sees the visitor's own (nothing is ticked by the button itself). A
+   * turn of the head and four metres forward, as the keys would do it, and the same at a run; a ping where the head
+   * looks; a goal planned as the card plans one; the clock an hour on; the visitor put down at the nearest parked car's
+   * door and the door opened; the throttle held until the car has gone its way (into a car first, from the street);
+   * the Garage opened at the wheel (into a car first; the handbrake held while it stops); the door opened again to get
+   * out (into a car first, from the street); put down just inside the nearest workplace's, shop's or home's doorway,
+   * and the shop's or the home's card opened as its key opens it; the wardrobe card opened (the visitor puts each card
+   * away, which finishes the step); rain mode, the HUD and ghost view turned and turned back after a look; the console
+   * opened, which ends the walk. A step the city cannot show after all (ghost view without its post chain, the Garage
+   * in a headset) is passed over rather than held. Everything goes through the same controls the console's operator
+   * tier has (engine.simControls) or the visitor's own (engine.input), never past the realm.
    */
   const showWalk = useCallback(() => {
     const e = engineRef.current
     const w = walkRef.current
     if (!e || !w.stage) return
     const c = e.simControls()
-    switch (w.stage) {
-      case 'move': {
-        e.input.yaw += 0.7
-        const yaw = e.input.yaw
-        // Walks where the visitor now looks (on foot, forward is (-sin yaw, -cos yaw): controls.ts readControls) until
-        // the stage is passed or the avatar is a metre past its three metres, asking again every quarter second: a
-        // scripted walk is held for wall-clock time, and on a slow frame (a software GPU) the realm's clamped steps
-        // fall far behind the clock, so one hold covers less ground than it says. A minute is the most it tries.
-        const vx = -Math.sin(yaw) * 1.4, vz = -Math.cos(yaw) * 1.4
-        const from = c.avatar.position()
-        const until = performance.now() + SHOW_WALK_MS
-        c.avatar.walk(vx, vz, MAX_WALK_MS)
-        const id = window.setInterval(() => {
-          if (engineRef.current !== e) { window.clearInterval(id); return }
-          const at = c.avatar.position()
-          const far = Math.hypot(at.x - from.x, at.z - from.z) >= WALK.walkMetres + 1
-          if (walkRef.current.stage === 'move' && !far && performance.now() < until) { c.avatar.walk(vx, vz, MAX_WALK_MS); return }
-          window.clearInterval(id)
-          c.avatar.walk(0, 0, 0)
-        }, 250)
-        return
+    const stage = w.stage
+    /** Still the same engine on the same step: a timer that outlives either does nothing more. */
+    const still = (): boolean => engineRef.current === e && walkRef.current.stage === stage
+    const later = (ms: number, then: () => void): void => { window.setTimeout(() => { if (engineRef.current === e) then() }, ms) }
+    /**
+     * Walks where the visitor now looks (on foot, forward is (-sin yaw, -cos yaw): controls.ts readControls) at `speed`
+     * until the step is passed or the avatar is a metre past `metres`, asking again every quarter second: a scripted
+     * walk is held for wall-clock time, and on a slow frame (a software GPU) the realm's clamped steps fall far behind
+     * the clock, so one hold covers less ground than it says. A minute is the most it tries.
+     */
+    const walkOn = (speed: number, metres: number): void => {
+      const yaw = e.input.yaw
+      const vx = -Math.sin(yaw) * speed, vz = -Math.cos(yaw) * speed
+      const from = c.avatar.position()
+      const until = performance.now() + SHOW_WALK_MS
+      c.avatar.walk(vx, vz, MAX_WALK_MS)
+      const id = window.setInterval(() => {
+        if (engineRef.current !== e) { window.clearInterval(id); return }
+        const at = c.avatar.position()
+        const far = Math.hypot(at.x - from.x, at.z - from.z) >= metres + 1
+        if (walkRef.current.stage === stage && !far && performance.now() < until) { c.avatar.walk(vx, vz, MAX_WALK_MS); return }
+        window.clearInterval(id)
+        c.avatar.walk(0, 0, 0)
+      }, 250)
+    }
+    const driving = (): boolean => engineRef.current === e && walkHudRef.current?.input.mode === 'vehicle'
+    /**
+     * The gas held at the wheel until the step is passed or the car has gone a metre past `metres` (the HUD's own count
+     * of metres driven), asking again every quarter second: as for walkOn, a hold for wall-clock time covers far less
+     * road on a slow frame. A minute is the most it tries, and it lets go if the visitor gets out.
+     */
+    const driveOn = (metres: number): void => {
+      const from = walkHudRef.current?.experience.distanceDriven ?? 0
+      const until = performance.now() + SHOW_WALK_MS
+      e.input.hold('KeyW', true)
+      const id = window.setInterval(() => {
+        const gone = (walkHudRef.current?.experience.distanceDriven ?? 0) - from
+        if (engineRef.current === e && walkRef.current.stage === stage && driving() && gone < metres + 1 && performance.now() < until) return
+        window.clearInterval(id)
+        e.input.hold('KeyW', false)
+      }, 250)
+    }
+    /**
+     * The handbrake held until the car stands still (the HUD says so), then `then` (a minute at most, as for driveOn:
+     * on a slow frame a rolling car takes far longer to stop than the clock says). Still at the wheel, `then` runs at
+     * the end either way, so a refusal (the engine's "Stop the car first") is said rather than nothing.
+     */
+    const stopThen = (then: () => void): void => {
+      const until = performance.now() + SHOW_WALK_MS
+      e.input.hold('Space', true)
+      const id = window.setInterval(() => {
+        const stopped = walkHudRef.current?.customer.car?.stopped === true
+        if (engineRef.current === e && walkRef.current.stage === stage && driving() && !stopped && performance.now() < until) return
+        window.clearInterval(id)
+        e.input.hold('Space', false)
+        if (still() && driving()) then()
+      }, 250)
+    }
+    /** Into the nearest parked car (the nearest moving one only when none is parked): put down beside it, facing it, and its door opened. */
+    const intoCar = (): boolean => {
+      const at = c.avatar.position()
+      let pick = -1, best = Number.POSITIVE_INFINITY
+      for (let i = 0; i < c.vehicles.count(); i++) {
+        const v = c.vehicles.state(i)
+        if (v.mode === 'player') continue
+        const d = Math.hypot(v.x - at.x, v.z - at.z) + (v.mode === 'parked' ? 0 : 1e6)
+        if (d < best) { best = d; pick = i }
       }
+      if (pick < 0) return false
+      const v = c.vehicles.state(pick)
+      // Beside the car (its forward is (sin h, cos h); this is the side at its left), facing it (head.ts yawFacing turns
+      // the heading towards the car into the yaw that looks that way); the door is the realm's to open.
+      const px = v.x + Math.cos(v.heading) * 2.2, pz = v.z - Math.sin(v.heading) * 2.2
+      c.avatar.teleport(px, pz, yawFacing(Math.atan2(v.x - px, v.z - pz)))
+      later(400, () => e.interact())
+      return true
+    }
+    /** At the wheel first (into a car from the street), then `then` once the door has had time to open. */
+    const atWheel = (then: () => void): void => {
+      if (driving()) { then(); return }
+      if (intoCar()) later(1200, then)
+    }
+    /** Just inside the doorway of the nearest of `rooms`, facing in, then `then`. */
+    /** Asks `open` again every quarter second while the step is still on the card, until it says it did, for up to SHOW_WALK_MS. */
+    const until = (open: () => boolean, from = performance.now()): void => {
+      if (!still() || open() || performance.now() - from > SHOW_WALK_MS) return
+      later(250, () => until(open, from))
+    }
+    const inside = (rooms: readonly { door: { x: number; z: number }; cx: number; cz: number }[], then?: () => void): void => {
+      const at = c.avatar.position()
+      let room: (typeof rooms)[number] | null = null, near = Number.POSITIVE_INFINITY
+      for (const r of rooms) {
+        const d = Math.hypot(r.door.x - at.x, r.door.z - at.z)
+        if (d < near) { near = d; room = r }
+      }
+      if (!room) return
+      const step = () => {
+        const dx = room.cx - room.door.x, dz = room.cz - room.door.z, len = Math.hypot(dx, dz) || 1
+        const px = room.door.x + (dx / len) * 2.5, pz = room.door.z + (dz / len) * 2.5
+        c.avatar.teleport(px, pz, yawFacing(Math.atan2(room.cx - px, room.cz - pz)))
+        if (then) later(500, then)
+      }
+      // Out of the car first: a car is no place to browse from.
+      if (driving()) { e.interact(); later(900, step) } else step()
+    }
+    /** A view turned on, and back off after a look. */
+    const view = (on: () => void, off: () => void, ms = 3500): void => { on(); later(ms, off) }
+    switch (stage) {
+      case 'move': e.input.yaw += 0.7; walkOn(1.4, WALK.walkMetres); return
+      case 'run': walkOn(4.5, 6); return
+      case 'ping':
+        // Eyes a little down, so the look ray meets the street within reach whatever was ahead.
+        e.input.pitch = Math.min(e.input.pitch, -0.25)
+        e.input.press('ping')
+        return
       case 'voice': {
         const plan = bridge?.goal?.('make it night')
         if (!plan) return
@@ -1618,25 +1732,18 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         w.note('goal')
         return
       }
-      case 'fleet': {
-        const at = c.avatar.position()
-        let pick = -1, best = Number.POSITIVE_INFINITY
-        for (let i = 0; i < c.vehicles.count(); i++) {
-          const v = c.vehicles.state(i)
-          if (v.mode === 'player') continue
-          // A parked car first, the nearest moving one only when none is parked.
-          const d = Math.hypot(v.x - at.x, v.z - at.z) + (v.mode === 'parked' ? 0 : 1e6)
-          if (d < best) { best = d; pick = i }
-        }
-        if (pick < 0) return
-        const v = c.vehicles.state(pick)
-        // Beside the car (its forward is (sin h, cos h); this is the side at its left), facing it (head.ts yawFacing turns
-        // the heading towards the car into the yaw that looks that way); the door is the realm's to open.
-        const px = v.x + Math.cos(v.heading) * 2.2, pz = v.z - Math.sin(v.heading) * 2.2
-        c.avatar.teleport(px, pz, yawFacing(Math.atan2(v.x - px, v.z - pz)))
-        window.setTimeout(() => { if (engineRef.current === e) e.interact() }, 400)
+      case 'clock': e.input.press('timeForward'); return
+      case 'fleet': intoCar(); return
+      case 'drive': atWheel(() => { if (still()) driveOn(WALK.driveMetres) }); return
+      case 'garage':
+        if (!e.garageShows) { w.passOver('garage'); return }
+        atWheel(() => { if (still()) stopThen(() => e.openGarage()) })
         return
-      }
+      case 'out':
+        if (driving()) { e.interact(); return }
+        // From the street: into a car, and out again, so the way out is seen once.
+        atWheel(() => { if (still()) later(600, () => e.interact()) })
+        return
       case 'work': {
         const at = c.avatar.position()
         let room = null, near = Number.POSITIVE_INFINITY
@@ -1646,14 +1753,33 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         }
         if (!room) return
         // The hub: the point just inside the doorway every route through the room passes, facing the room.
-        const p = toWorld(room, ROOM.hub, 0)
-        c.avatar.teleport(p.x, p.z, yawFacing(Math.atan2(room.cx - p.x, room.cz - p.z)))
+        const go = (r: NonNullable<typeof room>) => {
+          const p = toWorld(r, ROOM.hub, 0)
+          c.avatar.teleport(p.x, p.z, yawFacing(Math.atan2(r.cx - p.x, r.cz - p.z)))
+        }
+        if (driving()) { e.interact(); later(900, () => go(room)) } else go(room)
         return
       }
+      // The shop's and the home's cards open as their key opens them (B, the browse action), from inside.
+      // The card opened as its B key opens it, asked again until the city has the visitor inside (a slow frame may not
+      // have them there yet), and straight from the engine, so a card of Sloane's that holds the keys back is no bar.
+      case 'shop': inside(e.shops, () => until(() => e.browse())); return
+      case 'home': inside(e.homes, () => until(() => e.openHome())); return
       case 'style': openLook(); return
+      case 'rain': view(() => e.toast('Rain mode', e.setMatrix(true)), () => e.toast('Rain mode', e.setMatrix(false))); return
+      case 'hud': view(() => setHudVisible(false), () => setHudVisible(true), 2500); return
+      case 'ghost':
+        if (!e.ghostShows) { w.passOver('ghost'); return }
+        view(() => e.toast('Ghost view', e.setGhost(true)), () => e.toast('Ghost view', e.setGhost(false)))
+        return
       case 'console': termRef.current?.open(); return
     }
   }, [bridge, openLook])
+  /** The card's "Pass this one" on a step of moving lights (rain mode, ghost view; firstWalk.ts LEAVABLE), and its pad item. */
+  const leaveWalk = useCallback(() => {
+    const w = walkRef.current
+    if (w.stage && leavable(w.stage)) w.leave(w.stage)
+  }, [])
 
   // The console suspends game input (and releases pointer lock) while it owns the keyboard; the wardrobe card likewise
   // while it is open (the console opening puts the card away). The walk hears of the console opening, and of the
@@ -1685,10 +1811,14 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // The Garage's card holds the game's input as the other cards do, and the city's camera circles the car at the
   // wheel while it is open. After the effect above, so its word on the input is the last one when both change at
   // once (the Garage opening puts another card away); an engine that arrives under the open card starts suspended.
+  // The walk's Garage step hears of the card put away after it was open (Done, ×, Escape, B, or leaving the wheel).
+  const garageWas = useRef(false)
   useEffect(() => {
     garageOpenRef.current = garageOpen
     engine?.input.suspend(garageOpen || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null || termOpenRef.current)
     engine?.setCarShow(garageOpen)
+    if (garageWas.current && !garageOpen) walkRef.current.note('garage')
+    garageWas.current = garageOpen
   }, [garageOpen, engine])
   // Out of the car (a teleport, the console's own moves) or into a headset (the card is not drawn there, and the
   // game's input must not stay suspended), the card goes.
@@ -2851,6 +2981,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // on-screen keys open; where her card is open already, the keys go to its field.
   const sloaneShown = hud !== null && veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null
   const padItems: MenuItem[] = menuHost && engine ? [
+    // The first walk's card is not in a pad's reach (its A is the car door): its button is the menu's first item, so a
+    // player with a pad alone can have Sloane do the step too.
+    ...(walking && fw.card !== null ? [{ id: 'walk-show', label: fw.card.show, run: showWalk }] : []),
+    ...(walking && fw.card !== null && leavable(fw.card.stage) ? [{ id: 'walk-leave', label: tr('walk.passLights'), run: leaveWalk }] : []),
     // With the keys set off (access keys off: never on screen) the menu offers none.
     ...(access.keys === 'off' ? [] : [{ id: 'keyboard', label: tr('menu.keyboard'), run: () => { summonKeys() } }]),
     ...(sloaneShown ? [{
@@ -2946,7 +3080,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           or a conversation's panel stands in its place (from 60 rem either stands left of it). It has no close: reaching the console on its last stage ends it. */}
       {hud && walking && fw.card && (
         <FirstWalkCard
-          visible={veilDone && !lookOpen && storeOpen === null && homeOpen === null && locked === null}
+          visible={veilDone && !lookOpen && storeOpen === null && homeOpen === null && !garageOpen && locked === null}
           card={fw.card}
           beat={fw.beat}
           assisting={fw.assisting}
@@ -2955,11 +3089,15 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           overlay={hud.supplier.touch}
           termOpen={termOpen}
           onShow={showWalk}
+          onLeave={leaveWalk}
           onSay={onSay}
           crowded={sloaneOpen || talking}
           driving={hud.input.mode === 'vehicle'}
           zoom={zoom}
           travelled={hud.experience.distanceWalked + hud.experience.distanceDriven}
+          offering={fw.offering}
+          steps={fw.steps}
+          done={fw.done}
         />
       )}
       {hud && (
@@ -2974,6 +3112,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           roster={roster}
           onAgentLook={wearAgentLook}
           onHear={onHear}
+          pad={act === null || !bridge}
+          padFrom={playerOnePad}
           keeper={keeper}
         />
       )}
@@ -2991,6 +3131,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           whereFor={whereFor}
           onClose={closeStore}
           dark={hud.customer.daylight < 0.35}
+          pad={act === null || !bridge}
+          padFrom={playerOnePad}
         />
       )}
       {hud && (

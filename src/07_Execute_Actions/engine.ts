@@ -110,7 +110,7 @@ import { SimClient } from './simClient.ts'
 import { RobotBridge, type BridgeMode } from '../04_Connect_Hardware/robotLink.ts'
 import { applyWalk, requestWalk, type ScriptedWalk } from './scriptedWalk.ts'
 import {
-  doorOf, ENTER_RANGE, failureCode, footWish, MODES, PERSON, POSE, RIG_SLOTS, RUN, type CarBodyState, type DriveControls, type Door, type FootControls, type PlayerControls,
+  doorOf, ENTER_RANGE, failureCode, footWish, MODES, PERSON, POSE, RIG_SLOTS, RUN, WALK, type CarBodyState, type DriveControls, type Door, type FootControls, type PlayerControls,
   type SimCommand, type StepState,
 } from './simProtocol.ts'
 import { readControls } from './controls.ts'
@@ -645,6 +645,10 @@ export class Engine {
   private readonly ghost: GhostView
   /** Rain mode (01_Initialize_World/matrixMode.ts): on or off as last asked (M, or the console's matrix). */
   private matrixOn = false
+  /** Player 1 asked to run on foot in the last frame (the run control held, or a script's walk at a run): the first walk's run step reads it. */
+  private runningOnFoot = false
+  /** How many times the clock has been turned by its controls (keys, the d-pad, the Menu) since the page loaded: the first walk's clock step reads it. */
+  private clockTurns = 0
   /** The room rain mode's falling code keeps out of this frame (roomOver): the one the avatar stands in on foot, or null. */
   private rainRoom: RainShelter | null = null
   /** When the last frame was drawn, ms (the ghost view's fade runs on drawn frames). */
@@ -1733,6 +1737,19 @@ export class Engine {
     if (on && !this.options.post && this.options.lite) return 'needs the post-processing chain, which the lite profile turned off (?lite=0 keeps it)'
     if (on && !this.options.post) return 'needs the post-processing chain, which ?post=0 turned off'
     return on ? 'on: every physics shape as code (G to hide)' : 'off'
+  }
+
+  /**
+   * Whether ghost view can show here: it lives in the post-processing chain, which a headset, a split screen, the lite
+   * profile and ?post=0 turn off (setGhost says which). The first walk passes over its ghost step where it cannot.
+   */
+  get ghostShows(): boolean {
+    return !this.rig.headset && this.views.length <= 1 && this.options.post
+  }
+
+  /** Whether the Garage can open here at all (never under a headset): the first walk passes over its Garage step where it cannot. */
+  get garageShows(): boolean {
+    return !this.rig.headset
   }
 
   /**
@@ -3329,8 +3346,8 @@ export class Engine {
     // finds none.
     if (driving >= 0 && input.take('browse')) this.openGarage()
     if (input.take('browse') && !this.browse()) this.openHome()
-    if (input.take('timeForward')) { this.hours = (this.hours + 1) % 24; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
-    if (input.take('timeBack')) { this.hours = (this.hours + 23) % 24; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
+    if (input.take('timeForward')) { this.hours = (this.hours + 1) % 24; this.clockTurns++; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
+    if (input.take('timeBack')) { this.hours = (this.hours + 23) % 24; this.clockTurns++; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
     if (input.take('ghost')) {
       const line = this.setGhost(!this.ghost.on)
       this.toast('Ghost view', line)
@@ -3371,7 +3388,10 @@ export class Engine {
       // A home's doorstep card holds the avatar still: the stick walks even under suspend, and a script's walk waits.
       if (this.homeCard !== null) { foot.x = 0; foot.z = 0 }
       this.pulseUntil = 0
+      // Running is a walk asked for past the walking pace (a half-pushed stick at a run still is; a creep is not).
+      this.runningOnFoot = Math.hypot(foot.x, foot.z) > WALK * 1.1
     } else {
+      this.runningOnFoot = false
       // What the wheels received (vetted, L2-limited) in the audited state: the brake trigger feels it, the rumble
       // reports it; the throttle trigger stiffens while the limiter holds the wheels back and snaps for a thump,
       // and the lightbar says which.
@@ -4103,7 +4123,7 @@ export class Engine {
         xr: { state: this.xr.state, detail: this.xrLine() },
         robots: this.robots.summary(),
       },
-      input: { mode: driving ? 'vehicle' : 'foot', nearVehicle: !driving && this.nearestCar(st.avatar.x, st.avatar.z, ENTER_RANGE, true) >= 0 },
+      input: { mode: driving ? 'vehicle' : 'foot', nearVehicle: !driving && this.nearestCar(st.avatar.x, st.avatar.z, ENTER_RANGE, true) >= 0, running: !driving && this.runningOnFoot, clockTurns: this.clockTurns },
       process: {
         // A surveyed region has no pedestrians of its own (the procedural crowd it keeps is hidden, kilometres away); a
         // generated one walks its street window.
