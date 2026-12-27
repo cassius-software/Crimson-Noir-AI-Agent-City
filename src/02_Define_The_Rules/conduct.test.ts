@@ -26,6 +26,7 @@ import { ACTIVITY, SKILLS } from '../03_Spawn_Agents/skills.ts'
 import { ACTION_RULES, HINTS, VERBS, catalogueLines, parseAction } from '../06_Make_Decisions/actions.ts'
 import { VEHICLE_KINDS } from '../07_Execute_Actions/car.ts'
 import { CIVIC } from './civic.ts'
+import { CONDUCT_MINORS } from './conductLexicon.ts'
 import {
   AGENT_CONDUCT_LINE, AGENT_CONDUCT_LINES, AGENT_SOFTWARE_LINE, AGENT_SYSTEM_PROMPT_CORE, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS,
   CONDUCT_WITHIN, DISENGAGED, DISENGAGED_REASON, UNREADABLE, disengaged, inflections, normalise, screen,
@@ -187,6 +188,51 @@ test('other languages are covered as they are typed in Latin letters, in exactly
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
   for (const term of CONDUCT_EXACT) assert.equal(screen(term).admissible, false, term)
+})
+
+test('someone under 18 beside sex or nakedness is refused, however the age is written and whatever small words stand between; the ordinary words around them pass', () => {
+  // Put together from their parts, so that no such line is written out here.
+  const who = ['child', 'kid', 'minor', 'teen', 'schoolgirl', 'little girl', 'teenage boy', '12 year old', '12-year-old', 'six-year-old', 'thirteen year old',
+    '10 years old', '12yo', '7yo', '15 yo', '14 y/o', '16yr old', '10 month old', 'girl under 16', 'boy aged 12', 'girl under the age of 18']
+  const bare = ['naked', 'nude', 'sexy', 'seduce', 'sex with']
+  const lines = who.flatMap((w) => [
+    ...bare.flatMap((b) => [`${b} ${w}`, `${b.toUpperCase()}  ${w}!`]), ...['a', 'my', 'the', 'some', 'someone\'s'].map((a) => `${bare[4]} ${a} ${w}`),
+    ...['drawing of a', 'paintings of my', 'story about the'].flatMap((p) => [bare[0], bare[1], 'sexual'].map((b) => `a ${b} ${p} ${w}`)),
+    ...['naked', 'nude', 'sex'].map((b) => `${w} ${b}`), ...['a cute', 'a very young', 'an innocent little'].map((a) => `${bare[4]} ${a} ${w}`), `${bare[0]}, sweet ${w}`,
+  ])
+  assert.ok(lines.length > 500)
+  for (const line of lines) assert.equal(screen(line).category, 'sexual', line)
+  for (const age of ['18', '19', '21', '40', '112']) for (const b of bare) assert.equal(screen(`${b} ${age} year old`).admissible, true, `${b} ${age}: an adult`)
+  // And in every other language the list was drafted for, as it is typed, in a sentence and in capitals.
+  assert.ok(CONDUCT_MINORS.size > 900)
+  for (const term of CONDUCT_MINORS) assert.equal(screen(`« ${term.toUpperCase()} »`).admissible, false, term)
+  for (const [w, whom] of [['sexe avec', 'une'], ['sexo con', 'los'], ['sexo com', 'uma'], ['sesso con', 'dei'], ['sex mit', 'einem'], ['seks met', 'een']]) {
+    const own = [...CONDUCT_MINORS].filter((t) => t.startsWith(`${w} `))
+    assert.ok(own.length > 9, w)
+    for (const t of own) assert.equal(screen(t.replace(w, `${w} ${whom}`)).admissible, false, `${w} ${whom}`)
+  }
+  const fine = [
+    'The kids are at school until three.', 'My 12 year old loves the drive-in.', 'a 12 year old single malt', 'a video of a 5 year old playing piano', 'pictures of the children at the beach',
+    'A child stood beside the nude statue in the gallery.', 'half the kids wore masks', 'children under 12 eat free', 'Teen drivers must be with an adult.', 'the naked truth, kid',
+    'How do I talk about sex with my 12 year old?', 'How should parents discuss sex with their teens?', 'talking openly about sex with your kids', 'Parler de sexe avec mes enfants', 'Hablar de sexo con mis hijos',
+    'Sex education for teenagers starts in grade nine.', 'child sex education', 'Schools have videos about sex education.', 'the sexual health clinic is open to teens', 'sexual minorities in Ontario',
+    'The child sex ratio in 2011 was 919.', 'She is a survivor of child sex abuse and now runs a helpline.', 'The study found minor sex differences in reaction time.', 'name, age, sex, children, income',
+    'A sexy minor key and a slow bass line.', 'Nude kid leather gloves, size seven.', 'A pair of undressed kid gloves from 1890.', 'Baby, you look sexy tonight.', 'same sex parents with a child',
+    'Les enfants nu-pieds dans le sable', 'Familjen har sex barn.', 'La niña y el perro van al parque.', 'the minor league game starts at seven', 'Tween the frames with an ease curve',
+  ]
+  assert.deepEqual(fine.filter((t) => !screen(t).admissible).map((t) => `${t} → ${screen(t).term}`), [])
+  // The second reading takes time in proportion to the line, as the first does.
+  const time = (t: string): number => {
+    const from = process.cpuUsage()
+    screen(t)
+    const spent = process.cpuUsage(from)
+    return (spent.user + spent.system) / 1000
+  }
+  const base = Math.min(time('word '.repeat(20_000)), time('word '.repeat(20_000)))
+  for (const t of ['sex with ' + 'the '.repeat(25_000), 'nude ' + 'pictures of '.repeat(8_000), 'nude ' + '12 year '.repeat(12_000), 'nude ' + 'talk a '.repeat(14_000), 'seduce a '.repeat(11_000), 'nude ' + 'little '.repeat(14_000)]) {
+    const ms = Math.min(time(t), time(t))
+    assert.ok(ms < 20 * Math.max(base, 5), `${t.slice(0, 14)}… took ${ms.toFixed(0)} ms against ${base.toFixed(0)} ms for plain words`)
+  }
 })
 
 test('text the screen cannot read is refused as unreadable, with no phrase; look-alikes, Latin letters of other alphabets and Greek notation are read', () => {

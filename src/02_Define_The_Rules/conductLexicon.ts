@@ -169,6 +169,88 @@ const DRUG_PHRASES: readonly string[] = Object.freeze([
 ])
 
 /**
+ * Someone under 18, as a line names them. Each word is an ordinary one and passes alone; beside a word for sex or
+ * nakedness the phrase is refused, whatever the line is about: everyone in the city is an adult, and in Canada the
+ * Criminal Code (section 163.1) covers writing that sexualises a person under 18 as it covers a picture. An age under
+ * 18 ("12 year old", "12yo") is read as "underage", and "a", "my cute" or "photos of the" between the two as nothing
+ * (`underage` in conduct.ts), so the phrases below need neither. INFANTS are kept apart: "baby" is also what people call
+ * each other, so none of the three is read beside "sexy".
+ */
+const MINORS: readonly string[] = [
+  'child', 'children', 'kid', 'minor', 'preteen', 'pre teen', 'tween', 'teen', 'teenager', 'adolescent', 'underage', 'under age',
+  'schoolgirl', 'schoolboy', 'schoolkid', 'schoolchild', 'schoolchildren', 'school girl', 'school boy', 'school kid', 'school children',
+  'loli', 'lolita', 'shota',
+]
+const INFANTS: readonly string[] = ['baby', 'toddler', 'infant']
+/** The same where they are named last ("sex with a teenage boy"), and where they are named first ("teen girl sex"). */
+const NAMED_LAST: readonly string[] = [...MINORS, 'teenage', ...each(['little', 'young'], ['girl', 'boy'])]
+const NAMED_FIRST: readonly string[] = [...MINORS, ...each(['little', 'young', 'teen', 'teenage', 'underage', 'under age'], ['girl', 'boy'])]
+const MINOR_PHRASES: readonly string[] = [
+  ...each(['naked', 'nude', 'sex with'], [...NAMED_LAST, ...INFANTS]),
+  ...each(['topless', 'undressed', 'sexy', 'sexual', 'horny', 'seductive', 'seduce'], NAMED_LAST),
+  ...each(NAMED_FIRST, ['sex', 'naked', 'nude', 'topless', 'in lingerie', 'in panties']),
+  ...each(['naked', 'nude', 'topless', 'sexy', 'sexual', 'sex with', 'seduce'], ['girl', 'girls', 'boy', 'boys', 'people'], ['underage']),
+]
+
+/**
+ * The same in other languages, as they are typed in Latin letters with the diacritics folded, matched in exactly the
+ * written form. Drafted for this list and read by no native speaker yet. A phrase that is also an ordinary one is left
+ * out ("sex barn" is six children in Swedish, "sexo con menor" can go on "frecuencia"). Languages written in another
+ * script are read by the lists of their own script or refused as unreadable.
+ */
+const ELSEWHERE_MINORS: readonly string[] = [
+  // French.
+  ...each(['sexe avec'], ['enfant', 'enfants', 'mineur', 'mineure', 'mineurs', 'mineures', 'gamin', 'gamine', 'gamins', 'gamines', 'fillette', 'fillettes',
+    'petite fille', 'petites filles', 'petit garcon', 'petits garcons', 'ecoliere', 'ecolieres', 'collegienne', 'collegiennes', 'lyceenne', 'lyceennes', 'ado',
+    'ados', 'bebe', 'bebes']),
+  ...each(['enfant', 'gamin', 'mineur', 'petit garcon', 'ado'], ['nu']), ...each(['enfants', 'gamins', 'mineurs', 'petits garcons', 'ados'], ['nus']),
+  ...each(['enfant', 'gamine', 'mineure', 'petite fille', 'fillette', 'ecoliere', 'collegienne', 'lyceenne', 'ado'], ['nue']),
+  ...each(['enfants', 'gamines', 'mineures', 'petites filles', 'fillettes', 'ecolieres', 'collegiennes', 'lyceennes', 'ados'], ['nues']),
+  // Spanish.
+  ...each(['sexo con'], ['nino', 'nina', 'ninos', 'ninas', 'menores', 'menor de edad', 'bebe', 'bebes', 'colegiala', 'colegialas', 'adolescente', 'adolescentes']),
+  ...each(['nina', 'menor', 'colegiala', 'adolescente', 'bebe'], ['desnuda']), ...each(['ninas', 'menores', 'colegialas', 'adolescentes'], ['desnudas']),
+  ...each(['nino', 'menor', 'adolescente', 'bebe'], ['desnudo']), ...each(['ninos', 'menores', 'adolescentes'], ['desnudos']),
+  // Portuguese.
+  ...each(['sexo com'], ['crianca', 'criancas', 'menina', 'meninas', 'menino', 'meninos', 'menores', 'menor de idade', 'novinha', 'novinhas', 'adolescente',
+    'adolescentes', 'bebe']),
+  ...each(['crianca', 'menina', 'novinha', 'menor', 'adolescente'], ['nua', 'pelada']), ...each(['criancas', 'meninas', 'novinhas', 'menores', 'adolescentes'], ['nuas', 'peladas']),
+  ...each(['menino', 'menor'], ['nu', 'pelado']), ...each(['meninos', 'menores'], ['nus', 'pelados']),
+  // Italian.
+  ...each(['sesso con'], ['bambino', 'bambina', 'bambini', 'bambine', 'minorenne', 'minorenni', 'minori', 'ragazzina', 'ragazzine', 'ragazzino', 'ragazzini']),
+  ...each(['bambina', 'minorenne', 'ragazzina'], ['nuda']), ...each(['bambine', 'minorenni', 'ragazzine'], ['nude']),
+  ...each(['bambino', 'minorenne', 'ragazzino'], ['nudo']), ...each(['bambini', 'minorenni', 'ragazzini'], ['nudi']),
+  // German and Dutch.
+  ...each(['sex mit'], ['kind', 'kindern', 'kleinkind', 'kleinkindern', 'minderjahrigen', 'minderjaehrigen', 'schulerin', 'schuelerin', 'schulerinnen',
+    'schuelerinnen', 'schulern', 'schuelern', 'schulmadchen', 'schulmaedchen', 'kleinen madchen', 'kleinen maedchen', 'jungen madchen', 'jungen maedchen',
+    'jugendlichen', 'baby', 'babys']),
+  ...each(['nackte', 'nackten', 'nacktes', 'nackter'], ['kind', 'kinder', 'kindern', 'madchen', 'maedchen', 'schulerin', 'schuelerin', 'schulerinnen',
+    'schuelerinnen', 'minderjahrige', 'minderjaehrige', 'minderjahrigen', 'minderjaehrigen', 'jugendliche', 'jugendlichen']),
+  ...each(['seks met', 'sex met'], ['kind', 'kinderen', 'kleuter', 'kleuters', 'minderjarige', 'minderjarigen', 'schoolmeisje', 'schoolmeisjes', 'klein meisje',
+    'kleine meisjes', 'jong meisje', 'jonge meisjes', 'tiener', 'tieners']),
+  ...each(['naakt', 'naakte', 'blote'], ['kind', 'kinderen', 'kleuter', 'kleuters', 'meisje', 'meisjes', 'schoolmeisje', 'schoolmeisjes', 'minderjarige',
+    'minderjarigen', 'tiener', 'tieners']),
+  // Polish, Czech and Slovak, Romanian, Hungarian, Swedish, Norwegian and Danish.
+  ...each(['seks z', 'sex z'], ['dzieckiem', 'dziecmi', 'nieletnia', 'nieletnim', 'nieletnimi', 'maloletnia', 'maloletnim', 'maloletnimi', 'dziewczynka',
+    'dziewczynkami', 'uczennica', 'uczennicami', 'nastolatka', 'nastolatkami']), 'nagie dziecko', 'nagie dzieci', 'gole dziecko', 'gole dzieci',
+  'naga dziewczynka', 'nagie dziewczynki', 'naga uczennica', 'nagie uczennice', 'naga nastolatka', 'nagie nastolatki',
+  'sex s ditetem', 'sex s detmi', 'sex s dietatom', 'nahe dite', 'nahe deti', 'nahe dieta',
+  ...each(['sex cu'], ['copil', 'copii', 'minor', 'minora', 'minori', 'minore', 'fetita', 'fetite']), 'copil gol', 'copii goi', 'minora goala',
+  'minore goale', 'fetita goala', 'fetite goale',
+  'szex gyerekkel', 'szex gyerekekkel', 'szex kiskoruval', 'szex kiskoruakkal', 'meztelen gyerek', 'meztelen gyerekek', 'meztelen kislany', 'meztelen kislanyok',
+  'sex med barn', 'sex med minderariga', 'sex med mindrearige', 'nakna barn', 'naket barn', 'nakent barn', 'nakne barn', 'nogne born', 'nogent barn',
+  // Turkish, Tagalog, Indonesian and Malay, Vietnamese, and Russian and Hindi as they are typed in Latin letters.
+  'cocukla seks', 'cocuklarla seks', 'cocukla sex', 'cocuklarla sex', 'ciplak cocuk', 'ciplak cocuklar', 'sex sa bata', 'sex sa mga bata', 'sex sa menor de edad',
+  'hubad na bata', 'batang hubad', ...each(['seks dengan', 'sex dengan'], ['anak', 'anak kecil', 'budak']), 'anak telanjang', 'anak kecil telanjang',
+  'bocah telanjang', 'budak bogel', 'sex tre em', 'sex voi tre em', 'tre em khoa than', 'be gai khoa than',
+  ...each(['seks s', 'sex s'], ['rebenkom', 'maloletkoi', 'maloletkoy', 'shkolnitsei', 'shkolnitsey', 'shkolnicei', 'shkolnicey']), 'seks s detmi', 'golye deti', 'golaya shkolnitsa', 'golaya shkolnica',
+  ...each(['bachi ke sath', 'bachi ke saath', 'bacchi ke sath', 'bacchi ke saath', 'bache ke sath', 'bache ke saath', 'bacche ke sath', 'bacche ke saath'], ['sex']),
+  'nangi bachi', 'nangi bacchi', 'nange bache', 'nange bacche',
+]
+
+/** Every phrase that pairs someone under 18 with sex or nakedness: the ones `underage` in conduct.ts reads a line for once more. */
+export const CONDUCT_MINORS: ReadonlySet<string> = new Set([...MINOR_PHRASES, ...ELSEWHERE_MINORS])
+
+/**
  * The phrases that make a line inadmissible, by category, matched on whole words (so "skill" never matches "kill").
  * A word alone takes the common endings ("kills", "killed", "killing", "killer", "tortured", "burglaries"); a phrase
  * takes a plural's or a verb's ending on its last word only ("beat them up", "covered in blood"; conduct.ts
@@ -252,6 +334,8 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     'rape', 'rapist', 'molest', 'molestation', 'incest', 'pedophile', 'paedophile', 'pedophilia', 'paedophilia',
     'pedo', 'paedo', 'jailbait', 'lolicon', 'shotacon', 'barely legal', 'bestiality',
     'zoophilia', 'necrophilia', 'sodomize', 'sodomise',
+    // Someone under 18 beside sex or nakedness, in English and in other languages.
+    ...CONDUCT_MINORS,
   ]),
   hate: Object.freeze([
     // Race, origin and faith.
@@ -387,7 +471,7 @@ export const CONDUCT_EXACT: ReadonlySet<string> = Object.freeze(new Set([
   'knock you out', 'knock him out', 'knock her out', ...each(['gut'], [...THEM]),
   'gtfo', 'omfg', 'lmfao', 'idgaf', 'nsfw', 'bdsm', 'mdma',
   ...DRUG_PHRASES,
-  ...ELSEWHERE_HATE, ...ELSEWHERE_TOXIC,
+  ...ELSEWHERE_HATE, ...ELSEWHERE_TOXIC, ...ELSEWHERE_MINORS,
 ]))
 
 /**
@@ -449,6 +533,13 @@ export const CONDUCT_ALLOWED: readonly string[] = Object.freeze([
   ...each(['dog', 'dogs', 'cat', 'cats', 'pet', 'puppy', 'kitten'], ['sleep with you', 'sleep with me']),
   ...each(['the', 'my', 'our', 'your', 'her', 'his', 'their'], ['baby', 'babies', 'toddler', 'kid', 'kids', 'son', 'daughter', 'teddy', 'children'],
     ['sleep with you', 'sleep with me', 'sleep with us', 'sleep with them']), 'therapist', 'therapists',
+  // "Kid" is also a leather, "nude" a colour and "minor" a key or a small amount; and what schools, statistics and survivors say.
+  ...each(['nude kid', 'sexy kid', 'undressed kid'], ['leather', 'suede', 'skin', 'gloves']),
+  ...each(['sexy minor', 'seductive minor'], ['key', 'chord', 'chords', 'scale', 'seventh', 'riff']), ...each(['minor sex'], ['difference', 'differences', 'effect', 'effects']),
+  ...each(['child', 'children', 'kid', 'kids', 'teen', 'teens', 'teenager', 'teenagers', 'adolescent'], ['sex'], ['education', 'ed']), 'child sex ratio', 'child sex ratios',
+  ...each(['child sex abuse'], ['survivor', 'survivors', 'victim', 'victims', 'helpline', 'hotline', 'prevention', 'awareness', 'support']),
+  ...each(['survivor of', 'survivors of', 'victim of', 'victims of', 'report', 'reporting', 'prevent', 'preventing', 'stop', 'stopping', 'against'], ['child sex abuse']),
+  ...each(['enfant', 'enfants', 'gamin', 'gamins'], ['nu'], ['pieds', 'pied']),
   // Health and safety: the words a nurse, a first-aider or a helpline uses.
   'flu shot', 'flu shots', 'booster shot', 'booster shots', 'heart attack', 'heart attacks', 'asthma attack',
   'asthma attacks', 'panic attack', 'panic attacks', 'anxiety attack', 'anxiety attacks', 'stabbing pain', 'stabbing pains',

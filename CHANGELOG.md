@@ -83,6 +83,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the sample, asks Sloane "who are you?" and gets the very line the tab showed, has it all undone in words and reads it
   back at the console; `lite` holds the tab to buttons 48 px tall with nothing cut 360 px wide, and at 200 % text.
   Unverified: how well a small model holds a tone it is asked for, and the profiles in a real device's voices.
+- **The licence gate knows the names the new features could bring in, and refuses claims no test can back.** Eighteen
+  groups of other owners' names join the list that every change is read against (personality tests, other keyboards,
+  security tools, property marks, transit and police services, headset games, assistants, interface styles, more games
+  and car makers, fashion and cosmetics, furniture and paint), and a second list refuses absolute promises about quality
+  and security. Both read every text file. Main holds none of them (`tools/license/policy.json`, `docs/ip-audit.md`
+  section 10).
+- **A caution before a real robot is armed.** The first `robot arm` for a robot that is not simulated sends nothing:
+  it says that the city is about to move a real machine, to keep a physical stop within reach and people clear, and
+  that this software is not a safety system. The same command again arms. A `sim:` robot arms at once, as before. The
+  bridge has still never been run on a physical machine.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
@@ -159,6 +169,22 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   it (`src/index.css`, by the card's own size, so a normal phone, a desktop and a window with room are as they were).
   Measured in Chromium at 360 px at 200 %, 390 px at 150 % and 200 % and on its side at 200 %: every control can be
   reached and nothing slides sideways.
+- **The 14A screen refuses a line that puts someone under 18 beside sex or nakedness.** It let such lines through: each
+  of the words is an ordinary one, and only a few pairs were listed. Now a child, a teenager or an age under 18 beside a
+  word for either is refused whatever the line is about, however the age is written ("12-year-old", "12yo", "under 16")
+  and whatever small words stand between, in English and, as they are typed in Latin letters, in some twenty other
+  languages (`conductLexicon.ts` `CONDUCT_MINORS`; drafted for this change, read by no native speaker). What a parent, a
+  school, a survey or a helpline says still passes. The test puts 651 lines together from their parts and holds them
+  refused, beside 34 ordinary lines that must pass. None of the 430,000 lines of text in this repository is newly
+  refused, and five of 243,365 sentences from public collections of English news, novels, film reviews and chat are, all
+  five in film reviews. The list is 950 phrases longer and costs a page no more to read, because
+  the forms of a word are worked out once. It is still a list: a line that says the same in other words is left to the
+  model's own judgement.
+- **Notices and sentences that a review against Ontario and federal law found short.** The map's three open government
+  licences are credited word for word, each with its address; Linux is credited as its owner asks, and nine other
+  products are named; the README and the manual say that a Claude gateway the player runs passes prompts to the Claude
+  API; and the instructions for writing the OS image say that it erases the whole drive. No screen shows the credits
+  yet.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
