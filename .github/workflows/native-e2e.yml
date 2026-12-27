@@ -59,6 +59,7 @@ on:
       - src/07_Execute_Actions/desktopShell.ts
       - src/07_Execute_Actions/onboarding/voice.ts
       - src/07_Execute_Actions/sharedBridge.ts
+      - src/08_Swarm/plainTalk.ts
       - src/08_Swarm/shortTerm.ts
       - src/09_Cognition/claudeApi.ts
       - src/09_Cognition/gguf.ts
@@ -112,6 +113,7 @@ on:
       - src/07_Execute_Actions/desktopShell.ts
       - src/07_Execute_Actions/onboarding/voice.ts
       - src/07_Execute_Actions/sharedBridge.ts
+      - src/08_Swarm/plainTalk.ts
       - src/08_Swarm/shortTerm.ts
       - src/09_Cognition/claudeApi.ts
       - src/09_Cognition/gguf.ts

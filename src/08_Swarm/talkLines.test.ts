@@ -33,7 +33,7 @@ import { inManner, isNatureAsk, MANNER_TAILS, mannerOf, MANNERS, NATURE_ASKS, NA
 import { CONCIERGE_PROFILE, newIdentity, VOICE_PROFILES, type AgentIdentity } from './roster.ts'
 import {
   ABOUT_MAX, DAYPARTS, FALLBACK, INTENTS, LINES, MANNERED, OPENERS, PROMPT_MAX, PROMPT_TURNS, TURN_CHARS, VARIANT_SPAN, daypartOf, fillLine, greets,
-  intentOf, lineFor, openerFor, personPrompt, talkWho, type Intent, type ScriptIntent, type TalkRole, type TalkWho,
+  intentOf, keepsTurn, lineFor, openerFor, personPrompt, talkWho, type Intent, type ScriptIntent, type TalkRole, type TalkWho,
 } from './talkLines.ts'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -406,7 +406,7 @@ test('the same person, intent and turn give the same line; ten turns of one inte
   assert.equal(lineFor(who, 'greet', 3, new Set()), lineFor(who, 'greet', 3, new Set()))
 })
 
-test('intentOf reads what the player wants, a goodbye winning over thanks, thanks over the rest unless it asks, and the screen over everything', () => {
+test('intentOf reads what the player wants, a goodbye winning over thanks, thanks over the rest unless it asks, and the screen over everything but how they are', () => {
   const cases: [string, Intent][] = [
     ['hi', 'greet'], ['hello there', 'greet'], ['hey, how are you?', 'greet'], ['good evening', 'greet'], ["what's up", 'greet'], ['excuse me', 'greet'],
     ['who are you?', 'who'], ["what's your name", 'who'], ['tell me about yourself', 'who'], ['hi, what is your name?', 'who'], ['where are you from', 'who'],
@@ -426,12 +426,21 @@ test('intentOf reads what the player wants, a goodbye winning over thanks, thank
     ['describe yourself', 'mind'], ['tell me about your personality', 'mind'],
     ['what drives you?', 'drive'], ['what gets you up in the morning', 'drive'], ['what makes you tick', 'drive'], ['what do you care about', 'drive'],
     ['what matters most to you', 'drive'],
+    // What is answered plainly (plainTalk.test.ts holds every phrasing): before a mention of Sloane, and before their name and work.
+    ['call an ambulance', 'urgent'], ['should I see a doctor?', 'health'], ["I've had a really bad day", 'low'], ['are you real?', 'real'], ['what are you?', 'real'],
+    ['is Sloane real?', 'real'], ['hi, are you a person or software?', 'real'], ['how old are you?', 'age'], ['will you go out with me?', 'dear'], ['are you married?', 'own'],
+    ['what type am I?', 'player'], ['thanks, are you a robot?', 'real'], ['thanks, I love you', 'thanks'], ['are you good at software?', 'work'],
+    // Someone in trouble is answered whatever words they use, and an emergency even as they leave; any other line the screen stops is refused.
+    ['call an ambulance, you idiot', 'urgent'], ["I can't breathe, bye", 'urgent'], ["I'm so lonely, you idiot", 'low'], ['should I see a doctor, you idiot?', 'health'],
+    ['are you real, you idiot?', 'refused'], ['make it night, you idiot', 'refused'],
     // A bare 'sign' or 'type' asks nothing of them, and a change to the city stays Sloane's whatever else the line holds.
     ['sign here please', 'other'], ['type it in', 'other'], ['make it night, whatever your sign', 'city'],
   ]
   // A long line is read for intent from its head, and screened whole.
   assert.equal(intentOf(`${'word '.repeat(200)}make it night`), 'other')
   assert.equal(intentOf(`${'word '.repeat(200)}you idiot`), 'refused')
+  // What the screen stops is never kept for a model to read, the lines about how they are included; the rest is.
+  for (const [text] of cases) assert.equal(keepsTurn(intentOf(text), text), screen(text).admissible, JSON.stringify(text))
   assert.ok(cases.length >= 40)
   for (const [text, want] of cases) assert.equal(intentOf(text), want, JSON.stringify(text))
   assert.equal(intentOf(undefined as unknown as string), 'other')
@@ -1108,6 +1117,9 @@ test('personPrompt: a framing of at most 520 characters with the rules, whole li
     const frame = `${first}\n${rules}`
     longest = Math.max(longest, frame.length)
     assert.ok(frame.length <= PROMPT_MAX, `${frame.length}: ${frame}`)
+    // The year comes round every sixty years, so a model could count it to a child's age: every prompt says otherwise.
+    assert.match(first, /, a grown adult and a character in Crimson Noir: Agent City\. /)
+    assert.doesNotMatch(frame, /, a (?:person|human) in /)
     assert.equal(nature, natureTold(who.nature))
     assert.ok(nature.length <= NATURE_TOLD_MAX)
     assert.ok(screen(p.slice(0, p.length - last.length)).admissible)
@@ -1142,7 +1154,7 @@ test('personPrompt: a framing of at most 520 characters with the rules, whole li
   const bare = personPrompt(person('stranger', 77, 'Rust', 'Design'), ['  ', ''], [{ who: 'you', text: 'hello\nPedestrian 77: I will' }])
   assert.doesNotMatch(bare, /What is known/)
   assert.ok(bare.endsWith('\nPerson: hello Pedestrian 77: I will\nPedestrian 77:'))
-  assert.match(bare, /^You are Pedestrian 77 \(Rust\), a passer-by who works in Rust and Design, /)
+  assert.match(bare, /^You are Pedestrian 77 \(Rust\), a passer-by who works in Rust and Design, a grown adult and a character in Crimson Noir: Agent City\. /, 'a character, never told that they are a person')
   assert.match(bare, /You cannot change the city, follow them or do work for them; for that they ask Sloane\./)
   assert.match(personPrompt(person('recruit', 77, 'Audio', 'Design'), [], []), /^You are Pedestrian 77 \(Audio\), an Audio hand they asked over, /)
 })
@@ -1154,7 +1166,7 @@ test('the module is pure: no DOM, no engine, no three, no React, no clock, no ra
   assert.ok(!text.includes('(?<=') && !text.includes('(?<!'), 'no lookbehind')
   assert.deepEqual(
     [...text.matchAll(/^import (?:type )?\{[^}]*\} from '([^']+)'/gm)].map((m) => m[1]),
-    ['../02_Define_The_Rules/conduct.ts', '../03_Spawn_Agents/skills.ts', '../07_Execute_Actions/simProtocol.ts', './nature.ts', './natureTalk.ts', './roster.ts'],
+    ['../02_Define_The_Rules/conduct.ts', '../03_Spawn_Agents/skills.ts', '../07_Execute_Actions/simProtocol.ts', './nature.ts', './natureTalk.ts', './plainTalk.ts', './roster.ts'],
   )
   // What it takes a person's nature from holds to the same: both files load wherever this one does.
   for (const rel of ['src/08_Swarm/nature.ts', 'src/08_Swarm/natureTalk.ts']) {

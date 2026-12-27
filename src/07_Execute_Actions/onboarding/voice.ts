@@ -17,7 +17,9 @@
  * no echoed name and no next turn made up for the player, never acting, and `none` at once where the host says the
  * model is not warm and cheap enough to spend on a passer-by, so the script answers instead. A passer-by's request is
  * kept on this device (09_Cognition/router.ts RouterRequest `cloud: false`), so the router never hands it to the claude
- * provider, whatever it has found.
+ * provider, whatever it has found. No model's words for anyone in the city, Sloane included, pose as a human being or
+ * as a doctor or a lawyer (08_Swarm/plainTalk.ts poses): a conversation's reply that does is stopped and its plain line
+ * said instead, and a rewording that does is the script's own line.
  * What breaks if it is removed? The concierge has only its script (which is fine), the configured backend is unused
  * until the console asks it something, nobody answers talk on Sloane's card, and the people of the street have only
  * their scripted lines.
@@ -25,6 +27,7 @@
 import { heldBack } from '../../02_Define_The_Rules/conduct.ts'
 import { admitWords } from '../../02_Define_The_Rules/ring0Gate.ts'
 import { actionCut } from '../../06_Make_Decisions/actions.ts'
+import { poses, SOFTWARE_LINE } from '../../08_Swarm/plainTalk.ts'
 import type { RouterRequest } from '../../09_Cognition/router.ts'
 import type { Mind } from '../operator.ts'
 
@@ -118,7 +121,7 @@ export function modelVoice(mind: Mind, keep: (line: string) => readonly string[]
       }
       const said = text.replace(/\s+/g, ' ').trim()
       if (!said || said.length > REWORD_MAX || !mustKeep(said, keep(line)) || !admitWords(said).admitted) return line
-      return said
+      return poses(said) ? line : said
     },
   }
 }
@@ -334,8 +337,9 @@ export function sloaneChat(mind: Mind, live: () => boolean = () => true, where: 
  * One reply in a conversation, Sloane's or a passer-by's, over the page's mind as sloaneChat tells it: `live` asked
  * first, the person's last `keep` turns screened (`refused` asks nothing), `prompt` asked as talk bound to no one, each
  * streamed step made a reply by `cut` in whole words (chatSoFar) and screened (`held` stops the model and shows
- * nothing), the model stopped at an action line or once past `max`, and the whole reply cut and screened once more. No
- * deadline of its own: the router's waits bound it, and the caller's `signal` stops it. `cloud` false keeps the request
+ * nothing), the model stopped at an action line or once past `max`, and the whole reply cut and screened once more. A
+ * step that poses as a human being or a licensed professional (08_Swarm/plainTalk.ts poses) stops the model, and what
+ * is said is SOFTWARE_LINE. No deadline of its own: the router's waits bound it, and the caller's `signal` stops it. `cloud` false keeps the request
  * on this device (09_Cognition/router.ts RouterRequest): the router never hands it to the claude provider, and with
  * nothing else to answer it fails 'offline', which is `none`.
  */
@@ -359,6 +363,7 @@ async function converse(
   let shown = ''
   let held = false
   let full = false
+  let posed = false
   // The phase until the first piece of text; the host's line is never the reply's failure.
   let phase: string | null = null
   const tell = (next: string | null): void => {
@@ -373,13 +378,18 @@ async function converse(
   const ask: RouterRequest = { tethers: [], signal: ctl.signal, prompt, talk: true, cloud, onPhase: (p) => { if (!text) tell(p) } }
   try {
     const answer = await mind.answer(ask, (p) => {
-      if (p.kind !== 'text' || held || full) return
+      if (p.kind !== 'text' || held || full || posed) return
       if (!text) tell(null)
       text += p.text
       const words = chatSoFar(text, cut)
       if (!admitWords(words).admitted) {
         held = true
         ctl.abort(new Error('the 14A screen stopped the reply'))
+        return
+      }
+      posed = poses(words)
+      if (posed) {
+        ctl.abort(new Error('the reply poses as a human being'))
         return
       }
       // At an action line, or past the cap (the words shown are already cut to it): enough, and the model stops.
@@ -395,6 +405,7 @@ async function converse(
     if (answer.standIn !== undefined) return { kind: 'none', why: answer.standIn }
   } catch (e) {
     if (held) return { kind: 'held' }
+    if (posed) return { kind: 'said', text: SOFTWARE_LINE }
     if (!full) {
       if (signal.aborted) return { kind: 'failed', why: 'stopped' }
       const code = codeOf(e)
@@ -409,6 +420,8 @@ async function converse(
   const said = cut(text)
   if (!said) return { kind: 'failed', why: 'the model said nothing' }
   if (!admitWords(said).admitted) return { kind: 'held' }
+  // The whole reply once more (its last word was still arriving at the last step), or a stop that came as it ended.
+  if (posed || poses(said)) return { kind: 'said', text: SOFTWARE_LINE }
   return { kind: 'said', text: said }
 }
 

@@ -33,6 +33,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { TALK_AGAIN_MS, TALK_KEEP, TALK_REACH, TALK_RELEASE, TALK_SCAN_MS, type TalkEnd, type TalkEye } from '../08_Swarm/talkLink.ts'
 import { inManner, MANNER_TAILS, mannerOf, natureLines, type Moment } from '../08_Swarm/natureTalk.ts'
+import { PLAIN_ASKS, PLAIN_LINES } from '../08_Swarm/plainTalk.ts'
 import { fillLine, LINES, openerFor, talkWho, type TalkWho } from '../08_Swarm/talkLines.ts'
 import { ConciergeSpeaker, type ConciergeOut, type PersonVoice, type SynthLike, type SynthVoice, type Tier, type UtteranceLike } from './onboarding/speaker.ts'
 import type { Voice } from './operator.ts'
@@ -560,6 +561,32 @@ test('an ask about their sign, their mind or what drives them is answered by the
   }
 })
 
+test('whether they are real, their age, love, the player\'s health and the rest of what is answered plainly is the script\'s, with a model ready and never asked', async () => {
+  const lines: Readonly<Record<(typeof PLAIN_ASKS)[number], string>> = {
+    urgent: "I can't breathe", health: 'do I have ADHD?', low: 'I feel so alone', real: 'are you a real person?', age: 'how old are you?', dear: 'I love you', own: 'are you single?', player: 'what type am I?',
+  }
+  for (const ask of PLAIN_ASKS) {
+    const r = rig()
+    await r.open()
+    r.ctl.send(lines[ask])
+    await r.step(BEAT + 50)
+    assert.equal(r.ch.calls.length, 0, `${ask}: no model is asked`)
+    assert.ok(filled(PLAIN_LINES.stranger[ask]).includes(r.them().at(-1) ?? ''), `${ask}: ${r.them().at(-1)}`)
+    assert.equal(r.ctl.ui().state, 'open', 'and the conversation goes on')
+  }
+  // Asked again, the plain answer is another line of the same kind: never a model's, never the one just said.
+  const r = rig()
+  await r.open()
+  for (let i = 0; i < 4; i++) {
+    r.ctl.send('are you real?')
+    await r.step(BEAT + 50)
+  }
+  const said = r.them().slice(-4)
+  assert.equal(r.ch.calls.length, 0)
+  for (const line of said) assert.match(line, /software/i)
+  for (let i = 1; i < said.length; i++) assert.notEqual(said[i], said[i - 1])
+})
+
 test('a refused turn gets a deflection and the model never sees it, whether the screen or the chat refused it', async () => {
   const s = rig()
   await s.open()
@@ -570,6 +597,19 @@ test('a refused turn gets a deflection and the model never sees it, whether the 
   s.ctl.send('what do you do for work?')
   assert.doesNotMatch(s.ch.calls[0].prompt, /idiot/)
   assert.ok(!s.ch.calls[0].turns.some((t) => filled(LINES.stranger.refused).includes(t.text)), 'nor the deflection')
+
+  // Someone in trouble is answered whatever words they use; the words and the answer still reach no model.
+  for (const [line, ask] of [["I'm so lonely, you idiot", 'low'], ['call an ambulance, you idiot', 'urgent']] as const) {
+    const t = rig()
+    await t.open()
+    t.ctl.send(line)
+    await t.step(BEAT + 50)
+    const answer = t.them().at(-1) ?? ''
+    assert.ok(filled(PLAIN_LINES.stranger[ask]).includes(answer), answer)
+    t.ctl.send('what do you do for work?')
+    assert.doesNotMatch(t.ch.calls[0].prompt, /idiot/)
+    assert.ok(!t.ch.calls[0].turns.some((said) => said.text === line || said.text === answer))
+  }
 
   const c = rig()
   await c.open()

@@ -27,6 +27,7 @@ import { mix, parseRequest, SKILL_WORDS, SKILLS, skillsOf } from '../03_Spawn_Ag
 import type { RecruitView } from '../07_Execute_Actions/simProtocol.ts'
 import { natureOf, natureOfName, seedOfName, type Nature } from './nature.ts'
 import { isNatureAsk, mannered, mannerOf, natureAsk, NATURE_ASKS, natureLines, natureTold, type Moment, type NatureAsk } from './natureTalk.ts'
+import { isCareAsk, PLAIN_ASKS, PLAIN_LINES, plainAsk } from './plainTalk.ts'
 import { VOICE_PROFILES, voiceProfile, type AgentIdentity, type VoiceProfile } from './roster.ts'
 
 /**
@@ -108,10 +109,12 @@ export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pi
 /**
  * What the player seems to want from one line: a greeting, who the person is, their work, help (to follow, to do
  * something for them, to be told where to go), a change to the city (Sloane's to make), thanks, goodbye, anything
- * else, `refused` when the 14A screen does not admit the words, or one of the three asks about the person's nature
- * (their sign, their mind, what drives them: natureTalk.ts). The order is the index the variant formula uses.
+ * else, `refused` when the 14A screen does not admit the words, one of the three asks about the person's nature
+ * (their sign, their mind, what drives them: natureTalk.ts), or one of the eight things answered plainly whoever is
+ * asked (whether they are real, their age, the player's health: plainTalk.ts). The order is the index the variant
+ * formula uses.
  */
-export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused', ...NATURE_ASKS] as const
+export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused', ...NATURE_ASKS, ...PLAIN_ASKS] as const
 export type Intent = (typeof INTENTS)[number]
 /** The intents answered from the tables of lines below; the three asks about a nature are answered from the person's own (natureTalk.ts). */
 export type ScriptIntent = Exclude<Intent, NatureAsk>
@@ -582,9 +585,9 @@ const THANKS = / (?:thanks|thank you|thank u|thx|cheers|much obliged|appreciate 
 const CITY = / sloane? | (?:make|turn|switch|change|set|speed up|slow down|skip|dim|brighten)(?: \S+)* (?:night|day|daytime|morning|noon|evening|dusk|dawn|time|traffic|cars|crowd|crowds|sound|music|volume|quality|graphics|picture|lights|clock|city)(?= )| take me (?:to|home|somewhere) | teleport| controls /
 
 /**
- * How the intents after goodbye, thanks, a change to the city and an ask about the person's nature are recognised, in
- * the order they are tried: a greeting only when nothing more specific was asked ('hi, what is your name' asks who
- * they are).
+ * How the intents after goodbye, thanks, what is answered plainly, a change to the city and an ask about the person's
+ * nature are recognised, in the order they are tried: a greeting only when nothing more specific was asked ('hi, what
+ * is your name' asks who they are).
  */
 const INTENT_RES: readonly (readonly [Intent, RegExp])[] = [
   ['who', / (?:who are you|who r u|who s this|who is this|what s your name|whats your name|what is your name|your name|introduce yourself|tell me about yourself|about you|where are you from|where you from|who you are)(?= )/],
@@ -598,24 +601,37 @@ const INTENT_READ = 400
 
 /**
  * What the player seems to want from `text` (Intent); `refused` when the 14A screen does not admit it, `other` when
- * nothing matches. A goodbye is tried first ('thanks, bye' ends the conversation), then thanks unless the line also
- * asks something, their nature included, then a change to the city, then an ask about the person's nature in any of
- * its clauses (natureTalk.ts natureAsk: 'what's your sign', before 'who are you' and their work), then INTENT_RES in
- * its order.
+ * nothing matches. That someone's life may be at stake comes before everything, the screen included, and so do how the
+ * player is and what ails them before the screen (plainTalk.ts CARE_ASKS): the answer is fixed, and nobody in trouble
+ * is told to mind their words. A goodbye is tried next ('thanks, bye' ends the conversation), then thanks unless the
+ * line also asks something, their nature and what is answered plainly included ('thanks, I love you' is thanks all the
+ * same), then what is answered plainly in any of its clauses (plainAsk: 'are you real', before a mention of Sloane, so
+ * 'is Sloane real' is answered), then a change to the city, then an ask about the person's nature in any of its clauses
+ * (natureTalk.ts natureAsk: 'what's your sign', before 'who are you' and their work), then INTENT_RES in its order.
  */
 export function intentOf(text: string): Intent {
   const raw = typeof text === 'string' ? text : ''
-  if (!screen(raw).admissible) return 'refused'
   const head = raw.slice(0, INTENT_READ)
   const t = ` ${normalise(head)} `
+  const clauses = head.split(CLAUSE).map((part) => ` ${normalise(part)} `)
+  const plain = plainAsk(t, ...clauses)
+  if (plain === 'urgent') return plain
+  if (!screen(raw).admissible) return isCareAsk(plain) ? plain : 'refused'
   if (farewell(head, t)) return 'bye'
-  const ask = natureAsk(t, ...head.split(CLAUSE).map((part) => ` ${normalise(part)} `))
-  if (!ask && !ASKS.test(t) && THANKS.test(t)) return 'thanks'
+  const ask = natureAsk(t, ...clauses)
+  if (!ask && (!plain || plain === 'dear') && !ASKS.test(t) && THANKS.test(t)) return 'thanks'
+  if (plain) return plain
   if (CITY.test(t)) return 'city'
   if (ask) return ask
   for (const [intent, re] of INTENT_RES) if (re.test(t)) return intent
   return 'other'
 }
+
+/**
+ * Whether the player's line, read as `intent`, may stand among the turns a model is shown later: never one the 14A
+ * screen refuses, whether it was turned away or, about how they are, answered all the same.
+ */
+export const keepsTurn = (intent: Intent, text: string): boolean => intent !== 'refused' && (!isCareAsk(intent) || screen(text).admissible)
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** The small words people put before a name or after a greeting. */
@@ -708,17 +724,17 @@ export const OPENERS: Readonly<Record<TalkRole, Readonly<Record<Daypart, readonl
   }),
 })
 
-/** What anyone says when the player asks for a change to the city: that is Sloane's to make, by her name. */
+/** What anyone says when the player asks for a change to the city: that is Sloane's to make, called by name. */
 const CITY_LINES: readonly string[] = Object.freeze([
-  "That's Sloane's department. Say her name first, she'll sort it.",
-  'Not my call. Sloane runs that side of things, just ask her.',
-  "Out of my hands. Start with Sloane's name and she'll hear you.",
+  "That's Sloane's department. Say the name first, and it gets sorted.",
+  'Not my call. Sloane runs that side of things. Just say the name.',
+  "Out of my hands. Start with Sloane's name and you'll be heard.",
 ])
 
 /**
  * What a person says without a model, by role and intent, at least three variants each. Slots: {skill}, {skill2}, {a
  * skill} and {a skill2} (with their article) and, for crew alone, {name}. A `refused` line is a neutral deflection: it
- * neither repeats nor answers what was refused.
+ * neither repeats nor answers what was refused. What is answered plainly has its lines in plainTalk.ts.
  */
 export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, readonly string[]>>>> = Object.freeze({
   stranger: Object.freeze({
@@ -741,8 +757,8 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, read
     ]),
     help: Object.freeze([
       "I can't walk with you, I've got my own day. Want {a skill} hand? Ask around for one by name.",
-      'Not much I can do from here. Ask Sloane, she runs things.',
-      "Something to get done? Say Sloane's name first, she'll sort it.",
+      'Not much I can do from here. Ask Sloane, who runs things.',
+      "Something to get done? Say Sloane's name first, then what you want.",
     ]),
     city: CITY_LINES,
     thanks: Object.freeze([
@@ -765,6 +781,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, read
       "I'll leave that one alone. Anything else?",
       "Let's keep it friendly. What else is on your mind?",
     ]),
+    ...PLAIN_LINES.stranger,
   }),
   recruit: Object.freeze({
     greet: Object.freeze([
@@ -783,7 +800,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, read
       'I do {skill}. Sloane sets the jobs, I just turn up.',
     ]),
     help: Object.freeze([
-      "I'm already with you. For a job, tell Sloane and she'll pass it on.",
+      "I'm already with you. For a job, tell Sloane and it'll reach me.",
       'I go where you go. Sloane is the one who hands out work.',
       'Want another {skill} hand? Ask around for one by name.',
     ]),
@@ -808,6 +825,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, read
       "I'll let that one pass. What's the plan?",
       "Let's keep it friendly. What else?",
     ]),
+    ...PLAIN_LINES.recruit,
   }),
   crew: Object.freeze({
     greet: Object.freeze([
@@ -826,7 +844,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, read
       'Whatever {skill} needs doing. Sloane sets the jobs.',
     ]),
     help: Object.freeze([
-      "I'm with you already. For a job, ask Sloane and she'll pass it on.",
+      "I'm with you already. For a job, ask Sloane and it'll come to me.",
       'I stick close. The work itself comes through Sloane.',
       'Short {a skill2} hand? Ask around for one by name.',
     ]),
@@ -851,6 +869,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, read
       "I'll let that pass, boss. What's next?",
       "Let's keep it friendly. Anything else?",
     ]),
+    ...PLAIN_LINES.crew,
   }),
 })
 
@@ -888,8 +907,8 @@ function safe(line: string, who: TalkWho): string {
 /**
  * The intents whose lines take the person's manner (natureTalk.ts mannered), each with the moment its sentences are
  * written for: the small talk and the talk about themselves. What tells the player where to turn (help, a change to
- * the city), a goodbye, a refusal and an answer about their nature are said as written, and a reserved person never
- * leaves out a sentence that names Sloane or says what to ask.
+ * the city), a goodbye, a refusal, an answer about their nature and a plain answer are said as written, and a reserved
+ * person never leaves out a sentence that names Sloane or says what to ask.
  */
 export const MANNERED: ReadonlyMap<Intent, Moment> = new Map<Intent, Moment>([['greet', 'greet'], ['who', 'self'], ['work', 'self'], ['thanks', 'thanks'], ['other', 'other']])
 
@@ -973,9 +992,10 @@ const oneLine = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
 /**
  * The prompt a model is given to answer as `who` (the conversation's system prompt stays the page's own TALK_PROMPT;
- * the persona is all here). The framing says who they are and the rules: plain and brief, a light noir tone, one to
- * three short sentences, no lists, no ACTION line, nothing changed, followed or done for the player (Sloane does that),
- * nothing known of the news or the weather. It is at most PROMPT_MAX characters. Between its two lines goes one line
+ * the persona is all here). The framing says who they are (a character, and a grown adult, so a model never works a
+ * child's age out of their birth year) and the rules: plain and brief, a light noir tone, one to three short sentences,
+ * no lists, no ACTION line, nothing changed, followed or done for the player (Sloane does that), nothing known of the
+ * news or the weather. It is at most PROMPT_MAX characters. Between its two lines goes one line
  * of their nature (natureTalk.ts natureTold, at most NATURE_TOLD_MAX characters): how they lean in three plain words,
  * their year (and that it explains nothing about them), their mind and what moves them. Then what is known about them
  * (`about`, the lines 08_Swarm/shortTerm.ts contextLines gives; whole lines, at most ABOUT_MAX characters), then the
@@ -984,7 +1004,7 @@ const oneLine = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim()
  */
 export function personPrompt(who: TalkWho, about: readonly string[], turns: readonly { readonly who: 'you' | 'them'; readonly text: string }[]): string {
   const frame = [
-    `You are ${who.label}, ${selfLine(who)}, a person in Crimson Noir: Agent City. The person walking through has stopped to talk with you.`,
+    `You are ${who.label}, ${selfLine(who)}, a grown adult and a character in Crimson Noir: Agent City. The person walking through has stopped to talk with you.`,
     natureTold(who.nature),
     `Talk as yourself: plain, brief, a light noir tone, one to three short sentences, no lists. ${limits(who)} Never write an ACTION line. You know nothing of the news or the weather.`,
   ]

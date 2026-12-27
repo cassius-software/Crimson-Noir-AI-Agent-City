@@ -29,9 +29,10 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { FetchLike } from '../../09_Cognition/localCompute.ts'
 import { createMindRouter, type RouterRequest } from '../../09_Cognition/router.ts'
+import { SOFTWARE_LINE } from '../../08_Swarm/plainTalk.ts'
 import type { AnswerRequest, Mind, Piece } from '../operator.ts'
 import {
-  CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
+  CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, modelVoice, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
 } from './voice.ts'
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url))
@@ -156,6 +157,31 @@ test('sloaneChat: a word the 14A screen refuses stops the model and shows nothin
   stop.abort()
   assert.deepEqual(await pending, { kind: 'failed', why: 'stopped' })
   assert.equal(hang.seen.stopped, true)
+})
+
+test('a reply that poses as a human being or a doctor stops the model and the plain line is said instead, Sloane\'s and a passer-by\'s alike', async () => {
+  for (const reply of ["Well, I'm a real person, just like you. I grew up by the lake and I like the quiet.", "Oh, I'm not a robot, friend. I work here every day.", "I'm a doctor, so listen to me now. Take two of these."]) {
+    const parts: string[] = []
+    const m = mindOf(reply)
+    const r = await sloaneChat(m.mind).reply([you('tell me about yourself')], live(), (s) => parts.push(s))
+    assert.deepEqual(r, { kind: 'said', text: SOFTWARE_LINE }, reply)
+    assert.equal(m.seen.stopped, true, 'the model is stopped at the claim')
+    assert.ok(m.seen.pieces < reply.split(' ').length)
+    for (const s of parts) assert.doesNotMatch(s, /real person|robot|a doctor/, 'the claim itself is never shown')
+    const p = mindOf(reply)
+    const turns: PersonTurn[] = [{ who: 'you', text: 'tell me about yourself' }]
+    assert.deepEqual(await personChat(p.mind, () => true).reply('You are Mira.\nMira:', 'Mira', turns, live()), { kind: 'said', text: SOFTWARE_LINE })
+    assert.equal(p.seen.stopped, true)
+  }
+  // Said in the last words, which are whole only once the model has ended: the same.
+  assert.deepEqual(await sloaneChat(mindOf(['Me? ', "I'm ", 'human']).mind).reply([you('what?')], live()), { kind: 'said', text: SOFTWARE_LINE })
+  // One that says what it is, or that it is neither, is the model's to say.
+  for (const reply of ["I'm software, not a person, and glad to talk.", "I'm no doctor, so please ask one."]) {
+    assert.deepEqual(await sloaneChat(mindOf(reply).mind).reply([you('hm?')], live()), { kind: 'said', text: reply })
+  }
+  // A rewording that poses is the script's own line.
+  assert.equal(await modelVoice(mindOf("I'm human, and glad you came.").mind).say('Glad you came.', live()), 'Glad you came.')
+  assert.equal(await modelVoice(mindOf('So glad you came by.').mind).say('Glad you came.', live()), 'So glad you came by.')
 })
 
 test('sloaneChat shows whole words only while it streams: a word cut in pieces is never shown or screened in part', async () => {

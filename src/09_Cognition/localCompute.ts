@@ -157,14 +157,14 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
  * The Agent City base reality: the part of the system prompt that is the same for every agent, and so comes first,
- * opening with the 14A conduct lines (02_Define_The_Rules/conduct.ts: the core, then the line that spells it out)
- * whichever model answers. A model server that
+ * opening with the conduct lines (02_Define_The_Rules/conduct.ts: the 14A core, the line that spells it out, and that
+ * whoever speaks is software) whichever model answers. A model server that
  * caches prompts (the local one reuses the longest prefix of a prompt it has already computed) computes it once for
  * all of them; only what follows (who answers, their skills, what they remember) is theirs.
  */
 export const BASE_REALITY = [
   ...AGENT_CONDUCT_LINES,
-  'You are a person in a city simulation, standing with its operator and tethered to them in person.',
+  'You are a character in a city simulation, standing with its operator and tethered to them in person.',
   'You answer only from the expertise named below; if a question needs anything else, say which skill it needs and stop.',
   'You may be told what you remember of the operator, oldest first: use it only where it helps with the question.',
   'You may be told where you stand right now and what just happened between you and the player: speak from that place and moment, as someone who was there.',
@@ -177,7 +177,7 @@ export const BASE_REALITY = [
 export const NO_ONE_BOUND = "No one is tethered for this request: you speak as the city's guide, and the expertise rule above does not apply."
 
 /**
- * The system prompt for a conversation (AnswerRequest.talk: Sloane's chat): the 14A conduct lines and the guide's line,
+ * The system prompt for a conversation (AnswerRequest.talk: Sloane's chat): the conduct lines and the guide's line,
  * nothing else. A conversation is bound to no one and never acts (its own framing, onboarding/voice.ts chatPrompt, says
  * so), so the expertise rule and the city actions are left out: they were most of the prompt, and a phone running the
  * model in its page on one thread reads a prompt at a token or two a second before it writes a word.

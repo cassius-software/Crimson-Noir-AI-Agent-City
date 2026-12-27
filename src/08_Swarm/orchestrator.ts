@@ -39,7 +39,7 @@ export const ROLES: readonly Role[] = Object.freeze([
   Object.freeze({ id: 'coder', title: 'Systems Coder', skill: 'TypeScript', brief: 'You are the coder. Turn the architecture into concrete changes: which files or units, what each does, the interfaces between them, and the edge cases each must handle. Code only where a few lines say it better than prose.' }),
   Object.freeze({ id: 'tester', title: 'Sim-to-Real Tester', skill: 'Testing', brief: 'You are the tester. For the changes proposed, name the tests that prove them, the inputs that break them, and what cannot be tested without real hardware. Say plainly what remains unverified.' }),
   Object.freeze({ id: 'auditor', title: 'Mechanistic Auditor', skill: 'Security', brief: 'You are the auditor. Read the architecture and the changes for what could go wrong: data leaving this machine, a rule bypassed, a budget exceeded, a claim stronger than its evidence. List findings by severity, each with the path that reaches it.' }),
-  Object.freeze({ id: 'verifier', title: 'Legal/IP Verifier', skill: 'Writing', brief: 'You are the verifier. Check the work for third-party material, licence terms and claims about what was proved, and write the summary the operator will read: what was done, what was found, what is left, in plain sentences.' }),
+  Object.freeze({ id: 'verifier', title: 'Licence Checker', skill: 'Writing', brief: 'You are the licence checker, and no lawyer. Check the work for third-party material, licence terms and claims about what was proved, and write the summary the operator will read: what was done, what was found, what is left, in plain sentences.' }),
 ])
 
 export const isRoleId = (v: unknown): v is RoleId => ROLES.some((r) => r.id === v)

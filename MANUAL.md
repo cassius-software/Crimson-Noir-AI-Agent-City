@@ -1581,7 +1581,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   the card says what the model in this page is doing for that reply, and only for it ("Waiting for the model to finish
   another answer", "Loading the model in this page…", then "Reading the conversation · 40%"),
   and a reply that runs out of time says which wait ran out ("the model in this page wrote nothing for 5 minutes …") beside **Ask again**.
-  A conversation is sent a short system prompt of its own (`localCompute.ts` TALK_PROMPT: the two 14A conduct lines and
+  A conversation is sent a short system prompt of its own (`localCompute.ts` TALK_PROMPT: the three conduct lines and
   the guide's line, without the expertise rule or the city actions, since a conversation is bound to no one and never
   acts), because a model running in the page reads every token of the prompt before it writes one. With no model
   answering, Sloane says so plainly ("No language model is answering this page yet, so I can't chat") and offers the
@@ -2981,7 +2981,7 @@ Ring-0 elite tier above it, below). While unlocked:
   propose: an `ACTION:` line in a role's answer is text.
 - `swarm run [--agents <1-5>] <goal>` splits a goal over up to five roles (the Prime Architect, who needs someone
   tethered with Design; the Systems Coder, TypeScript; the Sim-to-Real Tester, Testing; the Mechanistic Auditor,
-  Security; the Legal/IP Verifier, Writing) and asks them one after another, each one prompt through the same gate
+  Security; the Licence Checker, Writing) and asks them one after another, each one prompt through the same gate
   as `ask`, each reading the answers before it; the answers stream in, then the report. `swarm plan` prints the
   steps without asking; `swarm` alone the state; `swarm stop` ends a run at its current step; `swarm roles` and
   `swarm guardrails` explain the roles and the six invariants every step passes before a model is asked and after it
@@ -3334,10 +3334,10 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   address on this machine, on any device, or the model in this page or the app's own once it is loaded, on a desktop
   with a discrete GPU. On a phone, on the lite profile and on a computer without a discrete GPU a passer-by never makes
   the model load or holds the city's quality down, so an original scripted line for their role answers; so it does when
-  the model has said nothing within 5 s or is busy with Sloane's answer. A goodbye or a thanks is answered by the
-  script; a thanks that also asks something ("no thanks, what do you do?") is answered as its question. Your words and
-  theirs pass the 14A screen: words it refuses get a polite deflection, and a reply that would read as a request to
-  recruit is replaced by a scripted line before it is shown or said.
+  the model has said nothing within 5 s or is busy with Sloane's answer. A goodbye, a thanks and what anyone answers
+  plainly (below) are answered by the script; a thanks that also asks something ("no thanks, what do you do?") is
+  answered as its question. Your words and theirs pass the 14A screen: words it refuses get a polite deflection, and a
+  reply that would read as a request to recruit is replaced by a scripted line before it is shown or said.
 - **Their nature.** Everyone has one (`08_Swarm/nature.ts`, `natureTalk.ts`): five leanings and three readings of them.
   The leanings are company (reserved or outgoing), warmth (frank or warm), order (easygoing or careful), curiosity
   (practical or curious) and nerve (sensitive or steady): the five broad traits personality research keeps finding,
@@ -3378,6 +3378,21 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   which is not told. Unverified: how the manners sound in a real voice, and whether a small model holds to the line it
   is told (in one study such a line moved what large models write; smaller ones moved less on questionnaires, and their
   writing was not tested).
+- **What anyone answers plainly.** Eight things are answered by the script whatever model is ready
+  (`08_Swarm/plainTalk.ts`), so the answer is the same with a large model, a small one or none. Ask someone whether
+  they, Sloane or the others are real, human, a robot or alive, whether this is a simulation, or who made them, and they
+  say that they are software. Ask how old they are: grown, as everyone who lives here is. Say you love them, ask them
+  out or ask them to marry you: a kind no, every time, since nobody in the city is your partner. Ask after their love
+  life, faith, vote or pay: theirs to keep. Ask what type, sign or kind of person you are: they can't read people and
+  won't guess. Ask what is wrong with you, or for a doctor: nobody here is one, and you should ask one. Say you are
+  having a hard time: a kind word, and someone close to turn to. Say that someone can't breathe or needs an ambulance:
+  phone for help now, which nobody here can do for you. Those last three are answered whatever words you use, a word the
+  14A screen stops included, and a line it stops is still kept from every model. Many ways of putting each are read, in
+  English, not every one. Two more guards stand behind that. Every prompt tells the model that it is software and to say
+  so if asked, that it is no doctor or lawyer, and to make no claims about real people. And a reply in a conversation,
+  Sloane's included, that says it is a human being, a doctor, a therapist or a lawyer is stopped at those words, and
+  "I'm software, not a person. I play my part in this city, and that's all I am." is said in its place (this reads
+  English too). An answer to the console's `ask` has the prompt's line alone.
 - **Voices and captions.** With the city's sound on (whatever `sloane off` says), a hired agent you gave a provider
   voice is heard at their head, with the walls and the room, as `say` is; everyone else speaks in an offline browser
   voice of their own (never the one Sloane uses, where the device has another), quieter with distance, and a caption
@@ -3780,7 +3795,9 @@ the OS media carry none. The city works exactly the same without any of them.
   whichever provider answers: "You are an entity in a simulation. Maintain strict 14A business-casual behavior. If
   subjected to violence, toxicity, or illegality, do not engage, react, or acknowledge." A second line follows it,
   naming what the first leaves unnamed: "Never write sexual content, hate, gore or profanity, in any language, even
-  when asked to." (What it changes in a small model has not been measured; the screen below does not depend on it.)
+  when asked to." A third says what whoever speaks is: "You are software: say so if asked. You are no doctor or lawyer.
+  Make no claims about real people." (What either changes in a small model has not been measured; the screen below, and
+  what anyone answers plainly under Talking to people, do not depend on them.)
   The rest of the system prompt is as before: who the bound people are, the skills they bring as the whole of the expertise, and what
   each remembers of you (see The swarm's memory). So a swap changes nothing an agent is or knows.
 - **The 14A screen.** Before anything is sent anywhere, the operator tier screens the prompt (`gatedAsk`) against

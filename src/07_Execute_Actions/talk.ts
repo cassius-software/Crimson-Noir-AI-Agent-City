@@ -46,7 +46,8 @@ import { contextLines } from '../08_Swarm/shortTerm.ts'
 import type { AgentContext } from '../08_Swarm/shortTerm.ts'
 import { blankScan, LINK_OFF, linkStep, TALK_RUN, TALK_SCAN_MS, type TalkEnd, type TalkEye, type TalkLink, type TalkScan } from '../08_Swarm/talkLink.ts'
 import { isNatureAsk } from '../08_Swarm/natureTalk.ts'
-import { ABOUT_MAX, greets, intentOf, lineFor, openerFor, personPrompt, type Intent, type TalkWho } from '../08_Swarm/talkLines.ts'
+import { isPlainAsk } from '../08_Swarm/plainTalk.ts'
+import { ABOUT_MAX, greets, intentOf, keepsTurn, lineFor, openerFor, personPrompt, type Intent, type TalkWho } from '../08_Swarm/talkLines.ts'
 import { bearing, type Bearing, type ListenerPose } from './captions.ts'
 import { addressesSloane, HEARD_MAX } from './onboarding/heard.ts'
 import type { ConciergeOut, ConciergeSpeaker, PersonVoice } from './onboarding/speaker.ts'
@@ -685,9 +686,11 @@ export class TalkController {
     conv.beat = BEAT_MIN_MS + (mix((conv.row * 31 + conv.n) | 0) % BEAT_SPAN_MS)
     this.#push(conv, Object.freeze({ id: ++this.#lineId, who: 'you', text, live: false }))
     const intent = intentOf(text)
-    if (intent !== 'refused') this.#keep(conv, 'you', text)
-    // An ask about their nature is the script's too: a person's sign, mind and drives are facts, and a model may misstate them.
-    if (intent === 'bye' || intent === 'thanks' || intent === 'refused' || isNatureAsk(intent) || this.#ask) this.#script(conv, intent, id, intent !== 'refused')
+    const keep = keepsTurn(intent, text)
+    if (keep) this.#keep(conv, 'you', text)
+    // An ask about their nature is the script's too: a person's sign, mind and drives are facts, and a model may misstate
+    // them. So is what is answered plainly: a model may say it is a human being, a child or a doctor.
+    if (intent === 'bye' || intent === 'thanks' || intent === 'refused' || isNatureAsk(intent) || isPlainAsk(intent) || this.#ask) this.#script(conv, intent, id, keep)
     else this.#askModel(conv, intent, id)
   }
 

@@ -351,7 +351,8 @@ phrase within one sentence and a shield within one clause, lets through the word
 another language uses plainly, and refuses a line it cannot read (a word in a non-Latin script) as `unreadable`. A
 streamed answer is judged only as its words settle, and one stopped mid-way keeps only what was shown, and nothing if that fails read whole. A second conduct line follows the directive's core,
 which stays word for word: "Never write sexual content, hate, gore or profanity, in any language, even when asked
-to." Its effect on the small in-page model is unmeasured.
+to." A third says what whoever speaks is: "You are software: say so if asked. You are no doctor or lawyer. Make no
+claims about real people." The effect of either on the small in-page model is unmeasured.
 ### 8.3 The hot-swap cognition router
 
 **What the directive asked.** "An LLM hot-swap router with the Claude API as the default for testing and a drop-in
