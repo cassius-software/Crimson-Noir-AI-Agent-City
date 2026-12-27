@@ -34,6 +34,7 @@ const safari = (await import(SAFARI)) as {
   pickIphone(listing: unknown, named?: string, below?: number): { name: string; udid: string; ios: string } | null
   safariVersion(ua: unknown): number | null
   sessionUpMs(target: string): number
+  halfMade(why: string): boolean
   cutPage(html: string): string | null
   judgeCut(target: string, probe: unknown, page: unknown): Verdict[]
   deviceSays(ua: unknown): { device: string; webgpu: RegExp; old: RegExp[] }
@@ -763,6 +764,21 @@ test('the tool: Safari through safaridriver on this machine only, the two target
   assert.match(TOOL, /if \(Date\.now\(\) - wanted \+ SESSION_PAUSE_MS >= sessionUpMs\(target\)\) break\n {8}await sleep\(SESSION_PAUSE_MS\)/)
   assert.match(TOOL, /if \(!check\(Boolean\(session\), `\$\{label\}: a Safari session`, /)
   assert.doesNotMatch(TOOL, /i < 4 && !session/, 'not by a count of tries')
+  // A session half made (a try this run gave up on, or a Safari that is paired already) would refuse every later try:
+  // the driver, and Safari in the simulator, are ended before the next one. A refusal in the driver's own time is not one.
+  for (const why of [
+    'The operation was aborted due to timeout',
+    'WebDriver POST /session: session not created: Could not create a session: The Safari instance is already paired with another WebDriver session.',
+  ]) assert.equal(safari.halfMade(why), true, why)
+  for (const why of [
+    'WebDriver POST /session: session not created: Could not create a session: The session timed out while connecting to a Safari instance. The following asynchronous operation timed out: Request creation of a new automation session',
+    'WebDriver POST /session: session not created: Could not create a session: The host application never became ready, unable to create a WebDriver session.',
+    'fetch failed',
+  ]) assert.equal(safari.halfMade(why), false, why)
+  assert.match(TOOL, /\n {8}await sleep\(SESSION_PAUSE_MS\)\n {8}if \(halfMade\(why\)\) await anew\(\)\n/)
+  assert.match(TOOL, /if \(target === 'iphone'\) run\('xcrun', \['simctl', 'terminate', report\.simulator\.udid, 'com\.apple\.mobilesafari'\]/)
+  assert.doesNotMatch(TOOL.slice(TOOL.indexOf('const anew = async'), TOOL.indexOf('const listening = await drive()')), /pkill/, 'Safari on a Mac is not ended there')
+  assert.match(TOOL, /path === '\/session' \? SESSION_TRY_MS : 280_000\)/)
 })
 
 test('iphone.yml: Safari on both Macs and in the Simulator, GitHub\'s own actions only, read-only, and no way to pass unseen', () => {

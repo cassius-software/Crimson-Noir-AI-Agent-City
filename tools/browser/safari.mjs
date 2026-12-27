@@ -343,8 +343,8 @@ export class Driver {
   constructor(base) { this.base = base; this.id = null }
   async call(method, path, body) {
     // A deadline on every call: a driver that hangs must not hold the run past its own timeouts (script and page load
-    // are 120 s; a session in a simulator that is still starting takes longer than either).
-    const res = await fetch(`${this.base}${path}`, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(path === '/status' ? 5_000 : 280_000) })
+    // are 120 s; a session has its own, SESSION_TRY_MS).
+    const res = await fetch(`${this.base}${path}`, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(path === '/status' ? 5_000 : path === '/session' ? SESSION_TRY_MS : 280_000) })
     const text = await res.text()
     let data
     try { data = JSON.parse(text) } catch { throw new Error(`WebDriver ${method} ${path}: ${res.status} ${text.slice(0, 300)}`) }
@@ -911,6 +911,21 @@ export const sessionUpMs = (target) => (target === 'iphone' ? 600_000 : 60_000)
 /** The pause between two tries for a session, ms. */
 const SESSION_PAUSE_MS = 15_000
 
+/**
+ * How long one try for a session may go unanswered, ms. In 149 runs of the simulator's two legs in December 2026 a try
+ * that got a session took 51 s at the most, and one that was refused 107 s. The one try that took longer had still not
+ * been answered after 280 s.
+ */
+const SESSION_TRY_MS = 150_000
+
+/**
+ * Pure. Whether a try for a session ended with one half made: this run gave up waiting for the answer (the fetch's own
+ * deadline), or Safari says it is paired with a session already. The driver or Safari then holds a session whose number
+ * this run never got and cannot end, and refuses every later try: the one run in those 149 that got no session was
+ * told so twelve times in a row. Both are ended and started again (start's `anew`).
+ */
+export const halfMade = (why) => /aborted due to timeout|already paired with another WebDriver session/i.test(why)
+
 /** How long the cut page gets to show the watchdog's card, ms: the page has only to load, and then it shows at once. */
 const CUT_MS = 120_000
 
@@ -1229,18 +1244,36 @@ async function main() {
    * session is never excused: nothing of this run has touched the GPU by then.
    */
   const start = async (label, afterWork = false) => {
-    const proc = spawn('safaridriver', ['--port', String(port)], { stdio: ['ignore', 'inherit', 'inherit'] })
-    driverProcess = proc
     let driverGone = null
-    proc.on('exit', (code) => { driverGone = code ?? -1 })
-    proc.on('error', (e) => { driverGone = e.message })
-    // The driver answers /status once it listens. Beside a simulator that has just started, on a Mac still busy with
-    // it, that has taken most of a minute: three minutes are allowed, by the clock and not by the count of tries.
-    let listening = false
-    const asked = Date.now()
-    while (!listening && driverGone === null && Date.now() - asked < DRIVER_UP_MS) {
-      try { await driver.call('GET', '/status'); listening = true } catch { await sleep(500) }
+    // Starts a safaridriver and waits until it answers /status, which it does once it listens. Beside a simulator that
+    // has just started, on a Mac still busy with it, that has taken most of a minute: three minutes are allowed, by the
+    // clock and not by the count of tries.
+    const drive = async () => {
+      driverGone = null
+      const proc = spawn('safaridriver', ['--port', String(port)], { stdio: ['ignore', 'inherit', 'inherit'] })
+      driverProcess = proc
+      proc.on('exit', (code) => { if (driverProcess === proc) driverGone = code ?? -1 })
+      proc.on('error', (e) => { if (driverProcess === proc) driverGone = e.message })
+      const asked = Date.now()
+      while (driverGone === null && Date.now() - asked < DRIVER_UP_MS) {
+        try { await driver.call('GET', '/status'); return true } catch { await sleep(500) }
+      }
+      return false
     }
+    // After a session half made (halfMade): the driver is ended, Safari in the simulator with it, and a new driver
+    // started. Safari on a Mac is left alone here: only --fresh-safari may end that one.
+    const anew = async () => {
+      const old = driverProcess
+      driverProcess = null
+      const ended = new Promise((r) => { old.once('exit', r) })
+      old.kill()
+      await Promise.race([ended, sleep(5_000).then(() => old.kill('SIGKILL'))])
+      if (target === 'iphone') run('xcrun', ['simctl', 'terminate', report.simulator.udid, 'com.apple.mobilesafari'], { ms: 60_000 })
+      const up = await drive()
+      console.log(`${label}: a session half made stood in the way: safaridriver ${target === 'iphone' ? 'and Safari in the simulator were' : 'was'} ended, and a new driver ${up ? 'listens' : 'does not listen'}`)
+    }
+    const asked = Date.now()
+    const listening = await drive()
     const took = `${Math.round((Date.now() - asked) / 1000)} s`
     if (!check(listening, `${label}: safaridriver listens`, listening ? `after ${took}` : `it ${driverGone === null ? `never answered in ${took}` : `stopped (${driverGone})`}; sudo safaridriver --enable turns remote automation on`)) return null
     let session = null
@@ -1257,6 +1290,7 @@ async function main() {
         console.log(`${label}: no Safari session at try ${tries}, after ${Math.round((Date.now() - t0) / 1000)} s (${why.slice(0, 240)})`)
         if (Date.now() - wanted + SESSION_PAUSE_MS >= sessionUpMs(target)) break
         await sleep(SESSION_PAUSE_MS)
+        if (halfMade(why)) await anew()
       }
     }
     const asking = `${tries} ${tries === 1 ? 'try' : 'tries'} over ${Math.round((Date.now() - wanted) / 1000)} s`
