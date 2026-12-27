@@ -142,9 +142,11 @@
  *   models/. The visit is audited as inpage's is: every request stays in blob:, data: or the page's own origin (but for
  *   Sloane's look for a model server on this machine), no socket is opened and no security message logged. Then a fresh
  *   browser gets it by itself whole: kept, said in a toast, loaded, and answering Sloane with the provider left at
- *   auto. Then, in a fresh browser, the model with one byte flipped: the page's own try says in a toast that its
- *   SHA-256 differs and keeps nothing (no model, and no part), the card says why and offers the button, and with the
- *   right file back the same button keeps it;
+ *   auto. There, what she does without a model: a note she is asked to keep is in the page's storage, is read back
+ *   after a reload and is erased from her Help, and "How many people are in the city?" is answered with the HUD's own
+ *   count (this model can only say the letter a). Then, in a fresh browser, the model with one byte flipped: the page's
+ *   own try says in a toast that its SHA-256 differs and keeps nothing (no model, and no part), the card says why and
+ *   offers the button, and with the right file back the same button keeps it;
  * - launcher: the model the NixOS package's launcher serves beside its page (tools/web/launch.mjs, tools/nix/model.nix,
  *   App.tsx launcherSource): the launcher's own server, a model folder laid out as the package lays it, the page with
  *   APP_MODEL's pin swapped for the tiny model's. Opened without models=1 it asks nothing under models/; opened with it,
@@ -4361,6 +4363,11 @@ const SCENARIOS = {
         const recalled = await talkToSloane(r, url, `(() => { const t = ${SLOANE_TALK}; return t.state !== null && t.state !== 'waiting' && t })()`, 'what do you remember about me?')
         check(recalled.card?.state === 'said' && recalled.card.line.includes(`You asked me to remember: "${SLOANE_NOTE}".`) && recalled.card.line.endsWith('My notes stay on this device; say "forget everything" and they are gone.'),
           'sitemodel: after a reload "what do you remember about me?" is answered from the kept note', `${recalled.card?.state}: ${(recalled.card?.line ?? '').slice(0, 200)}${recalled.notes.length ? `; ${recalled.notes.join('; ')}` : ''}`)
+        // A plain question about the city: the page answers it with the HUD's own count, in words this model has none of.
+        const count = await r.eval(`window.__SIM__.snapshot().process.pedestrians.toLocaleString('en-US')`)
+        const counted = await nextTurn(r, 'How many people are in the city?', 'in the city right now')
+        check(counted?.state === 'said' && counted.line === `There are ${count} people in the city right now.`,
+          'sitemodel: "How many people are in the city?" is answered from the screen, with the count the HUD shows and no model asked', `the HUD's ${count}; ${counted?.state}: ${(counted?.line ?? '').slice(0, 120)}${counted?.note ? `; ${counted.note}` : ''}`)
         // Her Help offers to erase it: one click, the note is gone from storage and she says so.
         await r.tap('Escape', 'Escape', 27)
         const helpChip = await clickOn(r, '[data-concierge="chip-controls"]', 15_000)

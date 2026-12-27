@@ -957,7 +957,7 @@ test('App: the card gets Sloane\'s conversation, the picker, the browser\'s refu
   // What she keeps of the person between visits: one ledger for the page, this visit noted once the mind stands, and
   // her chat handed the screen, the ledger and the name the profile holds now (never a name read at boot).
   assert.match(src, /const \[sloaneMemory\] = useState\(\(\) => createAcquaintance\(\)\)/)
-  assert.match(src, /sloaneMemory\.visit\(\)\n\s*setSloaneTalk\(sloaneChat\(mind, \(\) => local\.settings\(\)\.provider !== 'scripted', 'city', \{ screen: onScreen, memory: sloaneMemory, name: \(\) => profileRef\.current\?\.name \?\? '' \}\)\)/)
+  assert.match(src, /sloaneMemory\.visit\(\)\n\s*setSloaneTalk\(sloaneChat\(mind, \(\) => local\.settings\(\)\.provider !== 'scripted', 'city', \{ screen: onScreen, memory: sloaneMemory, name: \(\) => profileRef\.current\?\.name \?\? '', away: \(\) => speaker\.saysAway\(\) \}\)\)/)
   assert.match(src, /useEffect\(\(\) => \{\n\s*profileRef\.current = profile\n\s*\}, \[profile\]\)/)
   assert.match(src, /remembers=\{sloaneMemory\.holds\}/, 'her card offers to erase it')
   assert.match(src, /setHud\(s\)\n\s*hudRef\.current = s\n/, 'the same snapshot React sees')

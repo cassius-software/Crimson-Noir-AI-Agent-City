@@ -118,8 +118,8 @@ export interface CityCount {
 /**
  * The city's counts in the list's one order, each with its words: the people in the city and the vehicles in the
  * streets, then three counts that are parts of those people: who waits at lights, who is on a crosswalk, and who is
- * at work indoors (left out where the region has none to count). The block, the line said in place of a guess, the check's allowed figures and any card
- * that shows the city's numbers read this list and no other.
+ * at work indoors (left out where the region has none to count). The page's answers, the check's allowed figures and
+ * any card that shows the city's numbers read this list and no other.
  */
 export function cityCounts(n: ScreenNow): readonly CityCount[] {
   return [

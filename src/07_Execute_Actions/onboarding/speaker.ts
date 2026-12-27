@@ -8,8 +8,9 @@
  * through a gateway on it, which never gets a line that holds what she keeps of the person; the audio is placed at the
  * player's own head by the soundscape, so Sloane is in the earbuds, not on the street), else the browser's own speech
  * synthesis in one of its offline voices only (a voice the browser would fetch from a network service is never used:
- * the page is air-gapped), shaped by Sloane's voice profile (08_Swarm/roster.ts `velvet`). Neither tier is a neural voice bundled with the page: the page carries no model, so
- * the browser tier sounds like the operating system's voices and no better, and says so in the console (`sloane`).
+ * the page is air-gapped), shaped by Sloane's voice profile (08_Swarm/roster.ts `velvet`). Neither tier is a neural
+ * voice bundled with the page: the page carries no model, so the browser tier sounds like the operating system's voices
+ * and no better, and says so in the console (`sloane`).
  * Sloane speaks only while the city's sound is on and the switch is on (kept between visits); nothing is said while
  * the sound is off, and a line stops the moment the next one starts or its signal aborts. Pure where it can be: the
  * tier choice, the voice pick and the settings are functions a Node test runs; only `ConciergeSpeaker` touches the

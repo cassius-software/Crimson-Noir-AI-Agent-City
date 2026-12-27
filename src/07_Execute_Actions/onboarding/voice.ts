@@ -507,7 +507,8 @@ async function converse(
         ctl.abort(new Error('the 14A screen stopped the reply'))
         return
       }
-      // Held to the screen: a number at the very end may still be growing, so it is neither judged nor shown yet.
+      // Held to the screen: a figure whose clause is still open may be growing, or not have said yet what it counts,
+      // so it is neither judged nor shown until the clause is whole (screenNow.ts settled).
       const sure = ground ? settled(words) : words
       stray = ground?.stray(sure) ?? null
       if (stray !== null) {
