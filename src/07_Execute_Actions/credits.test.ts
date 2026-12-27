@@ -104,6 +104,14 @@ test('the card prints every line with its address as words and links nowhere, cl
   assert.match(card, /window\.addEventListener\('keydown', guard, true\)/)
   assert.match(card, /window\.removeEventListener\('keydown', guard, true\)/)
   assert.match(card, /document\.exitPointerLock\(\)/)
+  // The focus stays with it: Tab does not leave its one control, what asks for the focus behind it waits until it goes,
+  // and a press on its words focuses the card, so that a copy of them is no key for the page to swallow.
+  assert.match(card, /if \(e\.key !== 'Tab' && inside\(e\.target\)\) return\n/)
+  assert.match(card, /document\.addEventListener\('focusin', hold, true\)/)
+  assert.match(card, /document\.removeEventListener\('focusin', hold, true\)/)
+  assert.match(card, /if \(e\.target instanceof Element\) next = e\.target\n\s+close\.current\?\.focus\(\)/)
+  assert.match(card, /if \(next instanceof HTMLElement && next\.isConnected\) next\.focus\(\{ preventScroll: true \}\)/)
+  assert.match(card, /<div tabIndex=\{-1\} className="noir-glass-card /)
   assert.match(card, /data-credits="close"/)
   const app = readFileSync(new URL('src/App.tsx', root), 'utf8')
   assert.match(app, /useState\(\(\) => creditsAsked\(window\.location\.search\)\)/)

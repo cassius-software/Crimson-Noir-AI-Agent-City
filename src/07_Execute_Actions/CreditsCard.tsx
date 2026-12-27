@@ -26,17 +26,34 @@ export function CreditsCard({ credits, onClose }: { credits: Credits; onClose():
   usePadNav(root)
 
   // The card has the keyboard while it is open: Esc puts it away, and a key meant for anything outside it (the
-  // city's walk, a shortcut) stops here, captured before the city's own handlers hear it. Keys inside the card (Tab,
-  // Enter on the button, a copy of selected words) do what they do, and stop at the card on their way back up.
+  // city's walk, a shortcut) stops here, captured before the city's own handlers hear it. Close is the card's one
+  // control, so Tab stays on it; a copy of selected words does what it does. Something behind the card may ask for the
+  // focus while it is open (Sloane's name field does as the city comes up, and Tab and Enter would do nothing from
+  // there): it waits, and has it when the card goes, else what had it before the card does.
   useEffect(() => {
     if (document.pointerLockElement) document.exitPointerLock()
+    let next = document.activeElement
     close.current?.focus()
+    const inside = (t: EventTarget | null): boolean => t instanceof Node && root.current !== null && root.current.contains(t)
     const guard = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return }
-      if (!(e.target instanceof Node && root.current?.contains(e.target))) { e.preventDefault(); e.stopPropagation() }
+      if (e.key !== 'Tab' && inside(e.target)) return
+      e.preventDefault()
+      e.stopPropagation()
+      close.current?.focus()
+    }
+    const hold = (e: FocusEvent): void => {
+      if (inside(e.target)) return
+      if (e.target instanceof Element) next = e.target
+      close.current?.focus()
     }
     window.addEventListener('keydown', guard, true)
-    return () => window.removeEventListener('keydown', guard, true)
+    document.addEventListener('focusin', hold, true)
+    return () => {
+      window.removeEventListener('keydown', guard, true)
+      document.removeEventListener('focusin', hold, true)
+      if (next instanceof HTMLElement && next.isConnected) next.focus({ preventScroll: true })
+    }
   }, [onClose])
 
   return (
@@ -50,7 +67,8 @@ export function CreditsCard({ credits, onClose }: { credits: Credits; onClose():
       className="ui-zoom fixed inset-0 z-[10002] flex items-center justify-center bg-black/80 font-noir-text text-sm"
       style={SAFE_PADDING}
     >
-      <div className="noir-glass-card max-h-full w-full max-w-xl overflow-y-auto overscroll-contain rounded-noir-panel p-4 sm:p-6">
+      {/* Focusable by a press alone, so words selected in it can be copied: the keys then belong to the card, not the page. */}
+      <div tabIndex={-1} className="noir-glass-card max-h-full w-full max-w-xl overflow-y-auto overscroll-contain rounded-noir-panel p-4 outline-none sm:p-6">
         <div className="mb-2 flex items-start justify-between gap-3">
           <h1 id={title} className="text-lg font-semibold leading-snug">{credits.title}</h1>
           <button ref={close} type="button" data-credits="close" onClick={onClose} className={`${BUTTON} noir-button`}>Close</button>

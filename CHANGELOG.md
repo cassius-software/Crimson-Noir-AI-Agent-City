@@ -62,7 +62,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
-
 - **A credits card for the map's data, in every build.** The surveyed region is built from open government data,
   and each of its three licences (the Open Government Licence of Ontario, of Canada and of Toronto) asks for its
   attribution statement and a link to the licence; no screen showed them before. The card (`CreditsCard.tsx`, its
@@ -72,10 +71,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   read or copy, never as a link: the page names no address off this machine, so its network lock stays whole. On
   the generated metropolis and the procedural city the card gives their own lines first and the same three statements
   after them, because every build carries the surveyed region whatever map it opens on. It opens from `?credits` and
-  from "Map credits" at the end of the welcome card's fine print, holds the keyboard while open and closes on Esc. The
-  real-name scan takes out exactly the three licence statements and nothing else. `credits.test.ts` (4) is new; in a
-  browser the card showed the three statements and their addresses as selectable words, with no link, Esc put it
-  away, and no key reached the city while it was open.
+  from "Map credits" at the end of the welcome card's fine print, holds the keyboard and the focus while open, and
+  closes on Esc and its button. The real-name scan takes out exactly the three licence statements and nothing else.
+  `credits.test.ts` (4) is new. In a browser the card showed the three statements and their addresses on all three
+  maps, with no link; an address selected with the mouse was copied; the focus stayed on the card as the city came up
+  behind it; and Esc and Enter put it away.
 
 ### Changed
 
