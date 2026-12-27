@@ -231,6 +231,41 @@ a bounty once: 1, 2, 3, 5, 8, 12 or 20 payouts at the level the operator has the
 earns once a minute at most, so its last mark is more than thirteen hours of using it, and the card always says how
 far the next one is.
 
+**A board that stands still.** The three jobs may all ask for what a player does not do: drives and checks in Piloting,
+of someone who only walks. Nothing would tell them, and the work would stop. So the keeper's listener counts the
+checks in a row that moved none of the three (`progress.ts` `stillAfter`), and at six says once, on every screen, that
+a job can be swapped for nothing. In one visit it says it again only after a job has moved. It swaps nothing itself:
+the player may be saving a job for later.
+
+### How fast it goes
+
+`progressPace.test.ts` plays the city through the page's own keeper and the distance rule, on a clock of its own. What
+its three players do is assumed: a driver keeps the posted limit less a quarter for lights and corners (30 km/h over the
+ground), walks and runs at the city's own speeds, and earns by the car's door, a word with someone near, the clock and
+an arrival as each comes round. The rules, the dice and the odds are the product's. An hour each of a thousand such
+players, over a thousand seeds:
+
+| | Drives and walks | Plays the whole city | Only walks, and swaps when told |
+|---|---|---|---|
+| The first job is done after | 2 minutes | 2 minutes | 2.5 minutes |
+| Something pays, times in the hour | 45 | 57 | 39 |
+| Half the waits between are at most | 61 s | 60 s | 61 s |
+| Nine in ten are at most | 151 s | 121 s | 180 s |
+| The longest wait of a usual hour | 4 minutes | 3 minutes | 4 minutes |
+| Jobs done in the hour | 22 | 23 | 9 |
+| Level at the end of it | 4 | 6 | 3 |
+| Credits from checks / surprises / the run / jobs / marks | 44 / 9 / 6 / 37 / 4 % | 54 / 11 / 7 / 26 / 2 % | 52 / 11 / 7 / 21 / 9 % |
+
+On foot without a swap, nine in ten finished no job at all in their second hour; told, and swapping, half of them
+finished six or more. That is what the word above is for.
+
+Half of them had reached level 20 within four hours of the whole city, and within six of driving and walking. From
+there the jobs and the marks go on, and the credits pile up faster than the shops and the homes can take them: the
+dearest thing for sale is a home at 4.5 million, and a long use for credits is still to be built.
+
+These are simulated players. They show that no stretch of play goes unpaid for long, not that the pace feels right,
+which only people can say.
+
 ### One rule: counts, never clocks
 
 Everything above moves when the operator does something and waits when they stop. There is no daily reward, no

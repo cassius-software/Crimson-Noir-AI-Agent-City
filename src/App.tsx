@@ -136,7 +136,7 @@ import { ROOM, toWorld } from './01_Initialize_World/interiors.ts'
 import { yawFacing } from './07_Execute_Actions/head.ts'
 import { MAX_WALK_MS } from './07_Execute_Actions/scriptedWalk.ts'
 import {
-  cueLabel, cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, surpriseToast, workCueOf, workToast, worthCue, worthWork,
+  cueLabel, cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, stillAfter, stillToast, surpriseToast, workCueOf, workToast, worthCue, worthWork,
   type ProgressCue, type WorkCue,
 } from './07_Execute_Actions/progress.ts'
 import { agentBridge, identityLine, Roster, voiceProfile } from './08_Swarm/roster.ts'
@@ -1774,6 +1774,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     let cue: ProgressCue | null = null
     /** The last job done or mark reached (progress.ts workCueOf), set and read the same way, for the HUD's line. */
     let work: WorkCue | null = null
+    /** How many checks in a row have moved none of the three jobs (progress.ts stillAfter), for the one toast that says a job can be swapped. */
+    let still = 0
     /** The answer streaming in from the local model, for the HUD (null when none is). */
     let answering: { thinking: number; tail: string } | null = null
     /** The city router's model kept in this page (inPage.ts), shut down with the city; null until the engine is up. */
@@ -2131,6 +2133,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             e.workCue(done?.title)
             if (done) e.toast(done.title, done.body)
           }
+          // A board that asks for what this player does not do is said once, with the way out of it.
+          const was = still
+          still = stillAfter(was, c, news)
+          const swap = stillToast(was, still)
+          if (swap) e.toast(swap.title, swap.body)
         })
         unearn = earnFromRecruiter(pageProgress(), r)
         // The opt-in network client (10_Network/netClient.ts): built over the page's own socket constructor, never

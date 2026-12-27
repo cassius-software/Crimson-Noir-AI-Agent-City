@@ -196,7 +196,10 @@ test('App: one keeper listener cues every success and is taken back on a halt an
   assert.match(listener, /\n\s+const surprise = surpriseToast\(c\)\n\s+if \(surprise\) e\.toast\(surprise\.title, surprise\.body\)\n\s+\}\n/, 'a find or a windfall is toasted, inside the same guard, in finished words (progress.ts surpriseToast, tested there)')
   // The work that repeats, on the same listener: the job in hand for the HUD from every step, and a job done or a
   // mark reached cued and toasted once, outside the check's guard, since a stretch driven or walked is no check.
-  assert.match(listener, /\n {10}work = workCueOf\(news, at, work\)\n {10}if \(worthWork\(news\)\) \{\n\s+const done = workToast\(news\)\n\s+e\.workCue\(done\?\.title\)\n\s+if \(done\) e\.toast\(done\.title, done\.body\)\n {10}\}$/)
+  assert.match(listener, /\n {10}work = workCueOf\(news, at, work\)\n {10}if \(worthWork\(news\)\) \{\n\s+const done = workToast\(news\)\n\s+e\.workCue\(done\?\.title\)\n\s+if \(done\) e\.toast\(done\.title, done\.body\)\n {10}\}\n/)
+  // And a board that stands still under this player's checks, said once with the way out (progress.ts stillAfter and stillToast, tested there).
+  assert.match(listener, /\n {10}const was = still\n {10}still = stillAfter\(was, c, news\)\n {10}const swap = stillToast\(was, still\)\n {10}if \(swap\) e\.toast\(swap\.title, swap\.body\)$/)
+  assert.match(EFFECT, /^ {4}let still = 0$/m, 'a plain variable beside the cues')
   assert.equal(count(APP_CODE, /workToast\(/g), 1)
   assert.equal(count(APP_CODE, /e\.workCue\(/g), 1)
   assert.match(EFFECT, /^ {8}e\.onTravel = \(deed, metres\) => pageProgress\(\)\.travel\(deed, metres\)$/m, 'the engine\'s own metres reach the keeper, which counts them for the jobs')

@@ -224,7 +224,8 @@
  *   nobody, the d-pad reaches a Train button and the south button presses it without boarding the car in reach, the
  *   focus moves on to the next skill's Train, a second press trains that one and leaves the focus on the card, and
  *   the east button closes it and hands the pad back; Reroll spends the hero point and the card says why there is no
- *   second; then as a phone a tap on the resting header wakes it and opens nothing (the quiet screen), a tap on the
+ *   second; what another tab of the city saves (a frame of the same site stands in for it) is on the card as it is
+ *   saved; after six checks that move none of the three jobs a toast says one can be swapped; then as a phone a tap on the resting header wakes it and opens nothing (the quiet screen), a tap on the
  *   lit header opens the card whole on the screen, a tap trains a skill and gives the focus back to the card, Done
  *   closes it, the Menu's Progress item opens it again, and turned upright it is still whole with Done in reach;
  * - quiet: the quiet screen (07_Execute_Actions/idleFade.ts): on a phone held upright at 360 by 552, left alone, the
@@ -284,6 +285,8 @@ import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifest
 import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
 import { ACCESS_KEY } from '../../src/07_Execute_Actions/access.ts'
 import { FADE, FADE_GROUPS } from '../../src/07_Execute_Actions/idleFade.ts'
+import { AT, seal } from '../../src/02_Define_The_Rules/progression.ts'
+import { JOB } from '../../src/02_Define_The_Rules/grind.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DIST = join(ROOT, 'dist', 'index.html')
@@ -563,6 +566,11 @@ const NEW_OPERATOR = newOperator(365)
 const LUCKY_OPERATOR = newOperator(6448)
 /** The card scenario's operator: the luck scenario's dice (the first check a plain success), with two skill increases to spend. */
 const CARD_OPERATOR = newOperator(6448, 2)
+/**
+ * Six lines at the console that earn in six skills, none of them Piloting, each with the skill's name as the check's line
+ * has it. The clock last: the scenario's first check was in Optics and cinema, and a skill rests a minute.
+ */
+const STILL_LINES = [['ping go', 'Swarm command'], ['noir print(2 + 3);', 'Computers'], ['act log verify', 'Cyber security'], ['look top 3', 'Architecture and commerce'], ['sloane say hello', 'Acoustics and voice'], ['time 12', 'Optics and cinema']]
 
 /**
  * Sloane's card put away to her chip, as a visitor who wants the city does: Skip, then the card's Close. Her name card
@@ -6111,11 +6119,12 @@ const SCENARIOS = {
    * back; from a pad, the menu's Progress item opens it, a stick scrolls it and moves nobody, the d-pad reaches a
    * Train button and the south button presses it without boarding the car in reach, the focus moves on to the next
    * skill's Train (never to a button that does something else), a second press trains that one and leaves the focus
-   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point; and what another
-   * tab of the city saves is on the card as it is saved, with this tab's next change made on it. As a phone: a
-   * tap on the header at rest (the quiet screen) wakes it and opens nothing, a tap on the lit header opens the card
-   * whole on the screen on its side and upright, a tap trains a skill and gives the focus back to the card, Done
-   * closes it and the Menu's Progress item opens it again.
+   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point; what another
+   * tab of the city saves is on the card as it is saved, with this tab's next change made on it; and after six checks
+   * that move none of the three jobs a toast says that one can be swapped. As a phone: a tap on the header at rest
+   * (the quiet screen) wakes it and opens nothing, a tap on the lit header opens the card whole on the screen on its
+   * side and upright, a tap trains a skill and gives the focus back to the card, Done closes it and the Menu's
+   * Progress item opens it again.
    */
   async card(chrome, origin) {
     const KEY = 'civic-simulation:progress:v1'
@@ -6311,17 +6320,44 @@ const SCENARIOS = {
       // page's next swap, of another job, keeps what the other tab had.
       const TITLE = (i) => `(document.querySelector('[data-progress-card] [data-job="${i}"] [data-title]')?.textContent ?? '')`
       const boardWords = () => p.eval(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words.slice(43, 46) } catch { return null } })()`)
+      const saveElsewhere = (text) => p.eval(`(() => { const f = document.createElement('iframe'); f.hidden = true; document.body.append(f); f.contentWindow.localStorage.setItem('${KEY}', ${JSON.stringify(text)}); setTimeout(() => f.remove(), 2000); return true })()`)
       const theirs = await p.eval(`localStorage.getItem('${KEY}')`)
       const [w0, t0, t1] = [await boardWords(), await p.eval(TITLE(0)), await p.eval(TITLE(1))]
       const swapped1 = again && !!(await clickOn(p, '[data-progress-card] [data-job="1"] [data-action="swap"]', 10_000)) && await p.waitFor(`${TITLE(1)} !== ${JSON.stringify(t1)}`, 10_000).then(() => true, () => false)
       const w1 = await boardWords()
-      await p.eval(`(() => { const f = document.createElement('iframe'); f.hidden = true; document.body.append(f); f.contentWindow.localStorage.setItem('${KEY}', ${JSON.stringify(theirs)}); setTimeout(() => f.remove(), 2000); return true })()`)
+      await saveElsewhere(theirs)
       const heard = swapped1 && await p.waitFor(`${TITLE(1)} === ${JSON.stringify(t1)}`, 10_000).then(() => true, () => false)
       const c4 = await card(p)
       const swapped0 = heard && !!(await clickOn(p, '[data-progress-card] [data-job="0"] [data-action="swap"]', 10_000)) && await p.waitFor(`${TITLE(0)} !== ${JSON.stringify(t0)}`, 10_000).then(() => true, () => false)
       const w2 = await boardWords()
       check(heard && w1?.[1] !== w0?.[1] && /^No check yet this visit\./.test(c4?.last[0] ?? '') && c4.reroll === null && swapped0 && w2?.[0] !== w0?.[0] && w2?.[1] === w0?.[1] && w2?.[2] === w0?.[2],
         `card: what another tab of the city saves is on the card as it is saved, and this tab's next change is made on it: one record for both`, `swapped ${swapped1}, heard ${heard}, then swapped ${swapped0}; board words ${JSON.stringify([w0, w1, w2])}; ${brief(c4)}`)
+
+      // A board that stands still (progress.ts stillAfter): the other tab saves once more, with three long jobs that only
+      // driving, walking and checks in Piloting move. Six checks in other skills follow at the console, and the sixth
+      // brings the one toast that says a job can be swapped; the five before it do not.
+      const mine = JSON.parse(await p.eval(`localStorage.getItem('${KEY}')`)), stuck = Int32Array.from(mine.words)
+      stuck.set([(JOB.drive + 1) | (2 << 4), (JOB.walk + 1) | (2 << 4), (JOB.practice + 1) | (2 << 4) | (1 << 6), 0, 0, 0], AT.jobs)
+      seal(stuck)
+      await saveElsewhere(JSON.stringify({ ...mine, words: [...stuck] }))
+      const stood = await p.waitFor(`${TITLE(0)} === 'Drive 5,000 m' && ${TITLE(1)} === 'Walk 1,500 m' && ${TITLE(2)} === 'Make 8 checks in Piloting'`, 10_000).then(() => true, () => false)
+      await p.tap('Escape', 'Escape', 27)
+      const console_ = await isAway(p) && await p.openConsole()
+      const SWAP_TOAST = `(() => { const t = [...document.querySelectorAll('[data-hud="panel"]')].find((e) => e.firstElementChild?.textContent === 'Your jobs can be swapped'); return t && t.lastElementChild.textContent })()`
+      const said = [], early = []
+      for (const [line, skill] of STILL_LINES) {
+        if (!console_) break
+        if (said.length === STILL_LINES.length - 1) early.push(await p.eval(SWAP_TOAST))
+        // Three checks a round of six seconds, and one a minute in a skill: a line that earned nothing is typed again.
+        let out = null
+        for (let i = 0; i < 9 && !out; i++) out = await p.command(line, new RegExp(`^ *${skill}: \\d+`, 'm'), 8_000)
+        if (out) said.push(skill)
+      }
+      const swapToast = console_ ? await p.waitFor(SWAP_TOAST, 15_000).catch(() => null) : null
+      const boardAfter = await p.eval(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words.slice(43, 49) } catch { return null } })()`)
+      check(stood && said.length === STILL_LINES.length && early.length === 1 && early[0] == null && swapToast === 'Your last 6 checks moved none of the three. Swap on your progress card gives another kind, at no cost.' && JSON.stringify(boardAfter) === JSON.stringify([...stuck.slice(AT.jobs, AT.jobs + 6)]),
+        `card: after six checks that moved none of the three jobs, a toast says once that a job can be swapped`, `board ${stood}, console ${console_}, checks in ${said.join(', ')}; before the sixth ${JSON.stringify(early)}, after it ${JSON.stringify(swapToast)}; ${JSON.stringify(boardAfter)}`)
+      p.saveTranscript('card')
       const errs = (await p.snap()).errors
       check(errs.length === 0, 'card: the engine recorded no error', errs.join(' | ').slice(0, 300))
       p.health('card')

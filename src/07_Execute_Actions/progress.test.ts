@@ -32,7 +32,7 @@ import { PROGRESS_KEY, PROGRESS_SET_ASIDE_KEY, saveProgress } from '../05_Observ
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
   CREDITS_TERMS, HUD_CUE_MS, RECORD_TERMS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, followTabs, foundWords, grouped, hudProgress,
-  jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines,
+  STILL_CHECKS, jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, stillAfter, stillToast, surpriseToast, tableLines,
   workBrief, workCueOf, workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
 } from './progress.ts'
 import { run, type CommandResult } from './terminal/commands.ts'
@@ -1236,6 +1236,50 @@ test('what a step of the work came to, in words: under a check at the console, o
   const lines = checkLines({ ...c, degree: FAILURE, xp: 0, credits: 0 }, 1, mark)
   assert.deepEqual(lines.slice(-2), ['  mark II in Piloting (25 checks made in it): +300 credits', '  progress reroll spends a hero point on this check'])
   assert.deepEqual(checkLines(c, 1), checkLines(c, 1, null), 'with no news, the check alone')
+})
+
+test('a board that stands still: after six checks that moved none of the three jobs it is said once that a job can be swapped, and again only after one has moved', () => {
+  const { p, t } = keeper()
+  // Three jobs this player's checks in Optics and cinema do nothing for: a drive, a walk and checks in Piloting.
+  const board = (): void => {
+    p.record.set([(JOB.drive + 1) | (2 << 4), (JOB.walk + 1) | (2 << 4), (JOB.practice + 1) | (2 << 4) | (1 << 6)], AT.jobs)
+    p.record.fill(0, AT.jobAt, AT.jobAt + JOB_SLOTS)
+    seal(p.record)
+  }
+  board()
+  let still = 0
+  const said: string[] = []
+  p.subscribe((c, n) => {
+    const was = still
+    still = stillAfter(was, c, n)
+    const toast = stillToast(was, still)
+    if (toast) said.push(`${toast.title}. ${toast.body}`)
+  })
+  const check = (): Check => { t.now += SKILL_REST_MS; return p.earn('optics')! }
+  for (let i = 1; i < STILL_CHECKS; i++) check()
+  assert.deepEqual([still, said], [STILL_CHECKS - 1, []])
+  // A purchase and a reroll are no more checks of theirs.
+  assert.equal(p.buy('look', 3, 1, 10), PURCHASE.bought)
+  p.record[AT.hero] = 1
+  if (p.last()!.degree < CRIT_SUCCESS) p.reroll()
+  assert.equal(still, STILL_CHECKS - 1)
+  check()
+  const words = 'Your jobs can be swapped. Your last 6 checks moved none of the three. Swap on your progress card gives another kind, at no cost.'
+  assert.deepEqual(said, [words])
+  assert.doesNotMatch(words, /[!/]/)
+  for (let i = 0; i < 2 * STILL_CHECKS; i++) check()
+  assert.equal(p.spend(1), true)
+  assert.deepEqual(said, [words], 'said once, however long the board stands')
+  // A stretch walked moves one: the count starts again, and so may the word.
+  for (let i = 0; i < 5; i++) p.travel(DEED.walk, 5)
+  assert.equal(still, 0)
+  for (let i = 0; i < STILL_CHECKS; i++) check()
+  assert.deepEqual(said, [words, words])
+  // A check that moves a job is no still one, whatever it came to.
+  board()
+  t.now += SKILL_REST_MS
+  p.earn('piloting')
+  assert.equal(still, 0)
 })
 
 test('the console: progress says the jobs and the run in one line, progress jobs lists the board, the table states the rules', () => {

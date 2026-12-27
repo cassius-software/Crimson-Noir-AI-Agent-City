@@ -521,6 +521,25 @@ export function workToast(n: GrindNews): { title: string; body: string } | null 
   }
 }
 
+/** This many checks in a row that moved none of the three jobs, and the player is told once that a job can be swapped. */
+export const STILL_CHECKS = 6
+
+/**
+ * How many checks in a row have left all three jobs where they were, after one more step: the check `c` and the news
+ * `n` a listener was given (Progress.subscribe), from the count before it. Any job that moves, by a check or by a
+ * stretch driven or walked, starts it again; a reroll is the same check, and a change that is neither (a purchase, a
+ * swap) counts nothing. The board may ask for what a player does not do (a drive, of someone who only walks), and once
+ * all three jobs do, the work would stop for them without a word.
+ */
+export const stillAfter = (was: number, c: Check | null, n: GrindNews | null): number =>
+  n !== null && n.moved !== 0 ? 0 : c !== null && !c.reroll ? was + 1 : was
+
+/** The toast for the step that brought that count from `was` to `now`: at STILL_CHECKS, once until a job moves again; else null. */
+export const stillToast = (was: number, now: number): { title: string; body: string } | null =>
+  was < STILL_CHECKS && now === STILL_CHECKS
+    ? { title: 'Your jobs can be swapped', body: `Your last ${STILL_CHECKS} checks moved none of the three. Swap on your progress card gives another kind, at no cost.` }
+    : null
+
 /**
  * The run as a sentence, with its whole rule each time (the step, the most it adds, what a miss does): what it adds
  * to the next check that pays, or how one starts. A multiplier is never shown without the rule that makes it.

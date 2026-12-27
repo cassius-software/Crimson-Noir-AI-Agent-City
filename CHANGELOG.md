@@ -28,7 +28,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     swapping one is free. The first three are the same for everyone (walk 300 m, drive 1,000 m, three checks that
     pay), and a record from before gets them and keeps everything else. Every later one is drawn at random at odds the
     game prints: half are short, a third standard, a sixth long, and the kinds not on the board are as likely as each
-    other. Only metres made on player 1's own input count, by the same test as the checks a distance earns.
+    other. Only metres made on player 1's own input count, by the same test as the checks a distance earns. After six
+    checks in a row that move none of the three, a toast says once that a job can be swapped: hours of simulated play
+    showed that someone who only walks could end with three jobs they never do.
   - **The run.** Checks that pay in a row, up to ten, each adding 5% to the next one's credits. A miss halves it, a
     hero point's reroll that mends the miss gives it back, and time away leaves it as it was.
   - **Marks.** Seven a skill, at 10, 25, 50, 100, 200, 400 and 800 checks made in it, each paying once.
@@ -61,22 +63,28 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     `NOTICE.md` and `docs/ip-audit.md` list the surprises, the distance checks, jobs, the run and marks as the
     product's own mechanics.
 
-  What was shown: 42 new tests (20 of the rules in `grind.test.ts`, 16 of the keeper, the words, the console, the HUD
-  and the card in `progress.test.ts`, 4 of the sounds in `audio.test.ts`, 2 of the wiring in
-  `progressWiring.test.ts`), and three browser scenarios (`tools/browser/smoke.mjs`, in the cloud container's Chrome
-  on a software GPU). `earn`: a new operator's chip shows the walk, a paying check moves the job that counts them, the
-  keeper is handed the metres walked on W and driven under the throttle and none from a teleport, a script's walk or a
-  rolling car, 30 m at the wheel show as `Drive: 25 of 1,000 m` with the bar at that share, and as an iPhone on its
-  side the header's box is the same through all of it. `luck`: the second and third paying checks in a row get the
-  run's 5% and 10%, the third finishes the job of three, and the record, the chip, the console and a toast all say the
-  same 150 credits and 40 XP. `card`, 32 checks: the jobs lead the progress card, each with its count, its bar, what
-  it pays and its button, over the run's whole rule; **Swap** by the mouse puts another kind of job in that row,
-  counted from zero, says so, saves it and leaves the other two alone; a pad's d-pad goes from Close through the three
-  Swap buttons to Train; every skill says how far its first mark is; what another tab saves (a frame of the same site
-  stands in for it) is on the card as it is saved, and this tab's next swap is made on it; and the card closes on the
-  two sentences. What was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m walk, a 1,000
-  m drive or a mark finished end to end in a browser (their payouts are tested in node); a screen reader on any of it;
-  and whether the numbers feel right over hours of play.
+  What was shown: 46 new tests (20 of the rules in `grind.test.ts`, 17 of the keeper, the words, the console, the HUD
+  and the card in `progress.test.ts`, 4 of the sounds in `audio.test.ts`, 2 of the wiring in `progressWiring.test.ts`,
+  3 that play hours of the city through the keeper in `progressPace.test.ts`), and three browser scenarios
+  (`tools/browser/smoke.mjs`, in the cloud container's Chrome on a software GPU). The hours are of assumed players
+  (what they do is written out in the test; the rules, dice and odds are the product's): someone who drives and walks
+  finishes a first job in 2 minutes and 22 in an hour, and something pays 45 times in that hour, half of the waits
+  being about a minute or less and nine in ten at most two and a half; on foot, swapping when told, it is 9 jobs in
+  the first hour, and half of them finish six or more in the second, where nine in ten who never swap finish none.
+  `earn`: a new operator's chip shows the walk, a paying check moves the job that counts them, the keeper is handed
+  the metres walked on W and driven under the throttle and none from a teleport, a script's walk or a rolling car, 30
+  m at the wheel show as `Drive: 25 of 1,000 m` with the bar at that share, and as an iPhone on its side the header's
+  box is the same through all of it. `luck`: the second and third paying checks in a row get the run's 5% and 10%, the
+  third finishes the job of three, and the record, the chip, the console and a toast all say the same 150 credits and
+  40 XP. `card`, 33 checks: the jobs lead the progress card, each with its count, its bar, what it pays and its
+  button, over the run's whole rule; **Swap** by the mouse puts another kind of job in that row, counted from zero,
+  says so, saves it and leaves the other two alone; a pad's d-pad goes from Close through the three Swap buttons to
+  Train; every skill says how far its first mark is; what another tab saves (a frame of the same site stands in for
+  it) is on the card as it is saved, and this tab's next swap is made on it; six checks at the console that move none
+  of the three jobs bring the toast about swapping at the sixth and not before; and the card closes on the two
+  sentences. What was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m walk, a 1,000 m
+  drive or a mark finished end to end in a browser (their payouts are tested in node); a screen reader on any of it;
+  and whether the numbers feel right over hours of play by people.
 
 - **A progress card that needs no console.** Until now the only way to spend a skill increase or a hero point, or to
   read the skills, the rests and the odds, was the console's `progress`, which a phone or a pad player rarely opens.
