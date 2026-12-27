@@ -19,7 +19,7 @@ import { DEED, DEED_SKILL, cover, newDeedMeters, settle } from '../02_Define_The
 import { boardOf, type Job } from '../02_Define_The_Rules/grind.ts'
 import { TRAFFIC } from '../02_Define_The_Rules/civic.ts'
 import { SHOP_FINDS } from './finds.ts'
-import { createProgress, stillAfter, stillToast, type Progress } from './progress.ts'
+import { createProgress, stillToast, type Progress } from './progress.ts'
 import { RUN, WALK } from './simProtocol.ts'
 
 /** A driver's pace over the ground, m/s: the posted limit less a quarter for lights and corners. */
@@ -53,7 +53,7 @@ interface Played {
 
 /** One player's `hours` in the city, half a second a step. `swaps`: told that a job can be swapped, they swap the one that got least far. */
 function play(day: readonly Stretch[], hours: number, seed: number, swaps = false): Played {
-  let t = 0, still = 0
+  let t = 0
   const p = createProgress({ store: null, seed: () => Math.imul(seed + 1, 0x9e3779b1), now: () => t * 1000, finds: SHOP_FINDS })
   const meters = newDeedMeters()
   const jobs: number[] = [], pays: number[] = [], told: number[] = []
@@ -70,9 +70,7 @@ function play(day: readonly Stretch[], hours: number, seed: number, swaps = fals
       for (const m of n.marks) credits.marks += m.credits
     }
     if ((c && c.degree >= SUCCESS) || (n && n.done.length + n.marks.length > 0)) pays.push(t)
-    const was = still
-    still = stillAfter(was, c, n)
-    if (stillToast(was, still)) told.push(t)
+    if (stillToast(c, p.still())) told.push(t)
   })
   for (let i = 0; t < hours * 3600; i++) {
     const { by, s, deed } = day[i % day.length]

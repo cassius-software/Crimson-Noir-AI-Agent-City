@@ -225,9 +225,10 @@
  *   focus moves on to the next skill's Train, a second press trains that one and leaves the focus on the card, and
  *   the east button closes it and hands the pad back; Reroll spends the hero point and the card says why there is no
  *   second; what another tab of the city saves (a frame of the same site stands in for it) is on the card as it is
- *   saved; after six checks that move none of the three jobs a toast says one can be swapped; then as a phone a tap on the resting header wakes it and opens nothing (the quiet screen), a tap on the
- *   lit header opens the card whole on the screen, a tap trains a skill and gives the focus back to the card, Done
- *   closes it, the Menu's Progress item opens it again, and turned upright it is still whole with Done in reach;
+ *   saved; after six checks that move none of the three jobs the console and a toast say one can be swapped; then as
+ *   a phone a tap on the resting header wakes it and opens nothing (the quiet screen), a tap on the lit header opens
+ *   the card whole on the screen, a tap trains a skill and gives the focus back to the card, Done closes it, the
+ *   Menu's Progress item opens it again, and turned upright it is still whole with Done in reach;
  * - quiet: the quiet screen (07_Execute_Actions/idleFade.ts): on a phone held upright at 360 by 552, left alone, the
  *   header, the minimap, the stick, the buttons and Sloane's chip fade to their groups' levels (brand/tokens.json
  *   glass.rest) and keep their boxes; a tap on the city brings all of it back, a press on the header's box the header
@@ -6119,12 +6120,12 @@ const SCENARIOS = {
    * back; from a pad, the menu's Progress item opens it, a stick scrolls it and moves nobody, the d-pad reaches a
    * Train button and the south button presses it without boarding the car in reach, the focus moves on to the next
    * skill's Train (never to a button that does something else), a second press trains that one and leaves the focus
-   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point; what another
-   * tab of the city saves is on the card as it is saved, with this tab's next change made on it; and after six checks
-   * that move none of the three jobs a toast says that one can be swapped. As a phone: a tap on the header at rest
-   * (the quiet screen) wakes it and opens nothing, a tap on the lit header opens the card whole on the screen on its
-   * side and upright, a tap trains a skill and gives the focus back to the card, Done closes it and the Menu's
-   * Progress item opens it again.
+   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point; what another tab
+   * of the city saves is on the card as it is saved, with this tab's next change made on it; and after six checks
+   * that move none of the three jobs the console and a toast say that one can be swapped. As a phone: a tap on the
+   * header at rest (the quiet screen) wakes it and opens nothing, a tap on the lit header opens the card whole on the
+   * screen on its side and upright, a tap trains a skill and gives the focus back to the card, Done closes it and the
+   * Menu's Progress item opens it again.
    */
   async card(chrome, origin) {
     const KEY = 'civic-simulation:progress:v1'
@@ -6323,6 +6324,8 @@ const SCENARIOS = {
       const saveElsewhere = (text) => p.eval(`(() => { const f = document.createElement('iframe'); f.hidden = true; document.body.append(f); f.contentWindow.localStorage.setItem('${KEY}', ${JSON.stringify(text)}); setTimeout(() => f.remove(), 2000); return true })()`)
       const theirs = await p.eval(`localStorage.getItem('${KEY}')`)
       const [w0, t0, t1] = [await boardWords(), await p.eval(TITLE(0)), await p.eval(TITLE(1))]
+      // (The Reroll button's press left the card scrolled down to it; a person would scroll back up to the jobs.)
+      await p.eval(`document.querySelector('[data-progress-card] [data-job="1"] [data-action="swap"]')?.scrollIntoView({ block: 'center' })`)
       const swapped1 = again && !!(await clickOn(p, '[data-progress-card] [data-job="1"] [data-action="swap"]', 10_000)) && await p.waitFor(`${TITLE(1)} !== ${JSON.stringify(t1)}`, 10_000).then(() => true, () => false)
       const w1 = await boardWords()
       await saveElsewhere(theirs)
@@ -6335,7 +6338,7 @@ const SCENARIOS = {
 
       // A board that stands still (progress.ts stillAfter): the other tab saves once more, with three long jobs that only
       // driving, walking and checks in Piloting move. Six checks in other skills follow at the console, and the sixth
-      // brings the one toast that says a job can be swapped; the five before it do not.
+      // says that a job can be swapped, in a line under it and in a toast; the five before it say nothing of it.
       const mine = JSON.parse(await p.eval(`localStorage.getItem('${KEY}')`)), stuck = Int32Array.from(mine.words)
       stuck.set([(JOB.drive + 1) | (2 << 4), (JOB.walk + 1) | (2 << 4), (JOB.practice + 1) | (2 << 4) | (1 << 6), 0, 0, 0], AT.jobs)
       seal(stuck)
@@ -6344,7 +6347,7 @@ const SCENARIOS = {
       await p.tap('Escape', 'Escape', 27)
       const console_ = await isAway(p) && await p.openConsole()
       const SWAP_TOAST = `(() => { const t = [...document.querySelectorAll('[data-hud="panel"]')].find((e) => e.firstElementChild?.textContent === 'Your jobs can be swapped'); return t && t.lastElementChild.textContent })()`
-      const said = [], early = []
+      const said = [], early = [], swapLines = []
       for (const [line, skill] of STILL_LINES) {
         if (!console_) break
         if (said.length === STILL_LINES.length - 1) early.push(await p.eval(SWAP_TOAST))
@@ -6352,11 +6355,12 @@ const SCENARIOS = {
         let out = null
         for (let i = 0; i < 9 && !out; i++) out = await p.command(line, new RegExp(`^ *${skill}: \\d+`, 'm'), 8_000)
         if (out) said.push(skill)
+        swapLines.push(/^ *your last 6 checks moved none of your three jobs: progress swap <1-3> gives another kind, at no cost$/m.test(out ?? ''))
       }
       const swapToast = console_ ? await p.waitFor(SWAP_TOAST, 15_000).catch(() => null) : null
       const boardAfter = await p.eval(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words.slice(43, 49) } catch { return null } })()`)
-      check(stood && said.length === STILL_LINES.length && early.length === 1 && early[0] == null && swapToast === 'Your last 6 checks moved none of the three. Swap on your progress card gives another kind, at no cost.' && JSON.stringify(boardAfter) === JSON.stringify([...stuck.slice(AT.jobs, AT.jobs + 6)]),
-        `card: after six checks that moved none of the three jobs, a toast says once that a job can be swapped`, `board ${stood}, console ${console_}, checks in ${said.join(', ')}; before the sixth ${JSON.stringify(early)}, after it ${JSON.stringify(swapToast)}; ${JSON.stringify(boardAfter)}`)
+      check(stood && said.length === STILL_LINES.length && swapLines.join() === 'false,false,false,false,false,true' && early.length === 1 && early[0] == null && swapToast === 'Your last 6 checks moved none of the three. Swap on your progress card gives another kind, at no cost.' && JSON.stringify(boardAfter) === JSON.stringify([...stuck.slice(AT.jobs, AT.jobs + 6)]),
+        `card: after six checks that moved none of the three jobs, the console and a toast say once that a job can be swapped`, `board ${stood}, console ${console_}, checks in ${said.join(', ')}; the console's line under each ${swapLines.join(', ')}; the toast before the sixth ${JSON.stringify(early)}, after it ${JSON.stringify(swapToast)}; ${JSON.stringify(boardAfter)}`)
       p.saveTranscript('card')
       const errs = (await p.snap()).errors
       check(errs.length === 0, 'card: the engine recorded no error', errs.join(' | ').slice(0, 300))

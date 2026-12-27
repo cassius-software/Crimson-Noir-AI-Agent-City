@@ -3075,7 +3075,8 @@ the other as it is saved. The design and its numbers are in `docs/progression.md
   you can reach that many). Only your own driving and walking count: the throttle held, your keys or stick; a car
   rolling on, a script's walk and a teleport do not. **Swap** (on the progress card, or `progress swap <1-3>`) gives
   you another kind of job in that place for nothing, drawn the same way and counted from zero. When six checks in a
-  row have moved none of the three (all drives, say, and you only walk), a toast says once that you can swap one.
+  row have moved none of the three (they ask you to drive, say, and you only walk), a toast says once that you can
+  swap one, and so does the console under that check.
   Nothing about a job runs out, and none is ever needed to level up or to buy anything.
 - **The run.** Checks that pay in a row. Each adds 5% credits to the next check that pays, up to 50% at ten, and
   the check's chime plays a note higher for each, up to an octave. The chip says `Run 3` from two in a row, and a

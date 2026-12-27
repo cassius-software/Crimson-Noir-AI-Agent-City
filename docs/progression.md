@@ -232,10 +232,10 @@ earns once a minute at most, so its last mark is more than thirteen hours of usi
 far the next one is.
 
 **A board that stands still.** The three jobs may all ask for what a player does not do: drives and checks in Piloting,
-of someone who only walks. Nothing would tell them, and the work would stop. So the keeper's listener counts the
-checks in a row that moved none of the three (`progress.ts` `stillAfter`), and at six says once, on every screen, that
-a job can be swapped for nothing. In one visit it says it again only after a job has moved. It swaps nothing itself:
-the player may be saving a job for later.
+of someone who only walks. Nothing would tell them, and the work would stop. So the keeper counts the checks in a row
+that moved none of the three (`Progress.still`), and at six a toast, and at the console a line under that check, says
+once that a job can be swapped for nothing. The count starts again when a job moves or is swapped. Nothing is swapped
+for the player, who may be saving a job for later.
 
 ### How fast it goes
 

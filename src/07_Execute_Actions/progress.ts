@@ -94,6 +94,11 @@ export interface Progress {
   swap(slot: number): Job
   /** What the work came to at the last check or its reroll (the run's share, jobs done, marks reached), or null before one. */
   news(): GrindNews | null
+  /**
+   * How many checks in a row have moved none of the three jobs, on this visit (stillAfter): counted from zero again
+   * when a job moves or is swapped, and when another tab's record is taken up.
+   */
+  still(): number
   /** The last check made (or rerolled), or null. */
   last(): Check | null
   /** How long until `skill` earns again, ms (0 when it may now). */
@@ -154,6 +159,8 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
   /** The last check's first roll (a reroll gives the run back by it), and what the work came to at the last check. */
   let first: FirstRoll | null = null
   let work: GrindNews | null = null
+  /** Progress.still. */
+  let still = 0
   /** The stored text this keeper last read or wrote: any other text there was saved by another tab, since. */
   let kept = store === null ? null : storedText(store)
   const tell = (check: Check | null, news: GrindNews | null): void => {
@@ -162,6 +169,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
     }
   }
   const changed = (check: Check | null, news: GrindNews | null = null): void => {
+    still = stillAfter(still, check, news)
     if (store !== null) {
       saveProgress(record, store)
       kept = storedText(store)
@@ -186,6 +194,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
     last = null
     first = null
     work = null
+    still = 0
     tell(null, null)
     return true
   }
@@ -272,10 +281,12 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       catchUp()
       const job = swapJob(record, slot)
       if (!job) throw new RangeError(`no job ${Number.isInteger(slot) ? slot + 1 : String(slot)}: the board has ${JOB_SLOTS}, numbered from 1`)
+      still = 0
       changed(null)
       return job
     },
     news: (): GrindNews | null => work,
+    still: (): number => still,
     last: (): Check | null => last,
     restFor: (s: number): number => Math.max(0, SKILL_REST_MS - (now() - rested[index(s)])),
     round(): number {
@@ -295,6 +306,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       last = null
       first = null
       work = null
+      still = 0
       why = null
       roundStart = now()
       if (store !== null) clearSetAside(store)
@@ -525,20 +537,27 @@ export function workToast(n: GrindNews): { title: string; body: string } | null 
 export const STILL_CHECKS = 6
 
 /**
- * How many checks in a row have left all three jobs where they were, after one more step: the check `c` and the news
- * `n` a listener was given (Progress.subscribe), from the count before it. Any job that moves, by a check or by a
- * stretch driven or walked, starts it again; a reroll is the same check, and a change that is neither (a purchase, a
- * swap) counts nothing. The board may ask for what a player does not do (a drive, of someone who only walks), and once
- * all three jobs do, the work would stop for them without a word.
+ * How many checks in a row have left all three jobs where they were, after one more change to the record: the check `c`
+ * and the news `n` a listener is given (Progress.subscribe), from the count before it. Any job that moves, by a check or
+ * by a stretch driven or walked, starts it again; a reroll is the same check, and a change that is neither (a purchase)
+ * counts nothing. The board may ask for what a player does not do (a drive, of someone who only walks), and once all
+ * three jobs do, the work would stop for them without a word.
  */
 export const stillAfter = (was: number, c: Check | null, n: GrindNews | null): number =>
   n !== null && n.moved !== 0 ? 0 : c !== null && !c.reroll ? was + 1 : was
 
-/** The toast for the step that brought that count from `was` to `now`: at STILL_CHECKS, once until a job moves again; else null. */
-export const stillToast = (was: number, now: number): { title: string; body: string } | null =>
-  was < STILL_CHECKS && now === STILL_CHECKS
+/** Whether `c` is the check that brought the count (Progress.still) to STILL_CHECKS: once, until a job moves or is swapped. */
+const stood = (c: Check | null, still: number): boolean => c !== null && !c.reroll && still === STILL_CHECKS
+
+/** The toast at that check, with the way out of a board that stands still; null at any other step. */
+export const stillToast = (c: Check | null, still: number): { title: string; body: string } | null =>
+  stood(c, still)
     ? { title: 'Your jobs can be swapped', body: `Your last ${STILL_CHECKS} checks moved none of the three. Swap on your progress card gives another kind, at no cost.` }
     : null
+
+/** The same at the console, a line under that check: the console stands over the toasts while it is open. */
+export const stillLines = (c: Check | null, still: number): string[] =>
+  stood(c, still) ? [`  your last ${STILL_CHECKS} checks moved none of your three jobs: progress swap <1-${JOB_SLOTS}> gives another kind, at no cost`] : []
 
 /**
  * The run as a sentence, with its whole rule each time (the step, the most it adds, what a miss does): what it adds
@@ -1144,7 +1163,7 @@ export function progressBridge(p: Progress): {
       const s = commandSkill(name, args)
       if (s < 0) return []
       const c = p.earn(s)
-      return c ? checkLines(c, p.record[AT.hero], p.news()) : []
+      return c ? [...checkLines(c, p.record[AT.hero], p.news()), ...stillLines(c, p.still())] : []
     },
   })
 }

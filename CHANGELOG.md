@@ -29,8 +29,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     pay), and a record from before gets them and keeps everything else. Every later one is drawn at random at odds the
     game prints: half are short, a third standard, a sixth long, and the kinds not on the board are as likely as each
     other. Only metres made on player 1's own input count, by the same test as the checks a distance earns. After six
-    checks in a row that move none of the three, a toast says once that a job can be swapped: hours of simulated play
-    showed that someone who only walks could end with three jobs they never do.
+    checks in a row that move none of the three, a toast and the console say once that a job can be swapped: hours of
+    simulated play showed that someone who only walks could end with three jobs they never do.
   - **The run.** Checks that pay in a row, up to ten, each adding 5% to the next one's credits. A miss halves it, a
     hero point's reroll that mends the miss gives it back, and time away leaves it as it was.
   - **Marks.** Seven a skill, at 10, 25, 50, 100, 200, 400 and 800 checks made in it, each paying once.
@@ -81,10 +81,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   says so, saves it and leaves the other two alone; a pad's d-pad goes from Close through the three Swap buttons to
   Train; every skill says how far its first mark is; what another tab saves (a frame of the same site stands in for
   it) is on the card as it is saved, and this tab's next swap is made on it; six checks at the console that move none
-  of the three jobs bring the toast about swapping at the sixth and not before; and the card closes on the two
-  sentences. What was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m walk, a 1,000 m
-  drive or a mark finished end to end in a browser (their payouts are tested in node); a screen reader on any of it;
-  and whether the numbers feel right over hours of play by people.
+  of the three jobs bring the words about swapping, there and as a toast, at the sixth and not before; and the card
+  closes on the two sentences. What was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m
+  walk, a 1,000 m drive or a mark finished end to end in a browser (their payouts are tested in node); a screen reader
+  on any of it; and whether the numbers feel right over hours of play by people.
 
 - **A progress card that needs no console.** Until now the only way to spend a skill increase or a hero point, or to
   read the skills, the rests and the odds, was the console's `progress`, which a phone or a pad player rarely opens.
