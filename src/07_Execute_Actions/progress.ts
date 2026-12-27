@@ -33,11 +33,11 @@ import {
 } from '../02_Define_The_Rules/progression.ts'
 import { DEED, DEED_METRES, DEED_STEP_MAX_M } from '../02_Define_The_Rules/cityDeeds.ts'
 import {
-  JOB, JOB_GOAL, JOB_PAY_Q8, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT, afterCheck, boardOf, jobOf, jobReward,
-  marksOf, runAdds, settleBoard, swapJob, toNextMark, travel as travelIn,
+  JOB, JOB_GOAL, JOB_PAY_Q8, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT, SIZE_SIXTHS, afterCheck, boardOf, jobOf,
+  jobReward, marksOf, runAdds, settleBoard, swapJob, toNextMark, travel as travelIn,
   type FirstRoll, type GrindNews, type Job, type JobDone,
 } from '../02_Define_The_Rules/grind.ts'
-import { loadProgress, saveProgress } from '../05_Observe_Environment/progressStore.ts'
+import { clearSetAside, loadProgress, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import type { HudProgress } from '../05_Observe_Environment/telemetry.ts'
 import type { RecruitEvents } from '../08_Swarm/recruitment.ts'
@@ -108,9 +108,9 @@ export interface Progress {
    * change was a check, a reroll or a stretch that moved a job (null for any other change); returns the unsubscribe.
    */
   subscribe(fn: (check: Check | null, news: GrindNews | null) => void): () => void
-  /** A new operator: everything earned and bought is gone. */
+  /** A new operator: everything earned and bought is gone, and so is any older record that was set aside. */
   reset(): void
-  /** Why the stored record was set aside when the page started (it failed its checks), or null. */
+  /** Why the stored record was set aside when the page started (it failed its checks), or null (also after a reset). */
   setAside(): string | null
 }
 
@@ -137,7 +137,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
   startSession(record)
   // The board made whole: a new operator's first three jobs, or a record from before there were any (grind.ts).
   settleBoard(record)
-  const why = loaded.record === null && 'why' in loaded ? (loaded.why ?? null) : null
+  let why = loaded.record === null && 'why' in loaded ? (loaded.why ?? null) : null
   const listeners = new Set<(check: Check | null, news: GrindNews | null) => void>()
   const rested = new Float64Array(SKILL_COUNT).fill(-Infinity)
   /** The operator's own metres not yet a whole stretch, by deed (cityDeeds.ts DEED). */
@@ -249,7 +249,9 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       last = null
       first = null
       work = null
+      why = null
       roundStart = now()
+      if (store !== null) clearSetAside(store)
       changed(null)
     },
     setAside: (): string | null => why,
@@ -353,6 +355,11 @@ const kindsOf = (n: number): string => `${n} kind${n === 1 ? '' : 's'}`
 const oneIn = (chance: number): string => `1 in ${Math.round(LUCK_IN / chance)}`
 /** A bonus as its name and its multiple: 'Bonus x2' at the console, 'Bonus ×2' on the HUD. */
 const bonusWords = (bonus: number, x = 'x'): string => `${BONUS_WORD[bonus]} ${x}${BONUS_TIMES[bonus]}`
+/** When a bonus is certain, in words: only a check's first roll draws one or moves the count (progression.ts attempt), never a reroll. */
+const sureWords = (sure: number): string => (sure === 1 ? 'on the next check that pays at its first roll' : `within ${sure} checks that pay at their first roll`)
+/** How the size of a job the board draws falls, in words made from the rule's own table: 'half are short, a third standard, a sixth long'. */
+const SIXTHS_WORD: readonly string[] = Object.freeze(['none', 'a sixth', 'a third', 'half', 'two thirds', 'five sixths', 'all'])
+export const SIZE_ODDS = JOB_SIZE_WORD.map((word, size) => `${SIXTHS_WORD[SIZE_SIXTHS.filter((n) => n === size).length]}${size === 0 ? ' are' : ''} ${word}`).join(', ')
 /** What a find turned up, as a sentence's middle: 'Burgundy scarf (Verrin & Vale Tailors, 240 credits there)' or 'a purse of 150 credits'. */
 export const foundWords = (f: Found): string =>
   f.line ? `${f.line.name} (${f.line.from}, ${grouped(f.line.worth)} credits there)` : `a purse of ${grouped(f.credits)} credits`
@@ -502,7 +509,7 @@ export function checkLines(c: Check, heroLeft = 0, work: GrindNews | null = null
   ]
   if (c.guarded) lines.push(`  ${GUARD_AFTER} misses in a row, so this check rolled twice and kept the higher die`)
   if (c.bonus !== BONUS.none && c.credits > 0) {
-    lines.push(c.sure ? `  ${bonusWords(c.bonus)} on the payout: ${BONUS_SURE_AFTER} paying checks went without one, so this one was certain`
+    lines.push(c.sure ? `  ${bonusWords(c.bonus)} on the payout: ${BONUS_SURE_AFTER} checks that paid at their first roll went without one, so this one was certain`
       : `  ${bonusWords(c.bonus)} on the payout (${oneIn(c.bonus === BONUS.windfall ? WINDFALL_CHANCE : BONUS_CHANCE)} for a paying check)`)
   }
   if (c.found) lines.push(`  found: ${foundWords(c.found)}${c.found.line ? '. It is yours, with nothing to pay' : ''} (${oneIn(FIND_CHANCE)} for a paying check)`)
@@ -534,8 +541,7 @@ export function statusLines(p: Progress): string[] {
     ...skills,
     `  cycle: ${used} of ${SKILL_COUNT} skills (${times(BREADTH_Q8[used])}), ${rec[AT.cycle]} of ${CYCLE_CHECKS} checks · next check DC ${dcOf(rec)} (easy) · a success pays ${grouped(TASK_PAYOUT[level])} credits`,
   ]
-  const sure = sureBonusIn(rec)
-  lines.push(`  surprises: a bonus is certain ${sure === 1 ? 'on the next paying check' : `within ${sure} paying checks`} · ${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far`)
+  lines.push(`  surprises: a bonus is certain ${sureWords(sureBonusIn(rec))} · ${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far`)
   const board = boardOf(rec).filter((j): j is Job => j !== null).map(jobBrief).join(' · ')
   lines.push(`  jobs: ${board}${rec[AT.run] > 0 ? ` · run of ${rec[AT.run]} (+${runAdds(rec[AT.run])}% credits on the next check that pays)` : ''} (progress jobs)`)
   const left = preparedLeft(rec), prep = itemBonusOf(rec)
@@ -569,13 +575,15 @@ export function tableLines(): string[] {
     `  degrees: ${[CRIT_FAILURE, FAILURE, SUCCESS, CRIT_SUCCESS].map(deg).join(' · ')}`,
     `  breadth: ${BREADTH_Q8.slice(1).map((q, i) => `${i + 1} ${times(q)}`).join(' · ')} (skills used in a cycle of ${CYCLE_CHECKS} checks; XP and credits alike)`,
     `  ${ACTIONS_PER_ROUND} actions and a reaction every ${ROUND_MS / 1000} s; each skill earns again after ${SKILL_REST_MS / 1000} s; after ${GUARD_AFTER} misses in a row the next check rolls twice`,
-    `  surprises, on a check that pays: ${bonusWords(BONUS.bonus)} on the payout ${oneIn(BONUS_CHANCE)}, ${bonusWords(BONUS.windfall)} ${oneIn(WINDFALL_CHANCE)}, and a bonus for certain after ${BONUS_SURE_AFTER} paying checks without one` +
-      ` (credits only: the XP is never multiplied); a find ${oneIn(FIND_CHANCE)}: a line the shops sell, up to ${FIND_REACH} levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left`,
+    `  surprises, on a check that pays at its first roll: ${bonusWords(BONUS.bonus)} on the payout ${oneIn(BONUS_CHANCE)}, ${bonusWords(BONUS.windfall)} ${oneIn(WINDFALL_CHANCE)}, and a bonus for certain after ${BONUS_SURE_AFTER} such checks without one` +
+      ` (credits only: the XP is never multiplied); a find ${oneIn(FIND_CHANCE)}: a line the shops sell, up to ${FIND_REACH} levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left;` +
+      ' a reroll keeps its first roll\'s bonus, draws nothing new and leaves the count alone',
     `  rest at a home you own (its card's Rest tab): a hero point, a new round, and on the next ${REST_CHECKS} checks the lower of the home's bonus` +
       ` (${ladder(ITEM_BONUS_LEVELS, (n) => `a level ${n} deed`)}) and its comfort's (${ladder(COMFORT_STEPS, (n) => `${kindsOf(n)} of furniture standing there`)})`,
     `  jobs: ${JOB_SLOTS} at a time, of ${JOB_SLOTS} different kinds; a short, a standard or a long one pays ${JOB_PAY_Q8.map((q) => times(q)).join(', ')} a success's payout at your level and ${JOB_XP.join(', ')} XP` +
       ` (drive ${JOB_GOAL[JOB.drive].map(grouped).join(', ')} m · walk ${JOB_GOAL[JOB.walk].map(grouped).join(', ')} m · ${JOB_GOAL[JOB.pay].join(', ')} checks that pay · ${JOB_GOAL[JOB.practice].join(', ')} checks in one skill · ${JOB_GOAL[JOB.range].join(', ')} different skills);` +
-      ' a job done pays at once and another takes its place; nothing about a job runs out',
+      ` a job done pays at once and another takes its place, drawn at random after your first three: a kind that was not on the board, each as likely, and ${SIZE_ODDS}` +
+      ' (one over different skills is made smaller until you can reach that many); a swap draws the same way; nothing about a job runs out',
     `  run: each check that pays in a row adds ${RUN_STEP_PCT}% to the next one's credits, up to ${RUN_MAX * RUN_STEP_PCT}%; a miss halves the run, and time away leaves it as it was`,
     `  marks: at ${MARK_AT.map(grouped).join(', ')} checks made in one skill, each pays once: ${MARK_PAY.join(', ')} payouts at your level`,
     '  credits: points in this simulation, with no cash value; they cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it',
@@ -983,7 +991,6 @@ export function cardOf(p: Progress): CardView {
   const last = p.last()
   const why = whyNoRerollIn(rec, last)
   const left = preparedLeft(rec), prep = itemBonusOf(rec)
-  const sure = sureBonusIn(rec)
   const hero = rec[AT.hero], resolve = rec[AT.resolve], cap = resolveCap(rec), acts = actionsLeft(rec)
   return Object.freeze({
     level: `Level ${level}`,
@@ -1000,13 +1007,13 @@ export function cardOf(p: Progress): CardView {
     reroll: why === null ? 'Reroll it · 1 hero point' : null,
     rerollWhy: last && why !== null ? `No reroll: ${why}` : '',
     surprises: Object.freeze([
-      `On a check that pays: a bonus (×${BONUS_TIMES[BONUS.bonus]} credits) ${oneIn(BONUS_CHANCE)}, a windfall (×${BONUS_TIMES[BONUS.windfall]}) ${oneIn(WINDFALL_CHANCE)}, a find from the shops ${oneIn(FIND_CHANCE)}.`,
-      `A bonus is certain ${sure === 1 ? 'on the next paying check' : `within ${sure} paying checks`}.`,
+      `On a check that pays at its first roll: a bonus (×${BONUS_TIMES[BONUS.bonus]} credits) ${oneIn(BONUS_CHANCE)}, a windfall (×${BONUS_TIMES[BONUS.windfall]}) ${oneIn(WINDFALL_CHANCE)}, a find from the shops ${oneIn(FIND_CHANCE)} (a purse of one payout when nothing is left to find).`,
+      `A bonus is certain ${sureWords(sureBonusIn(rec))}. A hero point's reroll keeps its first roll's bonus, draws nothing new and leaves that count alone.`,
       `${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far.`,
     ]),
     ways: WAYS,
     jobs: Object.freeze(jobs),
-    jobsNote: `${counted(rec[AT.jobsDone], 'job')} done so far. A job done pays at once and another takes its place. Nothing about a job runs out, and Swap gives another kind, counted from zero.`,
+    jobsNote: `${counted(rec[AT.jobsDone], 'job')} done so far. A job done pays at once and another takes its place. After your first three, the next is drawn at random: ${SIZE_ODDS}. Nothing about a job runs out, and Swap gives another kind, counted from zero.`,
     run: runLine(rec),
     terms: TERMS,
   })

@@ -49,8 +49,8 @@ export const JOB_GOAL: readonly (readonly number[])[] = Object.freeze([
 /** What a job pays by size: the credits as a share, in 256ths, of one success's payout at the operator's level (1x, 2.5x, 6x), and XP. */
 export const JOB_PAY_Q8: readonly number[] = Object.freeze([256, 640, 1536])
 export const JOB_XP: readonly number[] = Object.freeze([40, 100, 240])
-/** How often each size is drawn, in sixths: three short, two standard, one long. */
-const SIZE_SIXTHS: readonly number[] = Object.freeze([0, 0, 0, 1, 1, 2])
+/** How often each size is drawn, in sixths: three short, two standard, one long (progress.ts prints it from this table). */
+export const SIZE_SIXTHS: readonly number[] = Object.freeze([0, 0, 0, 1, 1, 2])
 /** The skills any operator can earn in without a console (driving and walking): a job in one skill is always possible in these. */
 const ALWAYS: readonly number[] = Object.freeze([OPERATOR_SKILLS.indexOf('piloting'), OPERATOR_SKILLS.indexOf('commerce')])
 /** A new operator's first board, the same for everyone: a short walk, a short drive and three checks that pay. */

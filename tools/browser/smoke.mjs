@@ -6060,9 +6060,10 @@ const SCENARIOS = {
         `luck: the chip names the find under what the check paid, and the job done in the job's own line`, rows3.slice(-4).join(' | ').slice(0, 700))
       await p.shot('luck-find')
       const status = opened ? await p.command('progress', /surprises: /) : null
-      check(/surprises: a bonus is certain within 11 paying checks · 1 bonus and 1 find so far/.test(status ?? ''), 'luck: progress counts the bonus and the find, and says when a bonus is certain', (status ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' '))
+      check(/surprises: a bonus is certain within 11 checks that pay at their first roll · 1 bonus and 1 find so far/.test(status ?? ''), 'luck: progress counts the bonus and the find, and says when a bonus is certain', (status ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' '))
       const table = opened ? await p.command('progress table', /surprises, on a check that pays/) : null
-      check(/Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 paying checks without one/.test(table ?? '') && /a find 1 in 16/.test(table ?? ''), 'luck: progress table prints every odd', (table ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' ').slice(0, 300))
+      check(/Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 such checks without one/.test(table ?? '') && /a find 1 in 16/.test(table ?? '') && /drawn at random after your first three: .* half are short, a third standard, a sixth long/.test(table ?? ''),
+        'luck: progress table prints every odd, the surprises\' and the next job\'s size', (table ?? '').split('\n').filter((l) => /surprises|jobs: 3 at a time/.test(l)).join(' ').slice(0, 900))
       // The shop's own answer: the tailor's card would show the overcoat as owned.
       const owned = await p.eval('window.__SIM__.shopkeeper.owns(4)')
       check(owned === true, `luck: the shopkeeper sees the overcoat as owned, as the tailor's card will show it`, String(owned))
@@ -6211,7 +6212,7 @@ const SCENARIOS = {
         `card: eight skills, the one just used resting and the others ready, and a Train button on each while a skill increase is unspent`, JSON.stringify(c1?.skills.map((k) => `${k.name} ${k.state} ${k.train}`)))
       check(c1?.last[0] === 'Optics and cinema: 11 +4 = 15 vs DC 13, success · +40 XP, +150 credits' && c1.reroll === 'Reroll it · 1 hero point',
         `card: the last check as the console prints it, and the reroll's button while a hero point is left`, brief(c1))
-      check(c1?.surprises.length === 3 && /a bonus \(×2 credits\) 1 in 8, a windfall \(×5\) 1 in 64, a find from the shops 1 in 16/.test(c1.surprises[0]) && c1.surprises[1] === 'A bonus is certain within 11 paying checks.' && c1.surprises[2] === '0 bonuses and 0 finds so far.' && c1.ways === 7,
+      check(c1?.surprises.length === 3 && /^On a check that pays at its first roll: a bonus \(×2 credits\) 1 in 8, a windfall \(×5\) 1 in 64, a find from the shops 1 in 16 /.test(c1.surprises[0]) && c1.surprises[1] === "A bonus is certain within 11 checks that pay at their first roll. A hero point's reroll keeps its first roll's bonus, draws nothing new and leaves that count alone." && c1.surprises[2] === '0 bonuses and 0 finds so far.' && c1.ways === 7,
         `card: the surprises' odds, the count to the sure bonus, the count so far and what pays are on it`, JSON.stringify(c1 && { surprises: c1.surprises, ways: c1.ways }))
       check(c1?.terms.length === 2 && c1.terms[0] === 'Credits are points in this simulation. They have no cash value and cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it.' &&
         c1.terms[1] === 'Your record is kept on this device and is sent nowhere. A reset at the console erases it for good.',
@@ -6220,7 +6221,7 @@ const SCENARIOS = {
       check(c1?.jobs.length === 3 && c1.jobs[0].title === 'Walk 300 m' && c1.jobs[0].count === '0 of 300 m' && c1.jobs[0].bar === 0 && c1.jobs[0].pays === 'Pays 150 credits and 40 XP' && c1.jobs[0].swap === 'Swap Walk 300 m for another kind of job' &&
         c1.jobs[1].title === 'Drive 1,000 m' && c1.jobs[2].title === 'Make 3 checks that pay' && c1.jobs[2].count === '1 of 3' && Math.abs(c1.jobs[2].bar - 33.3) < 0.05,
         `card: the three jobs lead the card, each with its count, a bar, what it pays and a Swap button named in full`, JSON.stringify(c1?.jobs))
-      check(c1?.run === "Run of 1: the next check that pays gets 5% more credits. Each check that pays in a row adds 5% to the next one's credits, up to 50%. A miss halves the run." && /^0 jobs done so far\. A job done pays at once and another takes its place\. Nothing about a job runs out/.test(c1.jobsNote ?? '') &&
+      check(c1?.run === "Run of 1: the next check that pays gets 5% more credits. Each check that pays in a row adds 5% to the next one's credits, up to 50%. A miss halves the run." && /^0 jobs done so far\. A job done pays at once and another takes its place\. After your first three, the next is drawn at random: half are short, a third standard, a sixth long\. Nothing about a job runs out/.test(c1.jobsNote ?? '') &&
         c1.marks.length === 8 && c1.marks.every((m) => /^No mark yet · \d+ more checks? to mark I$/.test(m)) && c1.marks[6] === 'No mark yet · 9 more checks to mark I',
         `card: under them the run with its whole rule and how jobs go, and each skill says how far its first mark is`, JSON.stringify(c1 && { run: c1.run, note: c1.jobsNote, marks: c1.marks }))
       // Swap, by the mouse: another kind of job in that row, from zero, said in the card's words and saved.

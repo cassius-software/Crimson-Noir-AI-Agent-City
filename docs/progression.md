@@ -41,7 +41,7 @@ the indices the plan gave them, so a reader of the plan finds them where it said
 | 19 | Actions left this round (bits 0-1) and the reaction (bit 2) |
 | 20 | Skills used this cycle, one bit each |
 | 21 | Misses in a row |
-| 22 | Paying checks in a row with no bonus, 0 to 11: the count to the sure bonus (the plan's hidden expectation is not kept) |
+| 22 | Checks in a row that paid at their first roll with no bonus, 0 to 11: the count to the sure bonus (the plan's hidden expectation is not kept) |
 | 23 | Skill increases not yet spent |
 | 24 | Partial boosts, one bit per attribute |
 | 25-26 | The dice's seed and position |
@@ -157,9 +157,10 @@ position again, salted, so no die moves and the same record still rolls the same
 - **A bonus** on the payout, twice the credits, one time in 8 (32 of 256); **a windfall**, five times, one time in 64
   (4 of 256). The credits only: XP is never multiplied, so the levels keep the pace the tables set. A hero point's
   reroll keeps its first roll's bonus and draws none of its own.
-- **The sure bonus.** Word 22 counts the paying checks in a row that had no bonus. After eleven, the next one's bonus
-  is certain, and its line says that is why. This is a pity counter, and it is the opposite of a hidden one:
-  `progress` and the progress card say how many paying checks are left at any time.
+- **The sure bonus.** Word 22 counts the checks in a row that paid at their first roll and had no bonus. After
+  eleven, the next one's bonus is certain, and its line says that is why. Only first rolls count: a reroll moves
+  nothing here. This is a pity counter, and it is the opposite of a hidden one: `progress` and the progress card say
+  how many checks that pay at their first roll are left at any time.
 - **A find**, one time in 16 (16 of 256): one line of what the shops sell (`07_Execute_Actions/finds.ts`: every line
   on sale that is worn or placed, never a deed, never the prosthetics atelier's, which nothing locks) that the
   operator does not own and that asks no more than two levels above theirs. Its unlock bit is set in the same record
@@ -170,7 +171,7 @@ Every one of them is said where it happens: the check's own lines at the console
 (`Success in Piloting · Bonus ×2 · +50 XP, +374 credits`, in amber, and `Found: Overcoat in slate` under it), the
 phone header's line (`×2 +50 XP, +374 credits`), a screen reader's words, and for a find or a windfall a toast that
 says what, from whom and that nothing was paid. `progress table` prints the odds and the rule; `progress` counts the
-bonuses and the finds so far and the paying checks until a bonus is certain. Over time the bonuses add about a fifth
+bonuses and the finds so far and the checks until a bonus is certain. Over time the bonuses add about a fifth
 to what checks pay in credits (1/8 at double and 1/64 at five times is +18.75%, and the sure bonus a little more).
 Words 22, 41 and 42 were zero in every record written before, so the layout did not change.
 
@@ -203,9 +204,10 @@ most while driving and never every frame, and a stretch no job on the board coun
 
 A new operator's first board is fixed: walk 300 m, drive 1,000 m, three checks that pay, all short, so the first
 minutes of play finish a job each way the city is played. After that each new job is drawn from the record's own
-seed and the count of jobs drawn (half short, a third standard, a sixth long), so the same record always draws the
-same next job, and a test can replay it. The new job is never of a kind that is on the board or that was just
-finished. Practice and range only ask for skills the operator can reach: Piloting and Commerce, which driving and
+seed and the count of jobs drawn (half short, a third standard, a sixth long, as `progress table` and the card print
+from the rule's own table), so the same record always draws the same next job, and a test can replay it. The new job
+is never of a kind that is on the board or that was just finished; the two kinds left are as likely as each other.
+Practice and range only ask for skills the operator can reach: Piloting and Commerce, which driving and
 walking earn, and any skill used at least once. **Swap** replaces a job with another kind at no cost; the new job is
 counted from zero. A record written before this slice holds zeros in these words, and gets its first board when it
 is read (`settleBoard`), with nothing else about it changed; a job word no build wrote is redrawn rather than the
@@ -270,13 +272,14 @@ What was read, and what each finding changed in the design:
   e0206767). A miss here is said plainly and has no sound, nothing shows how close a roll came as if it had nearly
   paid more, and nothing is sold. Fiorillo, Tobler and Schultz (2003, *Science* 299, 1898-1902) is why an
   uncertain reward pulls harder than a sure one; the grind's own rewards are therefore sure and stated, and the only
-  chance in the progression stays the surprises above, with their odds printed and nothing staked.
+  chance in the progression is each check's own die, the draw of the next job and the surprises above, with the odds
+  printed and nothing staked.
 
 ### The law it was read against
 
-This is not legal advice. It records what the project's own legal check found for this economy on 26 December 2026
-(a research memo, each source marked as read, seen in a search or recalled) and what the build does about it. The
-memo's answer in one line: on the facts below nothing here needs a change by law.
+This is not legal advice, and no lawyer has reviewed it. It records what a risk review written by an AI assistant found
+for this economy on 26 December 2026 (each source marked as read, seen in a search or recalled) and what the build
+does about it. In one line: on the facts below, the review identified no law that requires a change here.
 
 **The facts the answer rests on.** Credits are earned only by playing and spent only inside the simulation. They are
 never bought, never cashed out and never moved between players; the record is kept on the device and no network
@@ -290,15 +293,16 @@ layer imports none of the progression.
   disposed of by a game of chance, or of mixed chance and skill, that the player pays to enter. The d20 makes every
   check here a game of mixed chance and skill, so "skill" is no shelter. The shelter is that nothing with a value
   outside the simulation is staked, won or disposed of by chance, and nothing can be turned into anything that has
-  one. A job, the run and a mark involve no chance of their own. The surprises are chance with no stake and no
-  prize of that kind.
+  one. A job on the board, the run and a mark pay fixed, stated amounts; which job comes next, and its size, is
+  drawn at random at odds the game prints, with no stake. The surprises are chance with no stake and no prize of that
+  kind.
 - **Paid chance in games.** *Sutherland v. Electronic Arts Inc.*, 2023 BCSC 372, struck the theory that loot boxes
   bought with money are unlawful gaming and let a deceptive-practices claim over them go on; the action was certified
   as a class action (2024 BCSC 2202, 5 December 2024); and in June 2026 the British Columbia Court of Appeal dismissed
   the appeal and the cross-appeal (*Electronic Arts Inc. v. Sutherland*, 2026 BCCA 245), so the gaming theory stays
   struck and the consumer-protection claims go on. Nothing in it has been proved at a trial. The case is about chance
   sold for money, to consumers in another province; a product sold online answers to the consumer law of wherever its
-  buyers are. This product sells nothing and prints every odd.
+  buyers are. This product sells no credits and no chances, and prints every odd.
 - **Consumer protection.** Ontario's Consumer Protection Act, 2002 (S.O. 2002, c. 30, Sched. A; sections 14, 15 and
   17) forbids false, misleading, deceptive and unconscionable representations in consumer transactions; the federal
   Competition Act's rules on misleading representations apply to public statements with or without a sale. The
@@ -321,9 +325,13 @@ layer imports none of the progression.
 - *Nothing expires and nothing is taken away for being away.* That is what "counts, never clocks" means. The product
   does have two clocks, the six-second round and a skill's one-minute rest; they pace earning, they change no odds,
   and nothing sells their removal.
-- *No odds depend on the player*: not on time played, time away, what is owned, or any estimate of the person; and a
-  payout depends on the level alone, by the printed table. The one counter that changes a chance (the paying checks
-  gone without a bonus) is on the card.
+- *The odds of a surprise do not depend on the player*: not on level, time played, time away, what is owned, or any
+  estimate of the person. The one counter that changes them (the paying checks gone without a bonus) is on the card. A
+  check's own die follows printed rules: the level, the skill's rank, a rest at home and the second die after three
+  misses change its chance, and the level, the degree, the breadth and the run set what it pays (`progress` and
+  `progress table`).
+- *The way in and the ways out are a closed list.* `progress.test.ts` pins every method of the keeper, so one that
+  sold, gave, sent or cashed out credits would fail it until someone read the lines below.
 - *Words.* The product's text and anything written about it in public say "credits", "points", "jobs", "bonuses with
   printed odds". They do not say or imply real pay or real assets, and they do not use clinical or casino words for
   the loop; `progress.test.ts` scans the progression's text for both lists.
@@ -336,7 +344,7 @@ no licence is open to a private developer.
 **Before each release:** read https://www.ontario.ca/laws/statute/23c23 again for a proclamation of the 2023 Act, and
 check that the two standing sentences are still true of the code.
 
-**How the cases were read, and what is not confirmed.** The legal check read the 2024 decision itself, but for its
+**How the cases were read, and what is not confirmed.** The risk review read the 2024 decision itself, but for its
 last pages, and that decision says what the 2023 one struck; the 2026 decision was read in two law firms' summaries,
 because the public copy refuses automated readers. Not confirmed: the full texts of 2023 BCSC 372 and 2026 BCCA 245;
 whether the 2023 Act was proclaimed after the copy that was read was stored; the consumer law of other provinces for

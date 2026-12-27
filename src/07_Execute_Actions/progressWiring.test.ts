@@ -460,7 +460,7 @@ test('the odds are the same for everyone, always: no clock in the rules, no sale
   const all = sources(new URL('../', import.meta.url))
   assert.ok(all.length > 300, 'the product\'s sources were found')
   for (const file of all) {
-    assert.doesNotMatch(readFileSync(file, 'utf8'), /PaymentRequest|paypal|applePay|googlePay|StoreKit|BillingClient|in-app purchase/i, `${file.pathname} takes no payment`)
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /PaymentRequest|paypal|applePay|googlePay|StoreKit|BillingClient|in-app purchase|js\.stripe\.com|@stripe\/|squareup|gumroad|checkout\.session/i, `${file.pathname} takes no payment`)
   }
   // The record stays on the device: the network layer imports none of the progression.
   const net = all.filter((f) => f.pathname.includes('/10_Network/'))

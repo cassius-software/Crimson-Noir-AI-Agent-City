@@ -27,7 +27,7 @@ import {
 } from '../02_Define_The_Rules/progression.ts'
 import { DEED } from '../02_Define_The_Rules/cityDeeds.ts'
 import { JOB, JOB_SLOTS, RUN_MAX, boardOf, settleBoard, type GrindNews, type Job } from '../02_Define_The_Rules/grind.ts'
-import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
+import { PROGRESS_KEY, PROGRESS_SET_ASIDE_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
   CREDITS_TERMS, HUD_CUE_MS, RECORD_TERMS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
@@ -105,6 +105,20 @@ test('a damaged stored record is set aside and said; a new operator starts', () 
   assert.match(p.setAside()!, /does not have its words/)
   assert.equal(p.record[AT.level], 1)
   assert.ok(statusLines(p).some((l) => /set aside/.test(l)))
+  assert.ok(s.map.has(PROGRESS_SET_ASIDE_KEY))
+  // A reset erases the record for good, as the card says: the copy set aside goes with it, and is spoken of no more.
+  p.reset()
+  assert.equal(s.map.has(PROGRESS_SET_ASIDE_KEY), false)
+  assert.equal(p.setAside(), null)
+  assert.ok(!statusLines(p).some((l) => /set aside/.test(l)))
+  assert.deepEqual([...s.map.keys()], [PROGRESS_KEY], 'the new operator\'s record, and nothing of the old one')
+})
+
+test('credits come in only by play: what the keeper can do is this list, and nothing on it sells, gifts, sends or cashes them out', () => {
+  assert.deepEqual(Object.keys(createProgress({ store: null })).sort(), [
+    'buy', 'canBuy', 'earn', 'last', 'news', 'owns', 'record', 'reroll', 'reset', 'restAtHome', 'restFor', 'round', 'setAside', 'spend', 'spendResolve',
+    'subscribe', 'swap', 'train', 'travel',
+  ], 'a new way in or out of the record is a decision about the economy: read "The lines that need a lawyer" in docs/progression.md first')
 })
 
 test('a new session tops the hero points up to one', () => {
@@ -460,7 +474,7 @@ test('a surprise at the console: the check\'s own line says the bonus and its od
   assert.match(plain[0], / · \+40 XP, \+150 credits$/)
   assert.deepEqual(bonus.slice(1), ['  Bonus x2 on the payout (1 in 8 for a paying check)'])
   assert.match(bonus[0], / · \+40 XP, \+300 credits$/, 'the credits shown are what was paid; the XP is not multiplied')
-  assert.deepEqual(sure.slice(1), [`  Bonus x2 on the payout: ${BONUS_SURE_AFTER} paying checks went without one, so this one was certain`])
+  assert.deepEqual(sure.slice(1), [`  Bonus x2 on the payout: ${BONUS_SURE_AFTER} checks that paid at their first roll went without one, so this one was certain`])
   assert.deepEqual(windfall.slice(1), ['  Windfall x5 on the payout (1 in 64 for a paying check)'])
   assert.deepEqual(find.slice(1), ['  found: Burgundy scarf (Verrin & Vale Tailors, 240 credits there). It is yours, with nothing to pay (1 in 16 for a paying check)'])
   assert.deepEqual(purse.slice(1), ['  found: a purse of 150 credits (1 in 16 for a paying check)'])
@@ -472,20 +486,21 @@ test('a surprise at the console: the check\'s own line says the bonus and its od
 test('`progress` counts down to the sure bonus and counts the surprises so far; `progress table` prints every odd', () => {
   const { p } = keeper()
   const line = (): string => statusLines(p).find((l) => l.startsWith('  surprises: '))!
-  assert.equal(line(), '  surprises: a bonus is certain within 12 paying checks · 0 bonuses and 0 finds so far')
+  assert.equal(line(), '  surprises: a bonus is certain within 12 checks that pay at their first roll · 0 bonuses and 0 finds so far')
   p.record[AT.dry] = 10
   p.record[AT.bonuses] = 1
   p.record[AT.finds] = 1
   seal(p.record)
-  assert.equal(line(), '  surprises: a bonus is certain within 2 paying checks · 1 bonus and 1 find so far')
+  assert.equal(line(), '  surprises: a bonus is certain within 2 checks that pay at their first roll · 1 bonus and 1 find so far')
   p.record[AT.dry] = BONUS_SURE_AFTER
   p.record[AT.bonuses] = 14
   p.record[AT.finds] = 3
   seal(p.record)
-  assert.equal(line(), '  surprises: a bonus is certain on the next paying check · 14 bonuses and 3 finds so far')
+  assert.equal(line(), '  surprises: a bonus is certain on the next check that pays at its first roll · 14 bonuses and 3 finds so far')
   const odds = tableLines().find((l) => l.startsWith('  surprises, '))!
-  assert.equal(odds, '  surprises, on a check that pays: Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 paying checks without one' +
-    ' (credits only: the XP is never multiplied); a find 1 in 16: a line the shops sell, up to 2 levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left')
+  assert.equal(odds, '  surprises, on a check that pays at its first roll: Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 such checks without one' +
+    ' (credits only: the XP is never multiplied); a find 1 in 16: a line the shops sell, up to 2 levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left;' +
+    ' a reroll keeps its first roll\'s bonus, draws nothing new and leaves the count alone')
 })
 
 test('a surprise on the HUD: the chip names the bonus and its multiple, the phone\'s line gets the multiple, a screen reader the whole of it; a find is named', () => {
@@ -750,8 +765,8 @@ test('the card for a new operator: the standing, eight skills ready, no check ye
   assert.deepEqual(v.last, ['No check yet this visit. Do something in the city and it shows here.'])
   assert.deepEqual([v.reroll, v.rerollWhy], [null, ''], 'nothing to reroll, and no reason given for a check that is not there')
   assert.deepEqual(v.surprises, [
-    'On a check that pays: a bonus (×2 credits) 1 in 8, a windfall (×5) 1 in 64, a find from the shops 1 in 16.',
-    `A bonus is certain within ${BONUS_SURE_AFTER + 1} paying checks.`,
+    'On a check that pays at its first roll: a bonus (×2 credits) 1 in 8, a windfall (×5) 1 in 64, a find from the shops 1 in 16 (a purse of one payout when nothing is left to find).',
+    `A bonus is certain within ${BONUS_SURE_AFTER + 1} checks that pay at their first roll. A hero point's reroll keeps its first roll's bonus, draws nothing new and leaves that count alone.`,
     '0 bonuses and 0 finds so far.',
   ])
   assert.equal(v.ways.length, 7)
@@ -777,7 +792,7 @@ test('the card for a new operator: the standing, eight skills ready, no check ye
   seal(p.record)
   const top = cardOf(p)
   assert.deepEqual([top.level, top.toNext, top.xp, top.credits], [`Level ${MAX_LEVEL}`, 'The top level', 1, '1 credit'])
-  assert.equal(top.surprises[1], 'A bonus is certain on the next paying check.')
+  assert.equal(top.surprises[1], 'A bonus is certain on the next check that pays at its first roll. A hero point\'s reroll keeps its first roll\'s bonus, draws nothing new and leaves that count alone.')
   assert.equal(top.surprises[2], '1 bonus and 1 find so far.')
 })
 
@@ -1127,7 +1142,8 @@ test('the console: progress says the jobs and the run in one line, progress jobs
   const table = tableLines()
   assert.equal(table[table.length - 5], '  jobs: 3 at a time, of 3 different kinds; a short, a standard or a long one pays x1.0, x2.5, x6.0 a success\'s payout at your level and 40, 100, 240 XP' +
     ' (drive 1,000, 2,500, 5,000 m · walk 300, 700, 1,500 m · 3, 6, 12 checks that pay · 2, 4, 8 checks in one skill · 2, 3, 4 different skills);' +
-    ' a job done pays at once and another takes its place; nothing about a job runs out')
+    ' a job done pays at once and another takes its place, drawn at random after your first three: a kind that was not on the board, each as likely, and half are short, a third standard, a sixth long' +
+    ' (one over different skills is made smaller until you can reach that many); a swap draws the same way; nothing about a job runs out')
   assert.equal(table[table.length - 4], '  run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%; a miss halves the run, and time away leaves it as it was')
   assert.equal(table[table.length - 3], '  marks: at 10, 25, 50, 100, 200, 400, 800 checks made in one skill, each pays once: 1, 2, 3, 5, 8, 12, 20 payouts at your level')
   // What credits are and where the record is kept close the table: the two sentences every description of the economy carries.
@@ -1216,7 +1232,7 @@ test('the card: the three jobs with their counts and what each pays, how jobs go
     { title: 'Drive 1,000 m', count: '0 of 1,000 m', share: 0, pays: 'Pays 150 credits and 40 XP', swap: 'Swap Drive 1,000 m for another kind of job' },
     { title: 'Make 3 checks that pay', count: '0 of 3', share: 0, pays: 'Pays 150 credits and 40 XP', swap: 'Swap Make 3 checks that pay for another kind of job' },
   ])
-  assert.equal(v.jobsNote, '0 jobs done so far. A job done pays at once and another takes its place. Nothing about a job runs out, and Swap gives another kind, counted from zero.')
+  assert.equal(v.jobsNote, '0 jobs done so far. A job done pays at once and another takes its place. After your first three, the next is drawn at random: half are short, a third standard, a sixth long. Nothing about a job runs out, and Swap gives another kind, counted from zero.')
   assert.equal(v.run, runLine(p.record))
   for (const k of v.skills) assert.equal(k.mark, 'no mark yet · 10 more checks to mark I')
   setJob(p, 1, JOB.drive, 2, 0, 1250)
@@ -1244,7 +1260,7 @@ test('the card: the three jobs with their counts and what each pays, how jobs go
 
 test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency, nothing to come back for, none of the words the product does not use', () => {
   const { p, t } = keeper()
-  const lines: string[] = [...jobLines(p), ...tableLines().slice(-3), runLine(p.record), ...statusLines(p)]
+  const lines: string[] = [...jobLines(p), ...tableLines(), runLine(p.record), ...statusLines(p)]
   const take = (): void => {
     const v = cardOf(p), h = hudProgress(p, null, t.now, workCueOf(p.news(), t.now))
     lines.push(...v.jobs.flatMap((j) => [j.title, j.count, j.pays, j.swap]), v.jobsNote, v.run, ...v.skills.map((k) => k.mark), ...v.ways, ...v.terms, h.job, h.run, h.work, h.workBrief, h.jobSaid)
@@ -1267,7 +1283,7 @@ test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency
   assert.doesNotMatch(text, /!/, 'nothing exclaimed')
   assert.doesNotMatch(text, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss|limited time|only today|before it)\b/i, 'no urgency, nothing to come back for')
   assert.doesNotMatch(text, /matrix|pathfinder|pf2e|paizo|golarion|pavlov|dopamine|addict|condition|jackpot|loot|gacha|slot machine|drop token|grind/i)
-  // Nor a word of real pay or of a habit made on purpose (the legal check's list, docs/progression.md).
+  // Nor a word of real pay or of a habit made on purpose (the risk review's list, docs/progression.md).
   assert.doesNotMatch(text, /skinner|compuls|hooked|casino|get paid|earn money|income|invest|real estate/i, 'credits are points, and the words never say otherwise')
   assert.doesNotMatch(text, /undefined|NaN|\[object|Infinity/)
   for (const file of ['../02_Define_The_Rules/grind.ts']) {

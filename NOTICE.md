@@ -71,7 +71,7 @@ limited to:
   home's comfort (+1 from one kind of furniture standing there, +2 from three, +3 from five) and applies to every
   check for the next 30 rather than to one skill while an item is in use; on a check that pays, a bonus (twice
   the credits, 1 in 8), a windfall (five times, 1 in 64) and a find from the shops (1 in 16), each at fixed odds
-  the product prints, with a bonus certain after eleven paying checks without one; and the work that repeats
+  the product prints, with a bonus certain after eleven such checks without one; and the work that repeats
   (`src/02_Define_The_Rules/grind.ts`): three jobs at a time, counted in metres driven or walked, in checks that
   pay, in checks made in one skill or in different skills earned in, each paying a stated multiple of the payout
   by level; a run of paying checks in a row that adds a twentieth to the next one's credits for each, up to a

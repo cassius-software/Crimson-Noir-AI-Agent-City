@@ -8,7 +8,8 @@
  * theirs, so a private window, blocked site data or a file:// quirk reads as "no record" (a new operator starts) and
  * a write is a no-op; and a stored record is used only when it has the right length and layout, its seal matches and
  * every field is in range (whyInvalid), so a damaged entry never becomes a level 20 operator with negative credits.
- * A record that fails is set aside under a second key rather than overwritten, so nothing is lost without a trace.
+ * A record that fails is set aside under a second key rather than overwritten, so nothing is lost without a trace; a
+ * reset the operator asks for clears that copy too, so nothing of an old record stays on the device.
  * Nothing leaves the device.
  * What breaks if it is removed? Every visit starts a new operator, and what was bought is gone.
  */
@@ -71,4 +72,10 @@ export function saveProgress(record: ProgressRecord, store: ProfileStore | null 
 export function clearProgress(store: ProfileStore | null = browserStore()): void {
   if (!store) return
   try { store.removeItem(PROGRESS_KEY) } catch { /* storage unavailable */ }
+}
+
+/** Forgets the copy of a record that was set aside (no-op without storage or without one): what a reset adds to its new record. */
+export function clearSetAside(store: ProfileStore | null = browserStore()): void {
+  if (!store) return
+  try { store.removeItem(PROGRESS_SET_ASIDE_KEY) } catch { /* storage unavailable */ }
 }

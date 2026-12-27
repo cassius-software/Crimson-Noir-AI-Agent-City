@@ -3064,15 +3064,17 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   while you are away; `progress reset --yes` ends it.
 - **Credits** buy the wardrobe, the properties and their furniture through one gate: the credits are debited and the
   unlock set in the same record and the same save, so a purchase never takes the credits without the item.
-- **Jobs.** You always have three, of three different kinds: so many metres to drive, so many to walk, so many
-  checks that pay, so many checks in one skill, or so many different skills to earn in. Each shows its count and a
-  bar and says what it pays before you start: a short, a standard or a long job pays 1, 2.5 or 6 times one success's
-  payout at your level (150, 375 or 900 credits at level 1) and 40, 100 or 240 XP. A job done pays at once, with its
-  own sound, a toast and two taps on a pad or a phone, and another kind takes its place. Your first three are a
-  300 m walk, a 1,000 m drive and three checks that pay. Only your own driving and walking count: the throttle held,
-  your keys or stick; a car rolling on, a script's walk and a teleport do not. **Swap** (on the progress card, or
-  `progress swap <1-3>`) gives you another kind of job in that place for nothing, counted from zero. Nothing about a
-  job runs out, and none is ever needed to level up or to buy anything.
+- **Jobs.** You always have three, of three different kinds: so many metres to drive, so many to walk, so many checks
+  that pay, so many checks in one skill, or so many different skills to earn in. Each shows its count and a bar and
+  says what it pays before you start: a short, a standard or a long job pays 1, 2.5 or 6 times one success's payout at
+  your level (150, 375 or 900 credits at level 1) and 40, 100 or 240 XP. A job done pays at once, with its own sound,
+  a toast and two taps on a pad or a phone, and another kind takes its place. Your first three are a 300 m walk, a
+  1,000 m drive and three checks that pay. After those a new job is drawn at random: a kind that was not on the board,
+  each as likely, and half are short, a third standard, a sixth long (one over different skills is made smaller until
+  you can reach that many). Only your own driving and walking count: the throttle held, your keys or stick; a car
+  rolling on, a script's walk and a teleport do not. **Swap** (on the progress card, or `progress swap <1-3>`) gives
+  you another kind of job in that place for nothing, drawn the same way and counted from zero. Nothing about a job
+  runs out, and none is ever needed to level up or to buy anything.
 - **The run.** Checks that pay in a row. Each adds 5% credits to the next check that pays, up to 50% at ten, and
   the check's chime plays a note higher for each, up to an octave. The chip says `Run 3` from two in a row, and a
   check's line says what the run added (`+22 for a run of 2`). A miss halves the run instead of ending it, a hero
@@ -3090,25 +3092,27 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   traded, sent to anyone or exchanged for anything outside it. Your record is kept on this device and is sent
   nowhere; `progress reset --yes` erases it for good. The progress card and `progress table` end on these two
   sentences.
-- **Surprises.** A check that pays (a success or a critical success) can carry one, and each has fixed odds that
-  `progress table` prints. One time in 8 it has a **bonus**: twice the credits. One time in 64 a **windfall**: five
-  times. The XP is never multiplied. If eleven paying checks in a row had no bonus, the next one's bonus is certain,
-  and `progress` says at any time how many are left (`a bonus is certain within 4 paying checks`). One time in 16 the
-  check **finds** something: a line the shops sell that you do not own and that asks no more than two levels above
-  yours (clothes, scarves, watches, tattoo designs, furniture; never a home's deed) becomes yours with nothing to
-  pay, and the shop's card and the wardrobe show it as owned at once. When nothing is left to find, the find is a
-  purse of one payout. A bonus is named on the chip in amber (`Success in Piloting · Bonus ×2 · +50 XP, +374
-  credits`; on a phone the header's line reads `×2 +50 XP, +374 credits`), a find on a line under it
-  (`Found: Overcoat in slate`), and a find or a windfall also makes a toast that says what, from whom and that
-  nothing was paid. The console's check line says each with its odds. Nothing about them is hidden, nothing is sold
-  for money, and no odds change with how long you have played or been away.
+- **Surprises.** A check that pays at its first roll (a success or a critical success) can carry one, and each has
+  fixed odds that `progress table` prints. A hero point's reroll keeps its first roll's bonus, draws nothing new and
+  does not move the count to the sure bonus. One time in 8 it has a **bonus**: twice the credits. One time in 64 a
+  **windfall**: five times. The XP is never multiplied. If eleven such checks in a row had no bonus, the next one's
+  bonus is certain, and `progress` says at any time how many are left
+  (`a bonus is certain within 4 checks that pay at their first roll`). One time in 16 the check **finds** something: a
+  line the shops sell that you do not own and that asks no more than two levels above yours (clothes, scarves,
+  watches, tattoo designs, furniture; never a home's deed) becomes yours with nothing to pay, and the shop's card and
+  the wardrobe show it as owned at once. When nothing is left to find, the find is a purse of one payout. A bonus is
+  named on the chip in amber (`Success in Piloting · Bonus ×2 · +50 XP, +374 credits`; on a phone the header's line
+  reads `×2 +50 XP, +374 credits`), a find on a line under it (`Found: Overcoat in slate`), and a find or a windfall
+  also makes a toast that says what, from whom and that nothing was paid. The console's check line says each with its
+  odds. Nothing about them is hidden, nothing is sold for money, and no odds change with how long you have played or
+  been away.
 - **The progress card** needs no console. Click the HUD's chip (free the mouse with Esc first), tap a phone's header
   panel, or choose Progress in the Menu (the touch Menu, or a pad's menu). While the quiet screen has the header at
   rest, the first tap wakes it, as it wakes any panel, and the next tap opens the card; a check that pays lights the
   header for as long as its line says what was paid. It shows the level and the XP to the next, the credits, the hero
   points, the resolve and the round's actions; your three jobs, each with its count, a bar, what it pays and a
   **Swap** button, then your run; the eight skills, each with its rank, what earns it, `Ready` or how many seconds it
-  still rests, and its marks; the last check as the console prints it; the surprises' odds, how many paying checks are
+  still rests, and its marks; the last check as the console prints it; the surprises' odds, how many checks are
   left until a bonus is certain and how many bonuses and finds there have been; what pays in the city; and, last, what
   credits are and where your record is kept. While a skill increase is unspent, each skill that can rise has a
   **Train** button, and while a hero point may reroll the last check there is a **Reroll** button; the card says what

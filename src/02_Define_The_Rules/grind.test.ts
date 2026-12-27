@@ -16,7 +16,7 @@ import { test } from 'node:test'
 import { CRIT_FAILURE, CRIT_SUCCESS, FAILURE, SUCCESS, type Degree } from './degrees.ts'
 import { DEED } from './cityDeeds.ts'
 import {
-  JOB, JOB_GOAL, JOB_KINDS, JOB_PAY_Q8, JOB_SIZES, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT,
+  JOB, JOB_GOAL, JOB_KINDS, JOB_PAY_Q8, JOB_SIZES, JOB_SIZE_WORD, JOB_SLOTS, JOB_XP, MARK_AT, MARK_NUMERAL, MARK_PAY, RUN_MAX, RUN_STEP_PCT, SIZE_SIXTHS,
   afterCheck, boardOf, jobOf, jobReward, marksOf, reachable, runAdds, settleBoard, swapJob, toNextMark, travel, type Job,
 } from './grind.ts'
 import {
@@ -389,6 +389,41 @@ test('what a job may ask: driving and walking always, another skill only once th
   }
   assert.deepEqual([...goals].sort(), [2, 3, 4])
   assert.equal(skills.size, SKILL_COUNT)
+})
+
+test('the draw keeps the odds the game prints: half short, a third standard, a sixth long, and either open kind as often, by a finished job and by a swap alike', () => {
+  assert.deepEqual([...SIZE_SIXTHS], [0, 0, 0, 1, 1, 2])
+  assert.ok(Object.isFrozen(SIZE_SIXTHS))
+  // 400 records, up to 30 draws each, every skill in reach (so no job over several skills is cut short for want of one).
+  for (const how of ['swap', 'finish'] as const) {
+    const sizes = [0, 0, 0]
+    let draws = 0, lower = 0
+    for (let seed = 1; seed <= 400; seed++) {
+      const r = fresh(seed)
+      for (let s = 0; s < SKILL_COUNT; s++) r[AT.uses + s] = 1
+      seal(r)
+      for (let i = 0; i < 30; i++) {
+        const was = board(r)
+        const open = [0, 1, 2, 3, 4].filter((k) => !was.some((j) => j.kind === k))
+        // A job is finished here by its metres; a board with neither the drive nor the walk is swapped on, uncounted.
+        const slot = how === 'swap' ? i % JOB_SLOTS : was.findIndex((j) => j.kind === JOB.drive || j.kind === JOB.walk)
+        if (slot < 0) { swapJob(r, 0); continue }
+        if (how === 'swap') swapJob(r, slot)
+        else assert.equal(travel(r, was[slot].kind === JOB.drive ? DEED.drive : DEED.walk, 5000)?.done.length, 1)
+        const j = board(r)[slot]
+        assert.ok(open.includes(j.kind), 'never a kind that was on the board')
+        assert.equal(open.length, 2)
+        if (j.kind === open[0]) lower++
+        sizes[j.size]++
+        draws++
+      }
+    }
+    const near = (n: number, share: number, what: string): void => assert.ok(Math.abs(n / draws - share) < 0.02, `${how}, ${what}: ${(n / draws).toFixed(3)} of ${draws}`)
+    near(sizes[0], 1 / 2, 'short')
+    near(sizes[1], 1 / 3, 'standard')
+    near(sizes[2], 1 / 6, 'long')
+    near(lower, 1 / 2, 'the first of the two open kinds')
+  }
 })
 
 test('swapJob: another kind in that slot from zero, at no cost, and the same record always draws the same job', () => {

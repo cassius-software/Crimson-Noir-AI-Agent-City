@@ -26,8 +26,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     one skill, or different skills to earn in. A short, a standard or a long one pays 1, 2.5 or 6 times a success's
     payout at the operator's level and 40, 100 or 240 XP. A job done pays at once and another kind takes its place;
     swapping one is free. The first three are the same for everyone (walk 300 m, drive 1,000 m, three checks that
-    pay), and a record from before gets them and keeps everything else. Only metres made on player 1's own input
-    count, by the same test as the checks a distance earns.
+    pay), and a record from before gets them and keeps everything else. Every later one is drawn at random at odds the
+    game prints: half are short, a third standard, a sixth long, and the kinds not on the board are as likely as each
+    other. Only metres made on player 1's own input count, by the same test as the checks a distance earns.
   - **The run.** Checks that pay in a row, up to ten, each adding 5% to the next one's credits. A miss halves it, a
     hero point's reroll that mends the miss gives it back, and time away leaves it as it was.
   - **Marks.** Seven a skill, at 10, 25, 50, 100, 200, 400 and 800 checks made in it, each paying once.
@@ -47,13 +48,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   - **At the console:** `progress jobs` and `progress swap <1-3>`, a line for both in `progress`, and the rules in
     `progress table`.
   - **What credits are, in so many words.** The progress card, `progress table` and the manual now end on two
-    sentences the project's legal check asked for: credits are points in this simulation with no cash value, never
-    bought, sold, traded, sent or exchanged outside it; and the record is kept on the device, sent nowhere, and
-    erased by a reset. Tests keep them true: the rules read no clock, the odds are constants, no file of the product
-    takes a payment, and the network layer imports none of the progression. `NOTICE.md` and `docs/ip-audit.md` list
-    the surprises, the distance checks, jobs, the run and marks as the product's own mechanics.
+    sentences the project's risk review (an AI assistant's, not legal advice) asked for: credits are points in this
+    simulation with no cash value, never bought, sold, traded, sent or exchanged outside it; and the record is kept on
+    the device, sent nowhere, and erased by a reset. A reset now also clears the copy of a damaged record that was set
+    aside, so "erases" is true in every case. Tests keep all of it true: the rules read no clock, the odds are
+    constants, no file of the product takes a payment, the network layer imports none of the progression, and the
+    keeper's list of methods is closed, so a way to sell, give, send or cash out credits cannot be added unseen.
+    `NOTICE.md` and `docs/ip-audit.md` list the surprises, the distance checks, jobs, the run and marks as the
+    product's own mechanics.
 
-  What was shown: 36 new tests (19 of the rules in `grind.test.ts`, 11 of the keeper, the words, the console, the HUD
+  What was shown: 38 new tests (20 of the rules in `grind.test.ts`, 12 of the keeper, the words, the console, the HUD
   and the card in `progress.test.ts`, 4 of the sounds in `audio.test.ts`, 2 of the wiring in
   `progressWiring.test.ts`), and three browser scenarios (`tools/browser/smoke.mjs`, in the cloud container's Chrome
   on a software GPU). `earn`: a new operator's chip shows the walk, a paying check moves the job that counts them, the
@@ -171,7 +175,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   windfall in a browser (its toast and its words are node's); any real phone; how the amber reads under each colour
   vision setting.
 
-- **The operator's level, XP and credits are on every screen, and the city pays for playing it.** The progression, the
+- **The operator's level, XP and credits are on every screen, and playing the city earns credits.** The progression, the
   rewards and the currency were reported as turned off. Nothing had been removed: on a desktop the HUD's chip showed the
   standing and a check paid. On a phone the chip showed for four seconds after a check with the phone held upright and
   never with it on its side, and little a phone or a controller does in the city earned (a boarding by the door key,
