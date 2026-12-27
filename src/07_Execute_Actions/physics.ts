@@ -43,13 +43,21 @@ export interface PhysicsStats {
 const GROUND_EXTENT = 1600
 const GROUND_TILE = 50
 const CORE = { min: -300, max: 750 } // 21 × 50 m tiles: the city, its building ring and a margin
-/** Colliders the ground is made of: the tiled core plus the four outer slabs. */
-export const GROUND_COLLIDERS = ((CORE.max - CORE.min) / GROUND_TILE) ** 2 + 4
+/** The walls at the end of the ground: how far inside it their faces stand, and their height, m. */
+const END_WALL = { inset: 10, height: 20 }
+/** Colliders the ground is made of: the tiled core, the four outer slabs and the four walls at their end. */
+export const GROUND_COLLIDERS = ((CORE.max - CORE.min) / GROUND_TILE) ** 2 + 8
 
 /**
  * One 3.2 km ground box let Rapier's character controller sink 0.1–0.3 m into it (contact precision degrades
  * with extent), which a first-person eye height shows at once. 50 m tiles over the city and its margin keep the
  * feet at the controller's 2 cm offset; four large slabs carry the ground out to the full extent. Top face y = 0.
+ *
+ * The ground ends in a wall on every side, as a region does at its edge (regionWorld.ts EDGE_WALL) and the city already
+ * did at the lake. Past the end there is nothing to stand on: a walker would fall for good, and a car's centre over the
+ * line is the Ring-0 audit's OUT_OF_BOUNDS, which locks the whole city. The streets are drawn all the way out, so a
+ * driver who kept a foot down got there from the last buildings in half a minute. A wall is as deep as its inset, so a
+ * car at the speed cap could not pass through it in one step even without its CCD.
  */
 function groundColliders(world: RAPIER.World, fixed: RAPIER.RigidBody): void {
   const slab = (x0: number, z0: number, x1: number, z1: number) =>
@@ -62,6 +70,13 @@ function groundColliders(world: RAPIER.World, fixed: RAPIER.RigidBody): void {
   slab(CORE.max, lo, hi, hi)
   slab(CORE.min, lo, CORE.max, CORE.min)
   slab(CORE.min, CORE.max, CORE.max, hi)
+  const { inset, height } = END_WALL
+  const wall = (x0: number, z0: number, x1: number, z1: number) =>
+    world.createCollider(RAPIER.ColliderDesc.cuboid((x1 - x0) / 2, height / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, height / 2, (z0 + z1) / 2), fixed)
+  wall(lo, lo, lo + inset, hi)
+  wall(hi - inset, lo, hi, hi)
+  wall(lo + inset, lo, hi - inset, lo + inset)
+  wall(lo + inset, hi - inset, hi - inset, hi)
 }
 
 /**

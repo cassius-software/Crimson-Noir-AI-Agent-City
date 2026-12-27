@@ -32,7 +32,7 @@ import { SimCore, type StepInput } from './simCore.ts'
 import { createSimHost } from './simHost.ts'
 import { bridgeBytes, PhysicsBridge, SLOT } from './sharedBridge.ts'
 import { PERSON, POSE, RUN, TRACK_KINDS, TRACK_POSE, WALK, type FromWorker, type SimInit } from './simProtocol.ts'
-import { auditCraft } from '../02_Define_The_Rules/ring0.ts'
+import { auditCraft, RING0 } from '../02_Define_The_Rules/ring0.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
 import { TrackFleet } from './trackFleet.ts'
 import { KERNEL, signalFor } from '../02_Define_The_Rules/civic.ts'
@@ -44,7 +44,7 @@ import { MODES } from './simProtocol.ts'
 import { MAX_CARS, type CrowdReadout, type CrowdSensor, type CrowdStepInput } from '../03_Spawn_Agents/crowdSensor.ts'
 import { ACTIVITY, APPROACH_SECONDS, RALLY_RANGE, RECRUIT_SLOTS, RELEASE_DISTANCE, skillsOf, TETHER_PACE, type Skill } from '../03_Spawn_Agents/skills.ts'
 import type { SimEvent } from './simProtocol.ts'
-import { CITY, generateCity, inLot, streetFurniture } from '../01_Initialize_World/city.ts'
+import { CITY, CITY_CENTER, generateCity, inLot, streetFurniture } from '../01_Initialize_World/city.ts'
 import { SEG, cityStreetGrid, hSeg, streetCapacity, vSeg, type StreetGrid } from '../01_Initialize_World/region/streets.ts'
 import { windowNetwork } from '../01_Initialize_World/region/transit.ts'
 import { ROOM, WORKPLACE_KINDS, toLocal, toWorld, workplacesAt, type Workplace, type WorkplaceLot } from '../01_Initialize_World/interiors.ts'
@@ -632,6 +632,40 @@ test('leaving the car among people: the First Law holds it at once, and it goes 
   for (let k = 0; k < 5; k++) s = step()
   assert.equal(crowd.steps.at(-1)!.cars[0].passage, false, 'standing, nobody in or against it: ordinary again')
   assert.equal(s.kernel.audit.panic, null)
+})
+
+test('the ground ends in a wall on every side: a car at the speed cap and a runner stop there, and the city goes on', async () => {
+  // The streets are drawn out to the end of the ground (world.ts), so a driver who keeps a foot down gets there. Over
+  // the line the audit's OUT_OF_BOUNDS locks the whole city, and somebody on foot would fall for good.
+  const nose = CAR.halfLength
+  for (const [side, heading] of [['north', Math.PI], ['east', Math.PI / 2], ['south', 0], ['west', -Math.PI / 2], ['a corner', Math.PI / 4]] as const) {
+    const { sim, poses, step } = await core(true, 1)
+    const dx = Math.round(Math.sin(heading) * 100) / 100, dz = Math.round(Math.cos(heading) * 100) / 100
+    const out = (d: number) => ({ x: CITY_CENTER + Math.sign(dx) * d, z: CITY_CENTER + Math.sign(dz) * d })
+    const reach = (x: number, z: number) => Math.max(Math.abs(x - CITY_CENTER), Math.abs(z - CITY_CENTER))
+    const at = out(1500)
+    step({ cmds: [{ c: 'setMode', i: 0, mode: 'parked' }, { c: 'recover', i: 0, x: at.x, z: at.z, heading }, { c: 'teleport', x: at.x + 2.4 * Math.cos(heading), z: at.z - 2.4 * Math.sin(heading) }] })
+    for (let k = 0; k < 30; k++) step()
+    let s = step({ cmds: [{ c: 'interact' }] })
+    assert.equal(s.driving, 0, `${side}: at the wheel`)
+    s = step({ drive: FORWARD, cmds: [{ c: 'dbgVelocity', i: 0, x: dx * 49, y: 0, z: dz * 49 }] })
+    let far = 0
+    for (let k = 0; k < 6 * 60; k++) {
+      s = step({ drive: FORWARD })
+      far = Math.max(far, reach(poses[POSE.x], poses[POSE.z]))
+    }
+    assert.equal(sim.panic, null, side)
+    assert.ok(far > 1570, `${side}: it is the end of the ground that stops the car (${far.toFixed(1)} m out)`)
+    assert.ok(far < RING0.worldExtent - nose, `${side}: never within its own length of the audit's line (${far.toFixed(1)} m out)`)
+    assert.ok(poses[POSE.y] > 0.3, `${side}: on its wheels (${poses[POSE.y].toFixed(2)} m)`)
+    const foot = out(1575)
+    s = step({ cmds: [{ c: 'teleport', x: foot.x, z: foot.z }] })
+    for (let k = 0; k < 8 * 60; k++) s = step({ foot: { x: dx * RUN, z: dz * RUN, heading } })
+    assert.equal(s.driving, -1)
+    assert.ok(reach(s.avatar.x, s.avatar.z) > 1585 && reach(s.avatar.x, s.avatar.z) < RING0.worldExtent - PERSON.radius, `${side}: the runner stops at it (${reach(s.avatar.x, s.avatar.z).toFixed(1)} m out)`)
+    assert.ok(Math.abs(s.avatar.feetY) < 0.1, `${side}: on the ground (${s.avatar.feetY.toFixed(2)} m)`)
+    assert.equal(sim.panic, null, side)
+  }
 })
 
 test('the pass is the Sanctuary\'s: switched off, the First Law holds the seated car like any other', async () => {

@@ -243,6 +243,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
   scenario's desktop page at 1.6 to 3.7 frames a second in those 32 runs, so there a control that is really broken
   is reported in up to about twice the time it was; every other scenario's waits are as they were.
+- **Driving straight out of town no longer locks the city.** To the north, the east and the west the streets are drawn
+  on over open ground past the last buildings, and after some 1.2 km the ground ended in nothing. With the pedal held
+  a car was there in 36 seconds, and the Ring-0 audit, which holds a vehicle outside the ground for a broken world,
+  stopped the whole city (SYSTEM LOCKED, `OOB Exploit`). Somebody on foot fell off the end and went on falling. The
+  ground now ends in a wall on every side, as the city already did at the lake and Lakefront Metro does at its edges
+  (`physics.ts` `groundColliders`); the audit's line stands where it stood, 10 m behind it. Every published beta has
+  the fault. It was found by pressing the page at random and looking into what turned up, and seen on the running
+  page; the wall is held by a car at the speed cap and a runner on all four sides and into a corner
+  (`simCore.test.ts`).
 
 ## [1.3.0-stable-beta] - 2026-12-24
 

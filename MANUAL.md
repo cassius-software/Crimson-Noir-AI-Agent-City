@@ -310,9 +310,12 @@ no real building is copied. The districts have generic names, and the HUD shows 
 - **The Lakefront** (the southern rows): mid-rise condominiums over shops, then a row of parkland with trees and
   the odd pavilion. Past the last street, a paved promenade with trees and lamps runs along a seawall, and a
   pier runs 80 m out over the lake.
-- **The lake.** Water ripples from the shore to the horizon. The seawall and the pier's railings are the edge of
-  the physics world: you cannot walk into the lake, but you can step onto the pier's deck (0.3 m, one step up)
-  and walk to its end.
+- **The lake.** Water ripples from the shore to the horizon. The seawall and the pier's railings stop you at the
+  water: you cannot walk into the lake, but you can step onto the pier's deck (0.3 m, one step up) and walk to its
+  end.
+- **Out of town.** To the north, the east and the west the streets run on past the last buildings over open ground,
+  empty, for some 1.2 km. The ground ends there at a wall that is not drawn, as a region ends at its edge: a car or a
+  walker stops at it (`physics.ts` `groundColliders`).
 
 Streets run the full grid; the crowd walks every sidewalk and stops short of the water.
 
@@ -925,15 +928,15 @@ shoved, no pole stops you, and the people keep their line.
 - **The crowd never sees you as a neighbour.** The avatar is not put in the grid the pedestrians steer by
   (`crowd.wgsl` `binAgents`), so none of them steps aside, falls in beside you, or drifts toward you. Someone you ask
   over still keeps their talking distance: that comes from the summons, not from collision.
-- **What stays solid:** the ground, the buildings, the seawall, the pier's deck and railings, to people and to the
-  world; and the cars to the world. On foot you walk through a car, parked or rolling, as through a lamp
-  (`COLLISION.avatarThroughCars`): your capsule and a chassis never pair, so there is no impulse either way, and the
-  car's mesh dissolves around your eye as you enter it. The kernel does not rest on cars being solid to people: the
-  Bouncer brakes every car for you, holds one still while you stand inside its footprint, and the Sanctuary turns you
-  into a sensor when a moving car is about to reach you, or when you come within 0.3 m of one whichever way it moves
-  (you can run after a car pulling away). The Ring-0 audit treats a moving car overlapping a solid person as an
-  impact; a standing one is no reason to shield, so a parked car neither shields nor nudges you. Cars are not solid to
-  each other either.
+- **What stays solid:** the ground and the wall at its end, the buildings, the seawall, the pier's deck and railings,
+  to people and to the world; and the cars to the world. On foot you walk through a car, parked or rolling, as through
+  a lamp (`COLLISION.avatarThroughCars`): your capsule and a chassis never pair, so there is no impulse either way,
+  and the car's mesh dissolves around your eye as you enter it. The kernel does not rest on cars being solid to
+  people: the Bouncer brakes every car for you, holds one still while you stand inside its footprint, and the
+  Sanctuary turns you into a sensor when a moving car is about to reach you, or when you come within 0.3 m of one
+  whichever way it moves (you can run after a car pulling away). The Ring-0 audit treats a moving car overlapping a
+  solid person as an impact; a standing one is no reason to shield, so a parked car neither shields nor nudges you.
+  Cars are not solid to each other either.
 - **Cars pass through cars** (`02_Define_The_Rules/collision.ts`). The realm's contact policy is one frozen record,
   `COLLISION`, beside `CIVIC`'s `violence: false`: no vehicle-on-vehicle contact, the ragdoll balance machine wired
   with no vehicle ever a cause (see The balance machine under The ethical kernel), no combat, furniture as sensors,
