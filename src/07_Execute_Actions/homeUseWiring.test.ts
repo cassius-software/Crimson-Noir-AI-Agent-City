@@ -13,9 +13,16 @@
  * one home's furniture is never offered in the next, that the snapshot carries the use beside the home, and that a use
  * is told to the page alone: nothing goes to the realm, the record or the operator's script facade, and the engine does
  * not know what a use opens.
+ * The page's side is tried the same way (App.tsx, HomeUsePrompt.tsx, Hud.tsx and the console's handle cannot be loaded by
+ * Node, so their own lines are run on stand-ins): what each use does (homeUseHost.ts) goes through what the page already
+ * has, the rest by the home card's own words; a piece is used and its prompt shown under the same conditions, with the
+ * HUD shown and nothing else of the page over the city, so E never does what no prompt says; the prompt is one real
+ * button that uses the piece it shows and no other; the HUD's chip shows B while E is the piece's; and a report's
+ * command never becomes the input of a program that reads what is typed.
  * What breaks if it is removed? E could open a home's furniture from a driver's seat, through an open card or in a
  * network room that has no furniture, could stop opening the doorstep card or a car's door, or could offer a piece
- * the player does not own or cannot see, and only a browser would show it.
+ * the player does not own or cannot see; a use could open nothing, two things or the wrong one, and the prompt could
+ * stay over a card; and only a browser would show it.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -30,6 +37,8 @@ import { HOME_STAGING, OVERLAY, SHAPE_IDS, canPlace, solidBox, type Piece } from
 import { lineUse } from '../02_Define_The_Rules/homeUse.ts'
 import { freshHomes, layoutOf, withHome, type HomeRecord } from '../05_Observe_Environment/homeStore.ts'
 import { EYE_HEIGHT, aimRay, type AimRay, type HeadPose } from './head.ts'
+import { glyph, type GlyphFamily } from './glyphs.ts'
+import { dropHeldRepeats, runUse, type UseHost } from './homeUseHost.ts'
 import { homeUses, offerAt, type HomeUse } from './homeView.ts'
 import { ENTER_RANGE, POSE } from './simProtocol.ts'
 
@@ -347,4 +356,209 @@ test('one home\'s furniture is never offered in the next, though a look reaches 
   assert.equal(words(offerAt(every, aimRay(s.pose, { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: -1 }))), BED_USE, 'the look does reach that bed')
   assert.equal(s.engine.homeUse, null, 'and is not offered it: the room is the loft\'s')
   assert.equal(s.press(E_LINE), 'card 0')
+})
+
+// ---------------------------------------------------------------- the page's own lines, on stand-ins
+
+const APP = read('../App.tsx'), HUD = read('./Hud.tsx'), PROMPT = read('./HomeUsePrompt.tsx'), TERMINAL = read('./terminal/Terminal.tsx')
+/** The text after `from` and up to `to`, to be run as the page runs it. */
+const inside = (src: string, from: string, to: string) => {
+  assert.equal(src.split(from).length, 2, `${from}: once`)
+  return between(src, from, to).slice(from.length)
+}
+
+/** What App.tsx lets a piece be used by: its own sum over the page's states. */
+const CITY_CLEAR = inside(APP, '  const cityClear = ', '\n  useEffect(')
+/** The page with the HUD shown and nothing else over the city: the states `cityClear` reads, by App's own names. */
+const CLEAR = {
+  veilDone: true, hudVisible: true, termOpen: false, lookOpen: false, storeOpen: null, homeOpen: null, garageOpen: false, act: null, locked: null, error: null,
+  sloaneOpen: false, padMenu: false, talking: false, soundCheck: false, walking: false, fw: { card: null },
+}
+const cityClear = (over: Record<string, unknown> = {}): boolean => {
+  const states = { ...CLEAR, ...over }
+  return (new Function(...Object.keys(states), `return ${CITY_CLEAR}`) as (...of: unknown[]) => boolean)(...Object.values(states))
+}
+
+test('App: a piece may be used while the HUD is shown and nothing else stands over the city: with the HUD hidden, or under any one card, the console, the veil or the first walk\'s card, never', () => {
+  assert.equal(cityClear(), true, 'the city and its HUD')
+  const over: readonly [what: string, states: Record<string, unknown>][] = [
+    ['the HUD hidden: no prompt could say what E does', { hudVisible: false }], ['the boot veil', { veilDone: false }], ['the console', { termOpen: true }], ['the wardrobe', { lookOpen: true }],
+    ['the first shop\'s card', { storeOpen: 0 }], ['the first home\'s card', { homeOpen: 0 }], ['the Garage\'s card', { garageOpen: true }],
+    ['a city action waiting for the operator\'s OK', { act: {} }], ['a halted city\'s screen', { locked: 'why' }], ['the way-out card', { error: {} }],
+    ['Sloane\'s card', { sloaneOpen: true }], ['the pad\'s menu', { padMenu: true }], ['an open conversation', { talking: true }],
+    ['the sound check', { soundCheck: true }], ['the first walk\'s card', { walking: true, fw: { card: {} } }],
+  ]
+  for (const [what, states] of over) assert.equal(cityClear(states), false, what)
+  assert.equal(cityClear({ walking: true }), true, 'the walk with no card up holds nothing')
+  assert.equal(cityClear({ fw: { card: {} } }), true, 'nor does the last card of a walk that is over')
+  // Every state is in the table above, so a new one here needs its line there.
+  assert.deepEqual([...new Set(CITY_CLEAR.match(/\b[a-z]\w*\b(?=[ )\n]|$)/gi))].filter((w) => w !== 'null' && w !== 'card').sort(), Object.keys(CLEAR).filter((w) => w !== 'fw').sort())
+  // Whatever the conversation with a person waits for is waited for here too.
+  const talk = inside(APP, '    talkCtl?.setBlocked(!(', '))\n').split(' && ')
+  assert.ok(talk.length >= 11, `${talk.length} reasons`)
+  for (const reason of talk) assert.ok(CITY_CLEAR.split(/\s*&& /).includes(reason), reason)
+})
+
+const HOST = inside(APP, '  const homeHost = useMemo((): UseHost | null => {\n', '\n  }, [engine, keeper, furnishHooks, closeHome, openLook])\n')
+/** App's host, built by its own lines over a page that writes down what it is asked. */
+function pageHost(o: { device?: string; went?: boolean; why?: string | null; halted?: boolean; hooks?: object | null; engine?: null } = {}) {
+  const did: string[] = []
+  const note = (what: string) => () => { did.push(what) }
+  const engine = o.engine === null ? null : {
+    input: { device: o.device ?? 'keyboard+mouse' }, halted: o.halted ?? false, homes: [{ home: 0 }, { home: 1 }, { home: 5 }],
+    goHome: (home: number) => { did.push(`go to ${home}`); return o.went ?? true },
+    homeWhere: () => ({ line: 'an address', why: o.why ?? null }),
+    toast: (title: string, body: string) => { did.push(`${title}: ${body}`) },
+  }
+  const hooks = o.hooks !== undefined ? o.hooks : { rest: { take: (room: number) => `rested in ${room}` }, staff: { homeName: (home: number) => `home ${home}` } }
+  const termRef = { current: { open: note('the console'), run: (line: string) => { did.push(`the console: ${line}`) } } }
+  const host = (new Function('engine', 'keeper', 'furnishHooks', 'closeHome', 'openLook', 'termRef', 'expectKeys', 'ownedHomes', HOST) as (...of: unknown[]) => UseHost | null)(
+    engine, 'the keeper', hooks, note('the home card closed'), note('the wardrobe'), termRef, note('the on-screen keys'), (keeper: string) => (keeper === 'the keeper' ? 0b100011 : 0))
+  return { host, did }
+}
+const using = (kind: HomeUse['kind'], room = 1): HomeUse => ({ room, id: 160, kind, c: 0, r: 0 })
+
+test('App\'s host does each use through what the page already has: the Rest tab\'s rest, the console, the wardrobe after any home card, the way to the next home or the engine\'s reason', () => {
+  const does = (kind: HomeUse['kind'], o: Parameters<typeof pageHost>[0] = {}, room = 1): string[] => {
+    const { host, did } = pageHost(o)
+    runUse(using(kind, room), host!)
+    return did
+  }
+  assert.deepEqual(does('rest', {}, 7), ['Rest: rested in 7'], 'the very hook the card\'s tab rests by')
+  assert.deepEqual(does('console'), ['the console'])
+  assert.deepEqual(does('progress'), ['the console: progress'])
+  assert.deepEqual(does('wardrobe'), ['the home card closed', 'the wardrobe'])
+  // The way: the homes owned and standing here, 0, 1 and 5.
+  assert.deepEqual(does('travel'), ['go to 5', 'Home: home 5'])
+  assert.deepEqual(does('travel', {}, 5), ['go to 0', 'Home: home 0'])
+  assert.deepEqual(does('travel', { went: false, why: 'not in a shared room: walk there' }), ['go to 5', 'Home: home 5 · not in a shared room: walk there'], 'as the deed\'s row says it')
+  assert.deepEqual(does('travel', { went: false, halted: true }), ['go to 5', 'Home: home 5 · the city has stopped'])
+  assert.deepEqual(does('travel', { went: false }), ['go to 5', 'Home: home 5 · step out of the car first'], 'goHome\'s last reason to refuse')
+  assert.ok(flat(ENGINE).includes('if (!h || this.halted || this.disposed || this.netRoom || this.sim.state.driving >= 0) return false this.sim.send({ c: \'teleport\''), 'every reason goHome has')
+  // A pad's press that opens the console asks for the on-screen keys before the prompt takes the focus; a keyboard's
+  // press and a tap never do (the keys would stand over a keyboard's console).
+  for (const kind of ['console', 'progress', 'lessons', 'team', 'hardware'] as const) {
+    assert.equal(does(kind, { device: 'gamepad' })[0], 'the on-screen keys', kind)
+    assert.equal(does(kind, { device: 'gamepad' }).length, 2, kind)
+    for (const device of ['keyboard+mouse', 'touch']) assert.ok(!does(kind, { device }).includes('the on-screen keys'), `${kind} by ${device}`)
+  }
+  for (const kind of ['rest', 'wardrobe', 'travel'] as const) assert.ok(!does(kind, { device: 'gamepad' }).includes('the on-screen keys'), kind)
+  // No engine, or hooks without a rest or the names: no host, so E is the home card's.
+  for (const none of [{ engine: null }, { hooks: null }, { hooks: { staff: {} } }, { hooks: { rest: {} } }] as const) assert.equal(pageHost(none).host, null)
+})
+
+test('App: the engine is told of the ask only while a piece may be used, one press uses a piece once, and a tap uses the piece its prompt showed and no other', () => {
+  const effect = inside(APP, '    if (engine) engine.onUse = ', '\n')
+  assert.ok(APP.includes(`  useEffect(() => {\n    if (engine) engine.onUse = ${effect}\n  }, [engine, homeHost, cityClear])\n`))
+  assert.equal(count(APP, /\.onUse = /g), 1, 'set in that one place')
+  const page = new EventTarget()
+  const ask = (host: UseHost | null, clear: boolean) => (new Function('homeHost', 'cityClear', 'dropHeldRepeats', 'runUse', 'window', `return ${effect}`) as (...of: unknown[]) => ((use: HomeUse) => void) | null)(host, clear, dropHeldRepeats, runUse, page)
+  const { host, did } = pageHost()
+  assert.equal(ask(host, false), null)
+  assert.equal(ask(null, true), null)
+  // On the engine's own E line: the bed rests; with a card over the city the press is the doorstep card's, as before.
+  const s = standIn()
+  atTheBed(s)
+  s.state.onUse = ask(host, true)
+  assert.equal(s.press(E_LINE), '')
+  assert.deepEqual(did, ['Rest: rested in 1'])
+  const held = Object.assign(new Event('keydown', { cancelable: true }), { repeat: true })
+  page.dispatchEvent(held)
+  assert.equal(held.defaultPrevented, true, 'E held on types nothing into what it opened')
+  s.state.onUse = ask(host, false)
+  assert.equal(s.press(E_LINE), 'card 1')
+  assert.equal(did.length, 1)
+  // The tap: the piece shown while it is still the one at hand.
+  const tap = inside(APP, '  const onUseTap = useCallback((use: HomeUse) => { ', ' }, [])\n')
+  const press = (use: HomeUse | null, engine: unknown = s.engine) => { (new Function('engineRef', 'use', tap) as (...of: unknown[]) => void)({ current: engine }, use) }
+  s.state.onUse = ask(host, true)
+  const shown = s.engine.homeUse!
+  press(shown)
+  assert.equal(did.length, 2)
+  s.lookAt(HOMES[1], PLANT)
+  press(shown)
+  assert.equal(did.length, 2, 'the look has left the bed: its prompt uses nothing')
+  s.lookAt(HOMES[1], BED)
+  press({ ...shown, id: 163 })
+  press(shown, null)
+  assert.equal(did.length, 2, 'nor does another piece\'s, nor one left on screen by a city that is gone')
+  press(shown)
+  assert.equal(did.length, 3)
+})
+
+test('App mounts the prompt once, a layer of the page under the HUD, for the piece in the snapshot, on the very condition the key has', () => {
+  const main = inside(APP, '    <main ref={mainRef} ', '    </main>\n')
+  const mount = '{hud?.customer.use && homeHost && cityClear && <HomeUsePrompt use={hud.customer.use} host={homeHost} family={hud.supplier.glyphs} overlay={hud.supplier.touch} nearCar={hud.input.nearVehicle} onUse={onUseTap} />}'
+  assert.ok(main.includes(`\n      ${mount}\n`), 'a child of the page itself, so the on-screen keys\' room holds for it (index.css data-keys-room)')
+  assert.equal(count(APP, /<HomeUsePrompt/g), 1)
+  before(main, '<TalkLabel', '<HomeUsePrompt', 'beside the label over a person\'s head')
+  before(main, '<HomeUsePrompt', '<Hud s={hud}', 'under the HUD\'s own chips')
+})
+
+test('the prompt: one real button of a finger\'s size with a label, its key only where a key uses the piece, its words in either reading direction, clear of the thumbs', () => {
+  assert.equal(count(PROMPT, /<button\b/g), 1)
+  const button = inside(PROMPT, '<button type="button" onClick={() => onUse(use)} ', '</button>')
+  // Tailwind's 12 is 48 px: Material's least size for a finger (touchLayout.ts minTarget).
+  for (const has of ['pointer-events-auto', 'min-h-12', 'max-w-full', 'focus-visible:outline-2', 'rounded-noir-panel noir-glass"', 'data-hint="use" data-use={use.kind}', 'aria-label={`${verb}: ${piece}`}', "aria-keyshortcuts={family === 'keyboard' && key ? key : undefined}"]) assert.ok(button.includes(has), has)
+  assert.ok(PROMPT.includes('const { verb, piece } = promptOf(use, host)'))
+  // The key: the interact control's, none where the button itself is the way, none with a car in reach (E is its door's).
+  const key = (overlay: boolean, family: GlyphFamily, nearCar: boolean) => (new Function('overlay', 'family', 'nearCar', 'glyph', `return ${inside(PROMPT, '  const key = ', '\n')}`) as (...of: unknown[]) => string)(overlay, family, nearCar, glyph)
+  assert.equal(key(false, 'keyboard', false), 'E')
+  assert.equal(key(false, 'abxy', false), 'A')
+  assert.equal(key(false, 'numbered', false), glyph('interact', 'numbered'))
+  for (const [overlay, family, nearCar] of [[true, 'keyboard', false], [true, 'touch', false], [false, 'touch', false], [false, 'keyboard', true], [false, 'abxy', true]] as const) assert.equal(key(overlay, family, nearCar), '')
+  // Every class of the file: none takes a side of its own, so a page read right to left needs no second set.
+  const classes = [...PROMPT.matchAll(/(?:className=(?:"|\{`)|(?:wide|small|between): ')([^"'`]*)/g)].flatMap((m) => m[1].split(/\s+/))
+  assert.ok(classes.length > 40 && classes.includes('text-start'))
+  for (const c of classes) assert.doesNotMatch(c, /^(?:[a-z-]+:)*-?(?:m[lr]|p[lr]|left|right|border-[lr]|rounded-(?:[lr]|[tb][lr]))(?:-|$)|^(?:[a-z-]+:)*(?:text|float)-(?:left|right)$/, c)
+  // It is a prompt: over the touch layer, never faded by the quiet screen, its panel the HUD's glass.
+  assert.ok(PROMPT.includes('<div className="ui-zoom pointer-events-none absolute inset-0 z-20 font-noir-text text-[13px] antialiased select-none">'))
+  assert.doesNotMatch(PROMPT.replace(/\/\*[\s\S]*?\*\//g, ''), /data-fade|backdrop|transition|animate/)
+  // Its places: what the page publishes in window pixels is divided by the text size's zoom, as every overlay's is.
+  const places = inside(PROMPT, 'const PLACE = {\n', '} as const')
+  for (const [v, times] of [['hud-foot', 2], ['touch-top', 1], ['touch-left', 1]] as const) {
+    assert.equal(count(places, new RegExp(`var\\(--${v},`, 'g')), times, v)
+    assert.equal(count(places, new RegExp(`calc\\(var\\(--${v},\\w+\\)_/_var\\(--ui-zoom,1\\)\\)`, 'g')), times, `every --${v} is divided by the zoom`)
+  }
+  assert.ok(places.includes('calc(12.5rem_/_var(--ui-zoom,1))'), 'and the stick\'s zone, the HUD\'s own number (Hud.tsx FOOT_BETWEEN)')
+  assert.ok(HUD.includes('calc(12.5rem_/_var(--ui-zoom,1))'))
+  assert.ok(PROMPT.includes('${overlay && short ? PLACE.between : overlay || small ? PLACE.small : PLACE.wide}'))
+})
+
+test('the HUD: while E is a piece\'s, the home chip shows B on a keyboard and no key on a pad, as beside a car', () => {
+  const chip = (family: GlyphFamily, use: object | undefined, nearVehicle = false, touch = false) => (new Function('touch', 'family', 's', 'c', 'glyph', `return ${inside(HUD, '  const shopGlyph = ', '\n')}`) as (...of: unknown[]) => string | null)(touch, family, { input: { nearVehicle } }, { use }, glyph)
+  assert.equal(chip('keyboard', undefined), 'E')
+  assert.equal(chip('keyboard', {}), 'B')
+  assert.equal(chip('keyboard', undefined, true), 'B')
+  assert.equal(chip('abxy', undefined), 'A')
+  assert.equal(chip('abxy', {}), null)
+  assert.equal(chip('abxy', undefined, true), null)
+  for (const use of [undefined, {}]) assert.equal(chip('keyboard', use, false, true), null, 'none on a touch screen')
+})
+
+test('the console: a report\'s command is run as a command, never handed to a program that reads what is typed, and what the operator was typing stays', () => {
+  const body = inside(TERMINAL, '    run(line) {\n', '\n    },\n    print(lines) {')
+  /** The handle's own lines on a console whose prompt holds `typed`: what was submitted and said, and what the prompt holds after. */
+  const asked = (line: string | undefined, typed: string, reading: boolean) => {
+    const did: string[] = []
+    const input = { value: typed }, caretTo = { current: null as number | null }
+    const names = {
+      line, fullRef: { current: false }, flushSync: (fn: () => void) => fn(), setOpen: (open: boolean) => { did.push(open ? 'opened' : 'closed') },
+      readingRef: { current: reading }, inputRef: { current: input }, append: (rows: { kind: string; text: string }[]) => { did.push(...rows.map((r) => `${r.kind}: ${r.text}`)) },
+      // As the console's own submit does: the line goes, and the prompt is emptied.
+      submitRef: { current: (raw: string) => { did.push(`submitted ${raw}`); input.value = '' } },
+      setValue: (v: string) => { input.value = v }, setSel: () => {}, caretTo,
+    }
+    ;(new Function(...Object.keys(names), body) as (...of: unknown[]) => void)(...Object.values(names))
+    return { did, prompt: input.value, caret: caretTo.current }
+  }
+  assert.deepEqual(asked('progress', '', false), { did: ['opened', 'submitted progress'], prompt: '', caret: null })
+  assert.deepEqual(asked('progress', 'noir pri', false), { did: ['opened', 'submitted progress'], prompt: 'noir pri', caret: 8 }, 'the half-typed line is still there, the caret after it')
+  const busy = asked('progress', 'a note', true)
+  assert.deepEqual([busy.did[0], busy.did.length, busy.prompt], ['opened', 2, 'a note'])
+  assert.match(busy.did[1], /^sys: 'progress' was not run: /)
+  // With no line it is the prompt's own Enter: it submits what is typed, to whoever reads it, and empties the prompt.
+  for (const reading of [false, true]) assert.deepEqual(asked(undefined, 'a note', reading), { did: ['opened', 'submitted a note'], prompt: '', caret: null })
+  // What it asks is what the End input button shows by: set after every turn of the operating layer.
+  assert.ok(TERMINAL.includes('    readingRef.current = reading\n') && TERMINAL.includes('    setReading(os.system.capturing)\n'))
 })
