@@ -548,23 +548,30 @@ test('the card\'s undo and saved looks: every change of the look is a step, take
   const editor = between(card, 'function LookEditor(', 'function AgentEditor(')
   // onChange is called in two places: a choice, and a look fitted; each choice and each whole look is recorded.
   assert.match(editor, /history\.wore\(stepWords\(row, next\), look, next, [^\n]*\n\s*onChange\(next\)/)
-  assert.match(editor, /const fit = fitted\(next\)\n\s*history\.wore\(words, look, fit\.look, \{ mark \}\)/, 'what was worn, not what was asked')
-  assert.ok(editor.includes('fitted(back ? reworn(look, s.after, s.before, bare) : reworn(look, s.before, s.after, bare))'), 'a step back passes the lock too')
+  assert.match(editor, /const fit = fitted\(next\)\n\s*history\.wore\(words, look, fit\.look, \{ bare, mark \}\)/, 'what was worn, not what was asked')
+  assert.ok(editor.includes('const fit = fitted(reworn(way, s, look, bare))\n        now = fit.look'), 'a step back passes the lock too')
   // One that can change nothing says why, and is no step to do again.
-  assert.ok(editor.includes("if (sameWorn(fit.look, look)) not = fit.held.length ? `The shops still hold: ${heldWords(fit.held)}.` : 'The look has changed since.'"))
-  assert.ok(editor.includes('return not === null'))
+  assert.ok(editor.includes("if (sameWorn(now, look)) not = fit.held.length ? `The shops still hold: ${heldWords(fit.held)}.` : 'The look has changed since.'"))
+  assert.ok(editor.includes('return not === null ? asItWent(way, s, look, now) : null'), 'and one that did is kept as it went')
+  assert.ok(editor.includes('return not === null ? s : null'))
+  // Each step knows the look the city gave them then: a first change goes back to it, hired since or not.
+  assert.equal(card.match(/\.wore\([^\n]*\bbare\b/g)?.length, 3, 'a choice, a whole look, and "As the city dresses them"')
+  // What the card said of a look ends with that look, whoever changed it.
+  assert.ok(editor.includes('(s !== null && sameWorn(s.of, look) ? s : null)'))
+  for (const line of ['const said = standing(lastSaid)', 'const note = standing(lastNote)']) assert.ok(editor.includes(line), line)
   assert.ok(editor.includes('const fit = wearAll(next, `shuffle ${section.name}`)'))
-  assert.ok(editor.includes('if (shuffled.current.section === section.name && now - shuffled.current.at < DOUBLE_PRESS) return'), 'a double press is one shuffle, and another section\'s Shuffle is never one')
-  assert.match(card, /const DOUBLE_PRESS = 500\n/)
   before(editor, 'typesText(at)', 'e.preventDefault()', 'a key typed in a field is the field\'s')
   assert.ok(editor.includes("window.addEventListener('keydown', onKey, true)"), 'before the game sees it')
   assert.ok(editor.includes('aria-disabled={label === null || undefined}'), 'off, but still in the keyboard\'s path')
   // The saved looks: none without the store, the same store in every tab, Replace asked once.
   assert.ok(editor.includes('{saved && ('))
   assert.ok(card.includes('const dressing = useMemo(() => ({ who, saved: saved ?? null, hands }), [who, saved])'))
-  assert.ok(card.includes('if (asking === slot) keep(slot)\n    else setAsking(slot)'))
-  // A place's own buttons change under a double press, so its second press does nothing; Enter held down is one press.
-  for (const act of ['keep(slot)', 'replace(slot)', 'drop(slot)']) assert.ok(card.includes(`onClick={() => { if (!twice(slot)) ${act} }}`), act)
+  assert.ok(card.includes('if (asking === slot) keep(slot, e)\n    else setAsking(slot)'))
+  // A place's own buttons change under a double press, which is one (onePress.test.ts), and so is Enter held down; the
+  // button that comes takes the keyboard, and the list moves for it only where no finger or mouse is on it.
+  for (const act of ['keep(slot, e)', 'replace(slot, e)', 'drop(slot, e)']) assert.ok(card.includes(`onClick={(e) => ${act}}`), act)
+  assert.equal(card.match(/focusNext\.current = (?:was \? null : )?\{ slot, still: e\.detail > 0 \}/g)?.length, 2)
+  assert.ok(card.includes('?.focus({ preventScroll: next.still })'))
   assert.ok(card.includes("if (e.key === 'Enter' && e.repeat && e.target instanceof HTMLButtonElement && cardRef.current?.contains(e.target)) e.preventDefault()"))
   // A press that leaves a field lands before the field's own work can move the card under it; what the strip says has its room kept.
   assert.equal(card.match(/onBlur=\{\(\) => afterPress\(/g)?.length, 2, 'a kept look\'s name and an agent\'s role')
@@ -573,7 +580,7 @@ test('the card\'s undo and saved looks: every change of the look is a step, take
   // The same words said again are new ones to a screen reader; an agent's steps go by the roster.
   assert.equal(card.match(/<span key=\{(?:said|note)\.n\}>/g)?.length, 4)
   assert.ok(card.includes('useEffect(() => { if (roster) MEMORY.histories.follow(roster) }, [roster])'))
-  assert.ok(card.includes("MEMORY.histories.of(Histories.agent(id.name)).wore('as the city dresses them', id.look, null); wear(null)"))
+  assert.ok(card.includes("MEMORY.histories.of(Histories.agent(id.name)).wore('as the city dresses them', id.look, null, { bare: lookFromSeed(seed) }); wear(null)"))
   const app = read('../App.tsx')
   assert.match(app, /<Customizer\n(?:\s+\w+=\{[^\n]*\}\n)*\s+saved=\{savedLooks\}\n/)
   assert.match(app, /if \(e\.key === SAVED_LOOKS_KEY \|\| e\.key === null\) savedLooks\.refresh\(\) \}\n\s+window\.addEventListener\('storage', onStorage\)/, 'what another tab keeps is read')

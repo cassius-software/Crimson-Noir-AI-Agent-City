@@ -32,7 +32,7 @@
  */
 import {
   Fragment, createContext, memo, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
-  type FormEvent, type ReactNode, type RefObject,
+  type FormEvent, type MouseEvent as PressEvent, type ReactNode, type RefObject,
 } from 'react'
 import { PIECE, SLOT, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
 import {
@@ -48,9 +48,10 @@ import { PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity,
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
 import { padLegend, rowKey, settleRow, standOn, usePadCard } from './cardNav.ts'
 import { bodyOf, describeFace, describeProfile, endsBelowHead, frontOf, profileOf, type FaceGradient, type FaceMark, type FaceRing, type FaceView as FaceDrawing } from './facePreview.ts'
-import { Histories, historyKey, putPlace, reworn, sameLook, sameWorn, type LookHistory, type Worn } from './lookHistory.ts'
+import { Histories, asItWent, historyKey, putPlace, reworn, sameLook, sameWorn, type LookHistory, type Worn } from './lookHistory.ts'
 import { fitLook, heldBy, heldWords, lockWords, shuffleLocked, wornFromShops, type Owns } from './lookLock.ts'
 import { coverWords, optionNames, rowShown, sectionHint, shuffleWords, slotLabel, stepWords, viewOf, wholeLookWords, type PreviewView } from './lookRows.ts'
+import { OnePress } from './onePress.ts'
 import { credits, type StoreItem } from './storeCatalog.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
 
@@ -109,11 +110,12 @@ const randomSeed = (): number => {
 
 /** The time of a press, ms. */
 const pressedAt = (): number => Date.now()
-/** A second press of the same Shuffle, or of a saved place's own buttons, within this many milliseconds is the first one's double press. */
-const DOUBLE_PRESS = 500
 
-/** Something the card says once (a live region's words): `n` only grows, so the same words said again are new ones to a screen reader. */
-interface Said { readonly at: string; readonly text: string; readonly n: number }
+/**
+ * Something the card says once (a live region's words): `n` only grows, so the same words said again are new ones to a
+ * screen reader. It is said of the look `of`, and stands while that is worn: a change made elsewhere ends it.
+ */
+interface Said { readonly at: string; readonly text: string; readonly n: number; readonly of: Worn }
 
 /**
  * Holds work back until the press that is under way has landed. Leaving a field is the start of a press on something
@@ -658,8 +660,8 @@ function KeptName({ name, place, rename, t }: { name: string; place: number; ren
 /**
  * The eight saved looks (savedLooks.ts), folded away under their count: a kept one with its face, its name and three
  * buttons, an empty place with one. Replace asks once, in its own words, before it writes over a look; Delete does not,
- * since Undo brings it back. A double press is one press: Save here turns into Wear, Replace and Delete under the
- * finger, and Delete into Save here. Every change goes through `history`, so it can be taken back like any other.
+ * since Undo brings it back. A double press is one press (onePress.ts): Save here turns into Wear, Replace and Delete
+ * under the finger, and Delete into Save here. Every change goes through `history`, so it can be taken back like any other.
  */
 function SavedPlaces({ saved, worn, history, wear, done, t }: {
   saved: SavedLooks; worn: Look; history: LookHistory; wear(kept: SavedLook): void; done(said: string): void; t: Theme
@@ -670,35 +672,29 @@ function SavedPlaces({ saved, worn, history, wear, done, t }: {
   /** The place whose Replace was pressed once: the next press does it. */
   const [asking, setAsking] = useState<number | null>(null)
   // A place's buttons change as it fills or empties: the one that takes the pressed one's place takes the keyboard too.
+  // Under a finger or a mouse the list stays where it is; only a key or a pad has it brought into view.
   const grid = useRef<HTMLUListElement>(null)
-  const focusNext = useRef<number | null>(null)
+  const focusNext = useRef<{ readonly slot: number; readonly still: boolean } | null>(null)
   useEffect(() => {
-    if (focusNext.current === null) return
-    grid.current?.querySelector<HTMLElement>(`[data-place="${focusNext.current}"] button`)?.focus()
+    const next = focusNext.current
+    if (next === null) return
     focusNext.current = null
+    grid.current?.querySelector<HTMLElement>(`[data-place="${next.slot}"] button`)?.focus({ preventScroll: next.still })
   })
-  const last = useRef({ slot: -1, at: -Infinity })
-  /** Whether this press of one of a place's own buttons is the second of a double press. */
-  const twice = (slot: number): boolean => {
-    const now = pressedAt()
-    if (last.current.slot === slot && now - last.current.at < DOUBLE_PRESS) return true
-    last.current = { slot, at: now }
-    return false
-  }
   const upper = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}`
   const why = (e: unknown): string => `${upper(e instanceof Error ? e.message : String(e))}.`
   // Each reads the place as it is now, not as it was drawn: a name left by this very press has just changed (useAfterPress).
-  const keep = (slot: number) => {
+  const keep = (slot: number, e: PressEvent) => {
     const was = saved.slots()[slot]
     setAsking(null)
     try { saved.save(worn, undefined, slot) } catch (e) { done(why(e)); return }
     const now = saved.slots()[slot]!
     history.placed(`${was ? 'replace' : 'save'} ${now.name}`, slot, was, now, now.look)
-    focusNext.current = was ? null : slot
+    focusNext.current = was ? null : { slot, still: e.detail > 0 }
     done(was ? `${upper(now.name)} is now the look you see.` : `Kept as ${now.name}. You can change its name.`)
   }
-  const replace = (slot: number) => {
-    if (asking === slot) keep(slot)
+  const replace = (slot: number, e: PressEvent) => {
+    if (asking === slot) keep(slot, e)
     else setAsking(slot)
   }
   const wearKept = (slot: number) => {
@@ -706,12 +702,12 @@ function SavedPlaces({ saved, worn, history, wear, done, t }: {
     const now = saved.slots()[slot]
     if (now) wear(now)
   }
-  const drop = (slot: number) => {
+  const drop = (slot: number, e: PressEvent) => {
     setAsking(null)
     const was = saved.remove(slot)
     if (!was) return
     history.placed(`delete ${was.name}`, slot, was, null)
-    focusNext.current = slot
+    focusNext.current = { slot, still: e.detail > 0 }
     done(`${upper(was.name)} deleted. Undo brings it back.`)
   }
   const rename = (slot: number, name: string): string | null => {
@@ -727,16 +723,17 @@ function SavedPlaces({ saved, worn, history, wear, done, t }: {
   const pill = 'rounded-full px-2 py-0.5 text-[12px]'
   return (
     <div className="mt-3" data-row="saved">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); setAsking(null) }} className={`rounded-full px-2.5 py-1 text-[12px] ${t.pill}`} data-action="saved-looks">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); setAsking(null) }} className={`rounded-full px-2.5 py-1 text-[12px] ${t.pill}`} data-action="saved-looks" data-once="saved-looks">
         <Chevron open={open} /> Saved looks ({places.filter((p) => p !== null).length} of {SAVED_LOOK_SLOTS})
       </button>
       <ul ref={grid} id={id} hidden={!open} className={open ? 'mt-2 grid gap-2 @md:grid-cols-2' : undefined}>
         {open && places.map((p, slot) => {
+          const once = `place-${slot}`
           if (!p) {
             return (
               <li key={slot} className={`flex min-w-0 items-center justify-between gap-2 rounded-noir-control border border-dashed p-2 ${t.rule}`} data-place={slot}>
                 <span className={`text-[11px] ${t.muted}`}>Place {slot + 1}, empty</span>
-                <button type="button" onClick={() => { if (!twice(slot)) keep(slot) }} aria-label={`Save here, in place ${slot + 1}`} className={`${pill} ${t.pill}`} data-action="save-here">Save here</button>
+                <button type="button" onClick={(e) => keep(slot, e)} aria-label={`Save here, in place ${slot + 1}`} className={`${pill} ${t.pill}`} data-action="save-here" data-once={once}>Save here</button>
               </li>
             )
           }
@@ -752,19 +749,20 @@ function SavedPlaces({ saved, worn, history, wear, done, t }: {
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <KeptName name={p.name} place={slot} rename={(name) => rename(slot, name)} t={t} />
                 <div className="flex flex-wrap gap-1">
-                  <button type="button" aria-pressed={on} aria-label={`Wear ${p.name}`} onClick={() => wearKept(slot)} className={`${pill} ${on ? t.pillOn : t.pill}`} data-action="wear-kept">Wear</button>
+                  <button type="button" aria-pressed={on} aria-label={`Wear ${p.name}`} onClick={() => wearKept(slot)} className={`${pill} ${on ? t.pillOn : t.pill}`} data-action="wear-kept" data-once={once}>Wear</button>
                   <button
                     type="button"
                     aria-label={asking === slot ? `Replace? Press again to put the look you see in place of ${p.name}` : `Replace ${p.name} with the look you see`}
-                    onClick={() => { if (!twice(slot)) replace(slot) }}
+                    onClick={(e) => replace(slot, e)}
                     onBlur={() => setAsking(null)}
                     onPointerLeave={(e) => { if (e.pointerType === 'mouse') setAsking(null) }}
                     className={`${pill} ${t.pill}`}
                     data-action="replace-kept"
+                    data-once={once}
                   >
                     {asking === slot ? 'Replace?' : 'Replace'}
                   </button>
-                  <button type="button" aria-label={`Delete ${p.name}`} onClick={() => { if (!twice(slot)) drop(slot) }} className={`${pill} ${t.pill}`} data-action="delete-kept">Delete</button>
+                  <button type="button" aria-label={`Delete ${p.name}`} onClick={(e) => drop(slot, e)} className={`${pill} ${t.pill}`} data-action="delete-kept" data-once={once}>Delete</button>
                 </div>
               </div>
             </li>
@@ -811,10 +809,12 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
   const [open, setOpen] = useState<string | null>(MEMORY.section)
   const [view, setView] = useState<PreviewView>(viewOf(MEMORY.section))
   /** What the card last said it did, and where it says it: under the presets ('strip'), or by a section's Shuffle. */
-  const [said, setSaid] = useState<Said | null>(null)
+  const [lastSaid, setSaid] = useState<Said | null>(null)
   const sayings = useRef(0)
-  const saying = (at: string, text: string): Said => ({ at, text, n: ++sayings.current })
-  const shuffled = useRef({ section: '', at: -Infinity })
+  const saying = (at: string, text: string, of: Worn = look): Said => ({ at, text, n: ++sayings.current, of })
+  /** What was said, while the look it was said of is still worn: "Hair shuffled: ..." ends with that hair. */
+  const standing = (s: Said | null): Said | null => (s !== null && sameWorn(s.of, look) ? s : null)
+  const said = standing(lastSaid)
   /** A code being typed to wear, and why the last one was refused. */
   const [code, setCode] = useState('')
   const [refused, setRefused] = useState(false)
@@ -823,7 +823,8 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
   /** The look the card opened on: what it wears stays on although a shop sells it (the card remounts as it opens). */
   const [kept] = useState(worn)
   /** What the card last said about a lock, and under which row ('held' for a bundle, under the presets). */
-  const [note, setNote] = useState<Said | null>(null)
+  const [lastNote, setNote] = useState<Said | null>(null)
+  const note = standing(lastNote)
   /** The line that would hold `next` (a shop sells what it adds and nobody bought it), or null; never without `owns`. */
   const lockOf = (next: Look | null): StoreItem | null => (owns && next ? heldBy(next, kept, owns) : null)
   /** One choice (an option, a garment, a build, a face shape): worn, or refused with the lock's words under `row`. */
@@ -833,21 +834,21 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
     if (line) { setNote(saying(row, `${lockWords(line)}.`)); return }
     setNote(null)
     setSaid(null)
-    history.wore(stepWords(row, next), look, next, { slider: (LOOK_SLOTS as readonly string[]).includes(row) && isSlider(row as LookSlot) ? (row as LookSlot) : null, at: pressedAt() })
+    history.wore(stepWords(row, next), look, next, { bare, slider: (LOOK_SLOTS as readonly string[]).includes(row) && isSlider(row as LookSlot) ? (row as LookSlot) : null, at: pressedAt() })
     onChange(next)
   }
   /** A look worn with what the shops still hold put back, and said; returns what was worn and what was held. */
   const fitted = (next: Worn): { look: Worn; held: readonly StoreItem[] } => {
     const fit: { look: Worn; held: readonly StoreItem[] } = owns && next ? fitLook(next, worn, kept, owns) : { look: next, held: [] }
     setSaid(null)
-    setNote(fit.held.length ? saying('held', `Worn without what the shops still hold: ${heldWords(fit.held)}.`) : null)
+    setNote(fit.held.length ? saying('held', `Worn without what the shops still hold: ${heldWords(fit.held)}.`, fit.look) : null)
     if (!sameWorn(fit.look, look)) onChange(fit.look)
     return fit
   }
   /** A whole look (a preset, Randomise, Reset, a code, a saved one, a shuffle): fitted, and one step to undo. */
   const wearAll = (next: Look, words = wholeLookWords(next, seed), mark = history.mark) => {
     const fit = fitted(next)
-    history.wore(words, look, fit.look, { mark })
+    history.wore(words, look, fit.look, { bare, mark })
     return fit
   }
   /**
@@ -856,20 +857,24 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
    */
   const go = (way: 'undo' | 'redo') => {
     const back = way === 'undo'
-    /** Why nothing could go back, or null. */
+    /** Why nothing could go back, or null; and what is worn then. */
     let not: string | null = null
+    let now = look
     const step = history[way]((s) => {
       if (s.kind === 'look') {
-        const fit = fitted(back ? reworn(look, s.after, s.before, bare) : reworn(look, s.before, s.after, bare))
-        if (sameWorn(fit.look, look)) not = fit.held.length ? `The shops still hold: ${heldWords(fit.held)}.` : 'The look has changed since.'
-      } else if (!saved) not = 'The saved looks are not here.'
+        const fit = fitted(reworn(way, s, look, bare))
+        now = fit.look
+        if (sameWorn(now, look)) not = fit.held.length ? `The shops still hold: ${heldWords(fit.held)}.` : 'The look has changed since.'
+        return not === null ? asItWent(way, s, look, now) : null
+      }
+      if (!saved) not = 'The saved looks are not here.'
       else not = back ? putPlace(saved, s.slot, s.after, s.before) : putPlace(saved, s.slot, s.before, s.after)
-      return not === null
+      return not === null ? s : null
     })
     if (!step) return
     // What the shops hold is said once, with the step.
     if (not !== null) setNote(null)
-    setSaid(saying('strip', not === null ? `${back ? 'Undone' : 'Redone'}: ${step.label}.` : `Not ${back ? 'undone' : 'redone'}: ${step.label}. ${not}`))
+    setSaid(saying('strip', not === null ? `${back ? 'Undone' : 'Redone'}: ${step.label}.` : `Not ${back ? 'undone' : 'redone'}: ${step.label}. ${not}`, now))
     setSteps((n) => n + 1)
   }
   // Ctrl+Z and its kin while the card has the keyboard, or nothing has (the control that had it may have gone with the
@@ -890,9 +895,6 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
   }, [])
   /** One section drawn again: worn as any whole look is, and what it did said beside the button. */
   const shuffle = (section: LookSection) => {
-    const now = pressedAt()
-    if (shuffled.current.section === section.name && now - shuffled.current.at < DOUBLE_PRESS) return
-    shuffled.current = { section: section.name, at: now }
     const next = owns ? shuffleLocked(worn, section.name, randomSeed(), kept, owns) : shuffleSection(worn, section.name, randomSeed())
     if (!next) return
     const fit = wearAll(next, `shuffle ${section.name}`)
@@ -900,7 +902,7 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
     setNote(null)
     const wearing = fit.look ?? bare
     const did = sameLook(wearing, worn) ? `Nothing changed in the ${section.name}.` : shuffleWords(wearing, section.name)
-    setSaid(saying(section.name, fit.held.length ? `${did} The shops still hold: ${heldWords(fit.held)}.` : did))
+    setSaid(saying(section.name, fit.held.length ? `${did} The shops still hold: ${heldWords(fit.held)}.` : did, fit.look))
   }
   // Opening a section folds the one before it, which may have stood above, and its rows may open past the foot of the
   // card: its head is brought into view, then as much of it as there is room for.
@@ -1233,14 +1235,14 @@ function LookEditor({ look, seed, onChange, owns = null, t }: { look: Worn; seed
             <section key={section.name} className={`border-b ${t.rule}`} data-section={section.name}>
               <div className="flex flex-wrap items-center gap-x-3 py-1">
                 <h3 id={`${panel}-head`} className="min-w-0 flex-1 basis-32">
-                  <button type="button" aria-expanded={shown} aria-controls={panel} onClick={() => unfold(section.name)} className={`flex min-h-[var(--noir-hit)] w-full items-center gap-2 rounded-noir-control text-start ${FOCUS}`} data-section-head={section.name}>
+                  <button type="button" aria-expanded={shown} aria-controls={panel} onClick={() => unfold(section.name)} className={`flex min-h-[var(--noir-hit)] w-full items-center gap-2 rounded-noir-control text-start ${FOCUS}`} data-section-head={section.name} data-once={`section-${section.name}`}>
                     <Chevron open={shown} />
                     <span className="shrink-0 text-[13px] font-semibold capitalize">{section.name}</span>
                     {!shown && <span className={`min-w-0 flex-1 text-[11px] leading-snug ${t.muted}`} data-section-hint>{sectionHint(worn, section.name)}</span>}
                   </button>
                 </h3>
                 {shown && section.shuffle && (
-                  <button type="button" onClick={() => shuffle(section)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="shuffle">Shuffle {section.name}</button>
+                  <button type="button" onClick={() => shuffle(section)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="shuffle" data-once={`shuffle-${section.name}`}>Shuffle {section.name}</button>
                 )}
               </div>
               <div id={panel} hidden={!shown}>
@@ -1358,8 +1360,8 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       {refused && <p className={`mt-2 text-[11px] ${t.refused}`} role="alert">{refused}</p>}
       <div className={`mt-3 flex flex-wrap items-center gap-2 border-t pt-3 ${t.rule}`}>
         <span className={label}>Look</span>
-        <button type="button" onClick={() => { MEMORY.histories.of(Histories.agent(id.name)).wore('as the city dresses them', id.look, null); wear(null) }} aria-pressed={id.look === null} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.look === null ? t.pillOn : t.pill}`} data-action="agent-hash">As the city dresses them</button>
-        <button type="button" onClick={onForget} className={`ms-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">Forget {id.name}</button>
+        <button type="button" onClick={() => { MEMORY.histories.of(Histories.agent(id.name)).wore('as the city dresses them', id.look, null, { bare: lookFromSeed(seed) }); wear(null) }} aria-pressed={id.look === null} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.look === null ? t.pillOn : t.pill}`} data-action="agent-hash">As the city dresses them</button>
+        <button type="button" onClick={onForget} className={`ms-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget" data-once="agent-forget">Forget {id.name}</button>
       </div>
       <LookEditor look={id.look} seed={seed} onChange={wear} t={t} />
     </div>
@@ -1380,6 +1382,21 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
   useEffect(() => { if (roster) MEMORY.histories.follow(roster) }, [roster])
   const hands = useRef<PadHands | null>(null)
   const dressing = useMemo(() => ({ who, saved: saved ?? null, hands }), [who, saved])
+  // The second half of a double press on a button that changes what stands under it is heard by nothing (onePress.ts).
+  const [press] = useState(() => new OnePress())
+  const unheard = (e: PressEvent) => { e.preventDefault(); e.stopPropagation() }
+  const onPress = (e: PressEvent) => { if (!press.down(pressedAt(), e)) unheard(e) }
+  const onClick = (e: PressEvent) => {
+    const once = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-once]')?.dataset.once ?? null : null
+    if (!press.click(pressedAt(), once, e.detail === 0 ? null : e)) unheard(e)
+  }
+  // The button that opens the card is one of them: on a phone the card comes up over it, under the finger.
+  useEffect(() => {
+    if (visible) return
+    const onAway = (e: MouseEvent) => { if (e.detail > 0) press.click(pressedAt(), 'open', e) }
+    window.addEventListener('click', onAway, true)
+    return () => window.removeEventListener('click', onAway, true)
+  }, [visible, press])
   const pad = usePadCard(cardRef, visible, { close: onClose, undo: () => hands.current?.undo(), section: (by) => hands.current?.section(by) })
   const [newName, setNewName] = useState('')
   const [newRefused, setNewRefused] = useState<string | null>(null)
@@ -1433,6 +1450,8 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
         role="dialog"
         aria-modal="false"
         aria-label={current ? `${current.name}'s look` : 'Your look'}
+        onMouseDownCapture={onPress}
+        onClickCapture={onClick}
         data-customizer={body}
         data-customizer-tab={showing}
         className="pointer-events-auto flex max-h-full w-[min(36rem,100%)] flex-col rounded-noir-panel noir-glass-card outline-none"
@@ -1469,7 +1488,7 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
                   autoComplete="off"
                   className={`w-36 px-2 py-0.5 text-[12px] ${t.field}`}
                 />
-                <button type="submit" className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-new">Add</button>
+                <button type="submit" className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-new" data-once="agent-new">Add</button>
               </form>
             )}
           </div>

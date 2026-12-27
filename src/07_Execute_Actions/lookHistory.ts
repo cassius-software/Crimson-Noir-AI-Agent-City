@@ -5,14 +5,15 @@
  * Why does this file exist? It is the wardrobe card's undo (Customizer.tsx): what was done to one person's look, and to
  * the eight saved looks from their tab, as a list of steps that can be taken back and done again. A step holds what was
  * there before and after it. A look is taken back row by row (carried): only the rows the step changed, and only where
- * they are still as it left them, so a coat bought in a shop or a word typed at the console since then stays on. A saved
+ * they are still as it left them, so a coat bought in a shop or a word typed at the console since then stays on. A step
+ * taken back is kept as it went (asItWent), so doing it again comes back to the very look it was taken back from. A saved
  * look is put back only while its place still holds what the step left there (putPlace), so taking a step back never
  * writes over a look saved since. A slider's moves close together are one step, or one drag would be thirty. Pure: no
  * React, no clock of its own (the caller gives the time), no storage; the card keeps one history per person (Histories)
  * for as long as the page lives.
  * What breaks if it is removed? One press of a preset, a shuffle or Delete loses a look someone spent ten minutes on.
  */
-import { LOOK_SLOTS, lookSize, validateLook, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LAYER, LOOK_SLOTS, lookSize, validateLook, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import type { SavedLook, SavedLooks } from '../05_Observe_Environment/savedLooks.ts'
 import type { Roster } from '../08_Swarm/roster.ts'
 
@@ -34,8 +35,13 @@ interface StepBase {
   readonly markBefore: Look | null
   readonly markAfter: Look | null
 }
-/** The look changed; `slider` is the slider that did it (null for anything else) and `at` its last move, ms. */
-export interface WornStep extends StepBase { readonly kind: 'look'; readonly before: Worn; readonly after: Worn; readonly slider: LookSlot | null; readonly at: number }
+/**
+ * The look changed; `slider` is the slider that did it (null for anything else) and `at` its last move, ms. `bare` is the
+ * look the city's own hash gave them then, which a null before or after stands for (null: not said).
+ */
+export interface WornStep extends StepBase {
+  readonly kind: 'look'; readonly before: Worn; readonly after: Worn; readonly bare: Look | null; readonly slider: LookSlot | null; readonly at: number
+}
 /** One of the eight saved places changed. */
 export interface PlaceStep extends StepBase { readonly kind: 'place'; readonly slot: number; readonly before: SavedLook | null; readonly after: SavedLook | null }
 export type HistoryStep = WornStep | PlaceStep
@@ -54,7 +60,7 @@ export class LookHistory {
   get length(): number { return this.#past.length }
 
   /** The look went from `before` to `after`. A step that changed nothing is not one. */
-  wore(label: string, before: Worn, after: Worn, { slider = null, at = 0, mark = this.#mark }: { slider?: LookSlot | null; at?: number; mark?: Look | null } = {}): void {
+  wore(label: string, before: Worn, after: Worn, { bare = null, slider = null, at = 0, mark = this.#mark }: { bare?: Look | null; slider?: LookSlot | null; at?: number; mark?: Look | null } = {}): void {
     const last = this.#past.at(-1)
     if (slider !== null && this.#future.length === 0 && last?.kind === 'look' && last.slider === slider && at - last.at <= SLIDER_PAUSE && sameWorn(last.after, before)) {
       // Slid back to where it started: nothing left to take back.
@@ -63,7 +69,7 @@ export class LookHistory {
       return
     }
     if (sameWorn(before, after)) { this.#mark = mark; return }
-    this.#add({ kind: 'look', label, before, after, slider, at, markBefore: this.#mark, markAfter: mark })
+    this.#add({ kind: 'look', label, before, after, bare, slider, at, markBefore: this.#mark, markAfter: mark })
   }
 
   /** Saved place `slot` went from `before` to `after` (null: empty). */
@@ -72,21 +78,23 @@ export class LookHistory {
   }
 
   /**
-   * Takes the last step back: `apply` does it and says whether it could. One that could not is dropped, so the button
-   * is never stuck on it. Returns the step, or null when there is none.
+   * Takes the last step back: `apply` does it and returns the step as it went (asItWent), or null where it could not.
+   * One that could not is dropped, so the button is never stuck on it. Returns the step, or null when there is none.
    */
-  undo(apply: (step: HistoryStep) => boolean): HistoryStep | null {
+  undo(apply: (step: HistoryStep) => HistoryStep | null): HistoryStep | null {
     const step = this.#past.pop()
     if (!step) return null
-    if (apply(step)) { this.#future.push(step); this.#mark = step.markBefore }
+    const went = apply(step)
+    if (went) { this.#future.push(Object.freeze(went)); this.#mark = step.markBefore }
     return step
   }
 
   /** Does the last step taken back again, as undo() takes one back. */
-  redo(apply: (step: HistoryStep) => boolean): HistoryStep | null {
+  redo(apply: (step: HistoryStep) => HistoryStep | null): HistoryStep | null {
     const step = this.#future.pop()
     if (!step) return null
-    if (apply(step)) { this.#past.push(step); this.#mark = step.markAfter }
+    const went = apply(step)
+    if (went) { this.#past.push(Object.freeze(went)); this.#mark = step.markAfter }
     return step
   }
 
@@ -134,37 +142,59 @@ export class Histories {
   }
 }
 
-/** The rows whose options are the body's own, and the outer layer's own (look.ts lookOptions): each goes with its body, or its layer. */
+/** The rows whose options are the body's own (look.ts lookOptions): each goes with its body. */
 export const BODY_ROWS: ReadonlySet<LookSlot> = new Set<LookSlot>(['body', 'top', 'bottom', 'shirt', 'shoes', 'bottomCut', 'bottomWeave'])
-export const LAYER_ROWS: ReadonlySet<LookSlot> = new Set<LookSlot>(['layer', 'cut', 'top', 'topWeave', 'trim'])
+/** The rows that are one outer garment together (a trim is a piece of its own). */
+export const GARMENT_ROWS: ReadonlySet<LookSlot> = new Set<LookSlot>(['layer', 'cut', 'top', 'topWeave'])
+const isCoat = (l: Look): boolean => l.layer === LAYER.coat
+/** Whose colours the top's row picks from: the coats', one list on every body, or the body's own jackets'. */
+const clothOf = (l: Look): number => (isCoat(l) ? -1 : l.body)
 
 /**
  * `worn` with a step taken back, or done again: the rows that differ between `from` and `to` as `to` has them, where
  * they are still as the step left them (`from`); `to` itself when nothing changed the look since. A row changed since,
- * in a shop or at the console, stays as it is now, and a body or a coat put on since keeps the rows that are its own.
+ * in a shop or at the console, stays as it is now. A body put on since keeps the rows that are its own, and a coat put
+ * on since stays whole: no coat is ever left with a jacket's cut, or a jacket with a coat's.
  */
 export function carried(worn: Look, from: Look, to: Look): Look {
   const out: Record<LookSlot, number> = { ...worn }
-  const bodyStays = worn.body === from.body, layerStays = bodyStays && worn.layer === from.layer
+  const bodyStays = worn.body !== from.body
+  // Another garment by now: it stays where the step put a coat on or took one off (unless its coat is off already), and
+  // so does a coat put on since over what was none.
+  const garmentStays = bodyStays || ([...GARMENT_ROWS].some((s) => worn[s] !== from[s])
+    && (isCoat(from) === isCoat(to) ? isCoat(worn) && !isCoat(from) : isCoat(worn) || !isCoat(from)))
   for (const s of LOOK_SLOTS) {
-    const ofBody = BODY_ROWS.has(s), ofLayer = LAYER_ROWS.has(s)
-    if ((ofBody && !bodyStays) || (ofLayer && !layerStays)) continue
-    const goes = (ofBody && from.body !== to.body) || (ofLayer && from.layer !== to.layer)
-    if (goes || (from[s] !== to[s] && worn[s] === from[s])) out[s] = to[s]
+    if (s === 'top' || (bodyStays && BODY_ROWS.has(s)) || (garmentStays && GARMENT_ROWS.has(s))) continue
+    if ((BODY_ROWS.has(s) && from.body !== to.body) || (from[s] !== to[s] && worn[s] === from[s])) out[s] = to[s]
   }
+  // The top's number names a colour of its own cloth: it goes with a cloth that goes, and with its own row otherwise.
+  const cloth = clothOf(out as Look)
+  if (!garmentStays && cloth === clothOf(to) && (cloth !== clothOf(worn) || worn.top === from.top)) out.top = to.top
   // A coat put on since, on the body that was there before it: in the nearest colour that body's coats have (withLookSlot).
   for (const s of LOOK_SLOTS) out[s] = Math.min(out[s], lookSize(out.body as LookBody, s) - 1)
   return validateLook(out) ?? worn
 }
 
 /**
- * What to wear for a step from `from` to `to` on what is worn now, `bare` being the look null stands for: `to` where
- * nothing changed since; still null where the city dresses them again since, which was a change of the whole look.
+ * What to wear for step `s` taken back, or done again, on what is worn now: the step's own look where nothing changed
+ * since; still null where the city dresses them again since, which was a change of the whole look. `bare` is the look
+ * the city's hash gives them now. It is another than it was for someone hired since, or given a new name: their first
+ * change taken back leaves them in the look they had, or taking back a haircut would make them someone else.
  */
-export function reworn(worn: Worn, from: Worn, to: Worn, bare: Look): Worn {
+export function reworn(way: 'undo' | 'redo', s: WornStep, worn: Worn, bare: Look): Worn {
+  const then = s.bare ?? bare
+  const from = way === 'undo' ? s.after : s.before
+  const to = way === 'redo' ? s.after : s.before ?? (sameLook(then, bare) ? null : then)
   if (sameWorn(worn, from)) return to
-  return worn === null ? null : carried(worn, from ?? bare, to ?? bare)
+  return worn === null ? null : carried(worn, from ?? then, to ?? bare)
 }
+
+/**
+ * Step `s` as it went: `was` worn before it was taken back (or done again) and `now` after. What the shops hold and what
+ * changed since make either another look than the step's own, and the way back is to `was`.
+ */
+export const asItWent = (way: 'undo' | 'redo', s: WornStep, was: Worn, now: Worn): WornStep =>
+  ({ ...s, ...(way === 'undo' ? { before: now, after: was } : { before: was, after: now }) })
 
 /** Puts `to` back in place `slot`, which a step left holding `from`; returns why it could not, in words, or null. */
 export function putPlace(saved: Pick<SavedLooks, 'slots' | 'save' | 'remove'>, slot: number, from: SavedLook | null, to: SavedLook | null): string | null {
@@ -182,14 +212,17 @@ export function putPlace(saved: Pick<SavedLooks, 'slots' | 'save' | 'remove'>, s
 
 /**
  * What a key press asks of the history: Ctrl+Z or Cmd+Z undoes; with Shift, or Ctrl+Y, redoes. Null for any other. The
- * letter is the one typed; on a layout that types no Latin letters (Cyrillic, Greek, Hebrew, Arabic), the key's place.
+ * letter is the one typed; on a layout that types no Latin letters (Cyrillic, Greek, Hebrew, Arabic, Thai), the key's
+ * place. A sign typed without Shift is a Latin layout's, which has a Z of its own (Dvorak's semicolon stands where an
+ * English Z does); with Shift, Arabic and Thai type signs there too.
  */
 export function historyKey(e: {
   readonly key: string; readonly code: string; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly shiftKey: boolean; readonly altKey: boolean
 }): 'undo' | 'redo' | null {
   if (e.altKey || !(e.ctrlKey || e.metaKey)) return null
   const typed = e.key.toLowerCase()
-  const key = /^[a-z]$/.test(typed) ? typed : e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : typed
+  const byLetter = /^\p{Script=Latin}$/u.test(typed) || (!e.shiftKey && /^[!-~]$/.test(typed))
+  const key = byLetter ? typed : e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : typed
   if (key === 'z') return e.shiftKey ? 'redo' : 'undo'
   return key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey ? 'redo' : null
 }

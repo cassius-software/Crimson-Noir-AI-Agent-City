@@ -2215,14 +2215,18 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
 - **Shuffle, undo and saved looks.** Hair, face, makeup, clothes, accessories and tattoos each have a Shuffle button,
   which draws that section again, until something a person could see has changed, and says what it drew. The skin and
   the build have no such button, and headwear and its colour, facial hair and hearing devices stay as they are in every
-  shuffle. Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd+Z and Cmd+Shift+Z on a Mac) hold the last fifty steps of
-  each person dressed for as long as the page stays open (`07_Execute_Actions/lookHistory.ts`). A step taken back changes
-  only the rows it had changed, and only where they are still as it left them, so a coat bought in between stays on, whole;
-  one with nothing left to take back says so ("Not undone: hair. The look has changed since."). An agent's steps stay
-  theirs under a new name, and their first change taken back leaves them dressed by the city again. The saved looks are
-  the eight places the console's `look save` fills: each kept look shows its face, its name in a field (letters, digits,
-  spaces, hyphens and apostrophes, up to twenty-four characters), and Wear, Replace, which asks once, and Delete, which
-  Undo brings back. A double press on a place's buttons, or Enter held down, is one press.
+  shuffle. Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd+Z and Cmd+Shift+Z on a Mac) hold the last fifty steps
+  of each person dressed for as long as the page stays open (`07_Execute_Actions/lookHistory.ts`). A step taken back
+  changes only the rows it had changed, and only where they are still as it left them, so a coat bought in between stays
+  on, whole, and so does a trim; one with nothing left to take back says so ("Not undone: hair. The look has changed
+  since."). Done again, it comes back to the very look it was taken back from. An agent's steps stay theirs under a new
+  name, and their first change taken back leaves them dressed by the city again, or in the look they had where the city
+  would now give them another (they were hired since, or given a new name). The saved looks are the eight places the
+  console's `look save` fills: each kept look shows its face, its name in a field (letters, digits, spaces, hyphens and
+  apostrophes, up to twenty-four characters), and Wear, Replace, which asks once, and Delete, which Undo brings back.
+  Where a press changes what stands under the finger (a place's buttons, Shuffle, a section's head, the button that
+  opens the card), a double press is one press (`07_Execute_Actions/onePress.ts`), and so is Enter held down on any
+  button.
 - **Shop locks** (`07_Execute_Actions/lookLock.ts`). An option a shop sells is locked on your own look until you buy
   it at that shop: a padlock and the price on the option (a padlock over a swatch), and under its row which shop sells
   it ("Sold at Verrin & Vale Tailors, from 250 cr: buy it there to wear it here"). Pressing a locked option wears

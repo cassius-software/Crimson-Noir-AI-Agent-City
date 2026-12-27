@@ -34,7 +34,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   clothes, accessories and tattoos can each be shuffled alone; the skin, the build, headwear, facial hair and hearing
   devices never are. Undo and Redo hold fifty steps for each person dressed (Ctrl+Z, Ctrl+Shift+Z) and leave alone what
   was bought or changed since, and eight looks can be kept, named and worn again, from the card or with `look save`,
-  `look saved`, `look wear` and `look forget`. The
+  `look saved`, `look wear` and `look forget`. A double press on a button that changes what stands under the finger is
+  one press (`07_Execute_Actions/onePress.ts`), so two quick taps on a phone never delete two looks. The
   chosen colour is named in words beside its swatches, a row with nothing to act on is not shown, and one whose choice
   is covered says by what. A gamepad works the whole card, and opens it from its menu (**Your look**, in the touch
   menu too), with its presses kept from the city behind; a row of options is one stop for Tab, and the arrow keys go

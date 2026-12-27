@@ -10,12 +10,18 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LAYER, LOOK_PRESETS, LOOK_SLOTS, lookFromSeed, lookOptions, lookSize, validateLook, withLookSlot, type Look, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import {
+  LAYER, LOOK_GARMENTS, LOOK_PRESETS, LOOK_SECTIONS, LOOK_SLOTS, lookFromSeed, lookOptions, lookSize, validateLook, withGarment, withLookSlot,
+  type Look, type LookBody, type LookSlot,
+} from '../03_Spawn_Agents/look.ts'
 import { SavedLooks, type SavedLook } from '../05_Observe_Environment/savedLooks.ts'
 import { Roster } from '../08_Swarm/roster.ts'
 import {
-  BODY_ROWS, HISTORY_STEPS, Histories, LAYER_ROWS, LookHistory, SLIDER_PAUSE, carried, historyKey, putPlace, reworn, sameLook, type HistoryStep,
+  BODY_ROWS, GARMENT_ROWS, HISTORY_STEPS, Histories, LookHistory, SLIDER_PAUSE, asItWent, carried, historyKey, putPlace, reworn, sameLook, sameWorn,
+  type HistoryStep, type Worn, type WornStep,
 } from './lookHistory.ts'
+import { fitLook, heldBy, holding, shuffleLocked, type Owns } from './lookLock.ts'
+import { CATALOGUE, onSale, wearItem } from './storeCatalog.ts'
 
 const BASE = LOOK_PRESETS[0].look
 const having = (look: Look, slot: LookSlot, value: number): Look => {
@@ -23,7 +29,8 @@ const having = (look: Look, slot: LookSlot, value: number): Look => {
   assert.ok(next, `${slot} ${value}`)
   return next
 }
-const yes = () => true
+/** Taken back, or done again, just as it was. */
+const yes = (s: HistoryStep) => s
 
 test('a step is taken back and done again, its label on the button; a new change ends what could be done again', () => {
   const h = new LookHistory()
@@ -36,7 +43,7 @@ test('a step is taken back and done again, its label on the button; a new change
   assert.equal(h.undoLabel, 'eye colour')
   assert.equal(h.redoLabel, null)
   const seen: HistoryStep[] = []
-  const step = h.undo((s) => { seen.push(s); return true })
+  const step = h.undo((s) => { seen.push(s); return s })
   assert.ok(step?.kind === 'look' && step === seen[0])
   assert.deepEqual([step.before, step.after], [a, b])
   assert.deepEqual([h.undoLabel, h.redoLabel], ['hair colour', 'eye colour'])
@@ -89,7 +96,7 @@ test('a step that cannot be taken back is dropped, and the one before it is next
   const kept: SavedLook = { name: 'look 1', look: BASE }
   h.wore('reset', BASE, lookFromSeed(2))
   h.placed('delete look 1', 0, kept, null)
-  assert.equal(h.undo(() => false)?.label, 'delete look 1')
+  assert.equal(h.undo(() => null)?.label, 'delete look 1')
   assert.deepEqual([h.undoLabel, h.redoLabel], ['reset', null])
 })
 
@@ -122,18 +129,44 @@ test('carried: only the rows a step changed go back, and only where they are as 
   assert.ok(sameLook(carried(having(BASE, 'hairColour', 13), having(BASE, 'hairColour', 11), BASE), having(BASE, 'hairColour', 13)), 'nothing left to take back')
 })
 
-test('carried: a body\'s rows go with the body and an outer layer\'s with the layer, so a coat bought since a preset stays a whole coat', () => {
+test('carried: a body\'s rows go with the body and an outer garment\'s together, so a coat bought since a preset stays a whole coat', () => {
   // The rows are the ones look.ts gives other options on another body, or under another layer.
   const said = (body: number, layer: number, slot: LookSlot) => JSON.stringify(lookOptions(body as LookBody, slot, layer))
   const bodies = [0, 1, 2, 3], layers = Object.values(LAYER)
   assert.deepEqual([...BODY_ROWS].sort(), ['body', ...LOOK_SLOTS.filter((s) => layers.some((l) => bodies.some((b) => said(b, l, s) !== said(0, l, s))))].sort())
-  for (const s of LOOK_SLOTS) if (bodies.some((b) => layers.some((l) => said(b, l, s) !== said(b, LAYER.jacket, s)))) assert.ok(LAYER_ROWS.has(s), s)
+  for (const s of LOOK_SLOTS) if (bodies.some((b) => layers.some((l) => said(b, l, s) !== said(b, LAYER.jacket, s)))) assert.ok(GARMENT_ROWS.has(s), s)
 
   // A preset put on, then a coat bought: taking the preset back leaves the coat as it was bought (camel is no jacket's colour).
   const preset = validateLook({ ...lookFromSeed(8), body: BASE.body, layer: LAYER.jacket, cut: 1, top: 2, topWeave: 3, trim: 2, bottomCut: 0 })!
   const coat = { layer: LAYER.coat, cut: 9, top: 3, topWeave: 5, trim: 1 }
   const back = carried(validateLook({ ...preset, ...coat })!, preset, BASE)
   assert.ok(sameLook(back, { ...BASE, ...coat }))
+  // The other way about: a coat put on by a step and changed since is that coat no more, and stays whole; one still as the
+  // step left it goes, and a trim bought for it since stays, since a trim is a piece of its own.
+  const plain = validateLook({ ...lookFromSeed(8), layer: LAYER.jacket, cut: 0, top: 1, topWeave: 0, trim: 0 })!
+  const trench = withGarment(plain, 'belted trench coat')!
+  assert.equal(trench.layer, LAYER.coat)
+  assert.ok(sameLook(carried(having(trench, 'trim', 3), trench, plain), having(plain, 'trim', 3)))
+  const camel = having(trench, 'top', 3)
+  assert.ok(sameLook(carried(camel, trench, plain), camel), 'a camel coat bought since')
+  assert.ok(sameLook(carried(having(camel, 'watch', 2), having(trench, 'watch', 2), plain), having(camel, 'watch', plain.watch)), 'stays on while the rest of the step goes back')
+  // Taken off since by its layer alone, the rest of what the step changed goes back too.
+  assert.ok(sameLook(carried(having(trench, 'layer', LAYER.jacket), trench, plain), plain))
+  // The coat a step took off comes back whole, or not at all where another garment was asked for since.
+  assert.ok(sameLook(carried(plain, plain, trench), trench))
+  const blazer = having(having(plain, 'cut', 4), 'topWeave', 2)
+  assert.ok(sameLook(carried(blazer, plain, trench), blazer))
+  // Between two coats, or two jackets, a row is a row.
+  assert.ok(sameLook(carried(having(camel, 'cut', 12), camel, trench), having(trench, 'cut', 12)))
+  // The top's number is a colour of its cloth: a coat's dye taken back is no jacket's, once the coat is off; a jacket dyed
+  // since goes with the body whose jackets it is dyed from; and a coat dyed since keeps its dye, one list on every body.
+  const off = having(camel, 'layer', LAYER.jacket)
+  assert.ok(sameLook(carried(off, camel, trench), off))
+  const onSkirt = having(plain, 'body', 3)
+  assert.ok(sameLook(carried(having(onSkirt, 'top', 4), onSkirt, plain), plain))
+  const coatOnSkirt = having(trench, 'body', 3)
+  assert.ok(sameLook(carried(having(coatOnSkirt, 'top', 4), coatOnSkirt, trench), having(trench, 'top', 4)))
+
   // Another body since: its own colours stay, whatever a jacket's step changed. (The jacket's seventh colour is not one of the skirt suit's six.)
   const seventh = having(BASE, 'top', 6), skirt = having(BASE, 'body', 3)
   assert.ok(sameLook(carried(skirt, BASE, seventh), skirt))
@@ -151,19 +184,31 @@ test('carried: a body\'s rows go with the body and an outer layer\'s with the la
     const out = carried(worn, from, to)
     assert.ok(validateLook(out))
     for (const s of LOOK_SLOTS) assert.ok(out[s] === worn[s] || out[s] === to[s] || (s === 'top' && out.body !== worn.body && out[s] === lookSize(out.body as LookBody, s) - 1), `${s}, seed ${i}`)
+    // A coat never keeps a jacket's cut, or a jacket a coat's: from one to the other, the garment goes whole.
+    if ((out.layer === LAYER.coat) !== (worn.layer === LAYER.coat)) for (const s of GARMENT_ROWS) assert.equal(out[s], to[s], `${s}, seed ${i}`)
     // Never null inside: a step whose rows all still stand is taken back whole.
     if (sameLook(worn, from)) assert.ok(sameLook(out, to))
-    else if (LOOK_SLOTS.some((s) => worn[s] === from[s] && from[s] !== to[s] && !BODY_ROWS.has(s) && !LAYER_ROWS.has(s))) { moved++; assert.ok(!sameLook(out, worn), `seed ${i}`) }
+    else if (LOOK_SLOTS.some((s) => worn[s] === from[s] && from[s] !== to[s] && !BODY_ROWS.has(s) && !GARMENT_ROWS.has(s))) { moved++; assert.ok(!sameLook(out, worn), `seed ${i}`) }
   }
   assert.ok(moved > 2000, `${moved} taken back in part`)
 })
 
-test('reworn: an agent goes back to being dressed by the city, and one the city dresses again since stays so', () => {
+test('reworn: an agent goes back to being dressed by the city, one the city dresses again since stays so, and one hired since keeps the look they had', () => {
   const bare = lookFromSeed(41), red = having(bare, 'hairColour', 11)
-  assert.equal(reworn(red, red, null, bare), null, 'the first change taken back')
-  assert.equal(reworn(null, null, red, bare), red, 'and done again')
-  assert.equal(reworn(null, red, bare, bare), null, 'left to the city at the console since')
-  assert.ok(sameLook(reworn(having(red, 'watch', 1), red, null, bare)!, having(bare, 'watch', 1)), 'with a watch put on since, the look is still their own')
+  const step = (before: Worn, after: Worn, then: Look | null = bare): WornStep => ({ kind: 'look', label: 'x', before, after, bare: then, slider: null, at: 0, markBefore: null, markAfter: null })
+  const first = step(null, red)
+  assert.equal(reworn('undo', first, red, bare), null, 'the first change taken back')
+  assert.equal(reworn('redo', first, null, bare), red, 'and done again')
+  assert.equal(reworn('undo', step(bare, red), null, bare), null, 'left to the city at the console since')
+  assert.ok(sameLook(reworn('undo', first, having(red, 'watch', 1), bare)!, having(bare, 'watch', 1)), 'with a watch put on since, the look is still their own')
+  // Hired since: the city's own look for them is now that of the pedestrian who came over.
+  const hired = lookFromSeed(17)
+  assert.ok(sameLook(reworn('undo', first, red, hired)!, bare), 'only the hair goes back')
+  assert.ok(sameLook(reworn('undo', first, having(red, 'watch', 1), hired)!, having(bare, 'watch', 1)))
+  const left = step(red, null)
+  assert.equal(reworn('undo', left, null, hired), red, 'the look they were given comes back')
+  assert.equal(reworn('redo', left, red, hired), null, 'and to be dressed by the city again is still that')
+  assert.ok(sameLook(reworn('undo', left, bare, hired)!, red), 'after a first change since was taken back to the look the city gave then')
   const h = new LookHistory()
   h.wore('hair colour', null, red)
   h.wore('as the city dresses them', red, null)
@@ -173,6 +218,85 @@ test('reworn: an agent goes back to being dressed by the city, and one the city 
   h.wore('jaw', null, bare, { slider: 'jaw', at: 1000 })
   h.wore('jaw', bare, having(bare, 'jaw', 1), { slider: 'jaw', at: 1100 })
   assert.equal(h.length, 3, 'one drag from the city\'s look is one step')
+})
+
+test('done again after it was taken back, a step comes to the very look it was taken back from, with what the shops hold and what was bought in between', () => {
+  // A coat never bought, a preset over it, and the card opened again: the coat stays in the shop, and the suit comes back whole.
+  const nothing: Owns = () => false
+  const coated = validateLook({ ...lookFromSeed(3), body: 2, layer: LAYER.coat, top: 3, cut: 9, topWeave: 1, trim: 0 })!
+  const suit = LOOK_PRESETS.find((p) => p.name === 'navy suit')!.look
+  const h = new LookHistory()
+  const worn = fitLook(suit, coated, coated, nothing).look
+  h.wore('navy suit preset', coated, worn)
+  let look = worn
+  const go = (way: 'undo' | 'redo') => h[way]((s) => {
+    assert.ok(s.kind === 'look')
+    const was = look
+    look = fitLook(reworn(way, s, look, coated)!, look, worn, nothing).look
+    return sameLook(was, look) ? null : asItWent(way, s, was, look)
+  })
+  go('undo')
+  assert.notEqual(look.layer, LAYER.coat, 'nobody bought it')
+  go('redo')
+  assert.ok(sameLook(look, worn))
+  assert.equal(h.undoLabel, 'navy suit preset')
+
+  // The same in a thousand games with the card, its shops and its door, played at random.
+  let seed = 7, back = 0, bought = 0
+  const rnd = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 4294967296) * n) }
+  const lines = CATALOGUE.filter((i) => i.kind === 'wear' && onSale(i))
+  const drawn = LOOK_SECTIONS.filter((s) => s.shuffle)
+  for (let game = 0; game < 1000; game++) {
+    const owned = new Set<number>(), owns: Owns = (i) => owned.has(i.id)
+    const g = new LookHistory(), start = lookFromSeed(rnd(100000)), at = new Map<string, number>()
+    let now = 0, on = start, kept = start
+    /** The coats and trims bought: when, and the rows the purchase changed. */
+    const goods: { at: number; rows: [LookSlot, number][] }[] = []
+    const wear = (next: Look | null) => {
+      if (!next || heldBy(next, kept, owns)) return
+      g.wore(String(++now), on, next)
+      at.set(String(now), now)
+      on = next
+    }
+    const step = (way: 'undo' | 'redo') => {
+      const was = on
+      const s = g[way]((x) => {
+        assert.ok(x.kind === 'look')
+        on = fitLook(reworn(way, x, was, start)!, was, kept, owns).look
+        return sameWorn(was, on) ? null : asItWent(way, x, was, on)
+      })
+      if (!s) return false
+      back++
+      assert.equal(holding(on, kept, owns).length, 0, `game ${game}: ${way} wears nothing a shop holds`)
+      for (const b of goods) if (b.at > at.get(s.label)! && b.rows.every(([r, v]) => was[r] === v)) assert.ok(b.rows.every(([r, v]) => on[r] === v), `game ${game}: ${way} takes off what was bought since`)
+      at.set(s.label, ++now)
+      return !sameLook(was, on)
+    }
+    for (let k = 0; k < 14; k++) {
+      const r = rnd(12)
+      if (r < 4) { const slot = LOOK_SLOTS[rnd(LOOK_SLOTS.length)]; wear(withLookSlot(on, slot, rnd(lookOptions(on.body as LookBody, slot, on.layer).length))) }
+      else if (r < 6) wear(withGarment(on, LOOK_GARMENTS[rnd(LOOK_GARMENTS.length)].name))
+      else if (r < 7) wear(fitLook(LOOK_PRESETS[rnd(LOOK_PRESETS.length)].look, on, kept, owns).look)
+      else if (r < 8) wear(fitLook(shuffleLocked(on, drawn[rnd(drawn.length)].name, rnd(1e6), kept, owns)!, on, kept, owns).look)
+      else if (r < 9) {
+        const line = lines[rnd(lines.length)], next = wearItem(on, line)
+        if (!next) continue
+        const rows = LOOK_SLOTS.filter((s) => on[s] !== next[s]).map((s): [LookSlot, number] => [s, next[s]])
+        if (rows.length > 0 && rows.every(([s]) => GARMENT_ROWS.has(s) || s === 'trim')) { bought++; goods.push({ at: ++now, rows }) }
+        owned.add(line.id)
+        on = kept = next
+      } else if (r < 10) kept = on
+      else {
+        const way = rnd(3) ? 'undo' : 'redo', was = on
+        if (!step(way) || rnd(2) === 0) continue
+        step(way === 'undo' ? 'redo' : 'undo')
+        assert.ok(sameLook(on, was), `game ${game}: ${way} and back again`)
+      }
+    }
+    for (let k = 0; g.undoLabel !== null; k++) { assert.ok(k < HISTORY_STEPS); step('undo') }
+    if (owned.size === 0 && holding(start, kept, owns).length === 0) assert.ok(sameLook(on, start), `game ${game}: all taken back`)
+  }
+  assert.ok(back > 5000 && bought > 200, `${back} steps gone back over, ${bought} coats and trims bought`)
 })
 
 test('Histories: an agent\'s steps follow them through a new name and go when they do, at the console as on the card', () => {
@@ -233,4 +357,9 @@ test('the keys: Ctrl+Z and Cmd+Z undo; Ctrl+Shift+Z, Cmd+Shift+Z and Ctrl+Y redo
   // The letter typed, wherever it stands (a German Z is where an English Y is); a layout with no Latin letters goes by the place.
   assert.deepEqual([key('z', 'c', 'KeyY'), key('y', 'c', 'KeyZ'), key('w', 'c', 'KeyZ')], ['undo', 'redo', null])
   assert.deepEqual([key('я', 'c', 'KeyZ'), key('Я', 'cs', 'KeyZ'), key('н', 'c', 'KeyY'), key('ч', 'c', 'KeyX')], ['undo', 'redo', 'redo', null])
+  // Arabic and Thai type a sign there with Shift down.
+  assert.deepEqual([key('ئ', 'c', 'KeyZ'), key('~', 'cs', 'KeyZ'), key('ผ', 'c', 'KeyZ'), key('(', 'cs', 'KeyZ')], ['undo', 'redo', 'undo', 'redo'])
+  // A Latin layout has a Z of its own, so what stands where an English Z or Y does is nothing here (Dvorak, BÉPO, Neo).
+  assert.deepEqual([key(';', 'c', 'KeyZ'), key('f', 'c', 'KeyY'), key('à', 'c', 'KeyZ'), key('ü', 'c', 'KeyZ')], [null, null, null, null])
+  assert.deepEqual([key('z', 'c', 'Slash'), key('Z', 'cs', 'Slash')], ['undo', 'redo'])
 })
