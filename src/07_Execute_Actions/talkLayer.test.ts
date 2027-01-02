@@ -398,7 +398,7 @@ test('her wide card is a column: Close above and her field with its buttons belo
   // At 1280 x 720 and 200 % text her goal field (focused without a scroll) stood at 532 to 610 px under a card ending at
   // 520, with Continue and Cancel, and typing scrolled Close off its top: the card scrolled as one block.
   const card = between(CONCIERGE, '  const card = (\n    <aside', '\n  return (\n')
-  assert.match(card, /<div className=\{wide \? 'flex min-h-0 gap-3' : 'flex gap-3'\}>\n\s+<SloaneMark size=\{tight \? 28 : 32\} speaking \/>\n\s+<div className=\{wide \? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'\}>\n\s+<div className="flex shrink-0 items-center gap-2 leading-tight">/, 'her mark beside a column whose head keeps its size')
+  assert.match(card, /<div className=\{wide \? 'flex min-h-0 gap-3' : 'flex gap-3'\}>\n\s+<SloaneMark size=\{tight \? 28 : 32\} speaking \/>\n\s+<div className=\{wide \? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'\}>\n\s+<div className="flex shrink-0 items-start gap-2 leading-tight">/, 'the mark beside a column whose head keeps its size, Close at its top')
   // The lines between scroll in a box of their own, which is also the containing block of their positioned words (a
   // keycap's spoken name), or those would make the whole card scroll; on a phone the wrapper is no box at all.
   assert.match(card, /<div ref=\{bodyRef\} className=\{wide \? 'relative -mx-1 -mb-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1' : 'contents'\} data-card-body>/)
@@ -414,8 +414,8 @@ test('her wide card is a column: Close above and her field with its buttons belo
   // The fine print shrinks to two lines that scroll before the card itself would; the site's strip keeps its size.
   assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
   assert.match(card, /flex shrink-0 items-center gap-3 border-t \$\{rule\}`\} data-site-strip=/)
-  // Each view and question starts with her line in view.
-  assert.match(CONCIERGE, /useLayoutEffect\(\(\) => \{\n\s+bodyRef\.current\?\.scrollTo\(\{ top: 0 \}\)\n\s+\}, \[view, dialogue\.step, dialogue\.brief\]\)/)
+  // Each view and question, and an answer given over a question, starts with the line in view.
+  assert.match(CONCIERGE, /useLayoutEffect\(\(\) => \{\n\s+bodyRef\.current\?\.scrollTo\(\{ top: 0 \}\)\n\s+\}, \[view, dialogue\.step, dialogue\.brief, dialogue\.aside\]\)/)
   // Three tips across only where each has 10 rem: at 700 x 500 and 200 % each keycap ran over its neighbour's words.
   assert.match(CONCIERGE, /const list = layout === 'wide' \? 'grid grid-cols-\[repeat\(auto-fill,minmax\(10rem,1fr\)\)\] gap-x-4 gap-y-2' :/)
 })

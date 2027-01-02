@@ -905,7 +905,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const bodyRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 })
-  }, [view, dialogue.step, dialogue.brief])
+  }, [view, dialogue.step, dialogue.brief, dialogue.aside])
   useEffect(() => {
     if (visible && fielded) focusField()
   }, [visible, fielded, epoch])
@@ -1090,10 +1090,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         <div className={wide ? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'}>
           <div className="flex shrink-0 items-start gap-2 leading-tight">
             {/* That Sloane is software is said beside their name and never cut short: where a narrow card at a large text
-                size has no room for it there, it takes the lines under the name. */}
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 pt-px">
+                size has no room for it there, it takes the lines under the name. The dot before the pronouns stands in
+                the gap, which the clip cuts off at the head of a line, so it never has a line to itself. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 pt-px [clip-path:inset(-1rem_-100vw_-1rem_0)]">
               <span className="text-[14px] font-semibold tracking-tight">{SLOANE.name}</span>{' '}
-              <span className={`text-[11px] ${muted}`} data-concierge-is>Software concierge · <span className="whitespace-nowrap">{self.pronouns === 'any' ? 'any pronouns' : self.pronouns}</span></span>
+              <span className={`contents text-[11px] ${muted}`} data-concierge-is><span>Software concierge</span> <span className="relative whitespace-nowrap"><span className="absolute -left-[0.35rem]">·</span> {self.pronouns === 'any' ? 'any pronouns' : self.pronouns}</span></span>
             </div>
             {view !== 'ask' && (
               <button

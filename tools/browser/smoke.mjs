@@ -2494,7 +2494,7 @@ const SCENARIOS = {
           check(!!held && held.question === asks && held.line.startsWith('No age. Software, written as a grown adult.') && held.line.endsWith(asks) && held.chips > 1, 'desktop: with a question of Sloane\'s open, one about Sloane is answered over it, and it waits with its buttons', JSON.stringify({ asks, held }).slice(0, 400))
           // Escape puts the wish back in the field and once more closes the card, opened afresh for the next line.
           await closeCard()
-          const back = answer && await openCard() ? await line('be yourself again', `(l) => l === 'Back to my usual self.'`) : null
+          const back = answer && await openCard() ? await line('be yourself again', `(l) => l === 'Back to my usual self. Say "undo that" to take it back.'`) : null
           check(is === 'Software concierge · she/her' && !!answer && !!back, 'desktop: Sloane\'s card says software concierge beside their name with the pronouns set, "who are you?" is answered as the tab said, and "be yourself again" puts the dials back',
             JSON.stringify({ is, answer, back, card: await p.eval(SLOANE_TALK) }).slice(0, 400))
           await closeCard()
@@ -3972,14 +3972,14 @@ const SCENARIOS = {
         // the card, clear of Close and under nothing, at the usual text and at 200 %, and its link opens the wardrobe card
         // on their tab.
         const list = shut && await tapOn('[data-concierge="chip-controls"]') && await there('[data-concierge-is]')
-        const role = () => p.eval(`(() => { const e = document.querySelector('[data-concierge-is]'), aside = e.closest('aside'), card = aside.getBoundingClientRect(), shut = aside.querySelector('[aria-label="Close"]')?.getBoundingClientRect(), words = 'Software concierge'
-          const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, words.length)
-          const at = [...r.getClientRects(), ...e.querySelector('span').getClientRects()]
-          return { words: r.toString(), says: e.textContent, lines: new Set(at.map((b) => Math.round(b.top))).size,
+        const role = () => p.eval(`(() => { const e = document.querySelector('[data-concierge-is]'), aside = e.closest('aside'), card = aside.getBoundingClientRect(), shut = aside.querySelector('[aria-label="Close"]')?.getBoundingClientRect(), [first, last] = e.children
+          const at = [first.firstChild, last.lastChild].flatMap((t) => { const r = document.createRange(); r.selectNodeContents(t); return [...r.getClientRects()] })
+          return { words: first.textContent, says: e.textContent, lines: at.filter((b, i) => i === 0 || b.top - at[i - 1].top > b.height / 2).length,
             whole: at.every((b) => b.width > 0 && b.left >= card.left && b.right <= card.right + 1 && b.top >= Math.max(0, card.top) && b.bottom <= Math.min(innerHeight, card.bottom) + 1),
             clear: !shut || at.every((b) => b.right <= shut.left + 1 || b.left >= shut.right || b.top >= shut.bottom || b.bottom <= shut.top),
             seen: at.every((b) => { const n = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!n && e.contains(n) }) } })()`)
         const says = list ? await role() : null
+        await p.shot('lite-sloane-card')
         let grown = null
         if (list) {
           const was = await p.eval(`(() => { const s = document.documentElement.style, w = s.getPropertyValue('--ui-zoom'); s.setProperty('--ui-zoom', '2'); return w })()`)

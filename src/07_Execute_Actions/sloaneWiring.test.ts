@@ -125,7 +125,7 @@ test('"undo that" is Sloane\'s only as the next thing said after a change to how
 })
 
 test('wherever somebody of the city speaks, a plain word beside their name says they are software', () => {
-  assert.match(CARD, /data-concierge-is>Software concierge · <span className="whitespace-nowrap">\{self\.pronouns === 'any' \? 'any pronouns' : self\.pronouns\}<\/span><\/span>/)
+  assert.match(CARD, /data-concierge-is><span>Software concierge<\/span> <span className="relative whitespace-nowrap"><span className="absolute [^"]*">·<\/span> \{self\.pronouns === 'any' \? 'any pronouns' : self\.pronouns\}<\/span><\/span>/)
   const head = CARD.slice(CARD.lastIndexOf('<div', CARD.indexOf('data-concierge-is')), CARD.indexOf('data-concierge-is'))
   assert.match(head, /^<div className="[^"]*\bflex-wrap\b/, 'the words take the lines under the name where there is no room beside it')
   assert.doesNotMatch(head, /truncate|line-clamp|overflow-hidden/, 'and are never cut short')
