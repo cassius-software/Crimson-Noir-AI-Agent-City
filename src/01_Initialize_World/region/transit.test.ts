@@ -11,7 +11,8 @@
  * clock and the core schedules them in a region; a zebra crossing on every walkable arm of every intersection; the
  * plazas as one rectangle per plaza lot, built on by nothing; the pier from the shore over the water, with the shore
  * wall opened for it and nowhere else new; the strip on open land clear of everything; and the page and the worker
- * calling the same function with the same arguments (a source pin).
+ * calling the same function with the same arguments (a source pin). The walls the sound goes by (regionBoxes) are
+ * held to the map here too, and the rooms it hears between them.
  * What breaks if it is removed? A train could run into a tower, a column stand in a lane, the worker schedule craft the
  * page cannot draw (or the other way round), a pier end on land or a stripe lie on the lawn, and only a GPU would show it.
  */
@@ -24,6 +25,7 @@ import { uniform } from 'three/tsl'
 import { TRAFFIC } from '../../02_Define_The_Rules/civic.ts'
 import { CRAFT, auditCraft } from '../../02_Define_The_Rules/ring0.ts'
 import { TRACKS, guideway, poseAt } from '../../06_Make_Decisions/tracks.ts'
+import { boxGrid, roomIn, sabineRt60, tailStep } from '../../07_Execute_Actions/acoustics.ts'
 import { POSE, TRACK_POSE, type SimInit } from '../../07_Execute_Actions/simProtocol.ts'
 import { TrackFleet } from '../../07_Execute_Actions/trackFleet.ts'
 import { CITY, POLES, type Box } from '../city.ts'
@@ -49,7 +51,7 @@ registerHooks({
     return { format: 'module', source: `export default ${JSON.stringify(text)}`, shortCircuit: true }
   },
 })
-const { RegionPlaces, SHORE_WALL, SURFACE, hollowLots, layoutOf, regionMeshes, regionPhysics, regionStart } = await import('./regionWorld.ts')
+const { RegionPlaces, SHORE_WALL, SURFACE, hollowLots, layoutOf, regionBoxes, regionMeshes, regionPhysics, regionStart } = await import('./regionWorld.ts')
 const { SimCore } = await import('../../07_Execute_Actions/simCore.ts')
 const { createSimHost } = await import('../../07_Execute_Actions/simHost.ts')
 
@@ -309,6 +311,52 @@ test('craftBoxesOf: the standing rectangular buildings of the window and its rin
     }
   }
   assert.ok(far > 1000, `${far} plan boxes stand off their windows`)
+})
+
+test('regionBoxes: every standing building of the whole map as its own box, the window\'s craft boxes among them, and none that was put out of a room\'s way', () => {
+  for (const w of WINDOWS) {
+    const all = regionBoxes(w.pack, w.layout)
+    const standing = w.pack.buildings.height.filter((h) => h > 0).length
+    assert.equal(all.length, standing, `${name(w)}: ${all.length} boxes`)
+    assert.ok(standing < polygonCount(w.pack.buildings), `${name(w)}: the buildings of the rooms are hollowed out`)
+    assert.ok(all.length > 5 * w.boxes.length, `${name(w)}: far more than the window has`)
+    const { bounds } = w.layout
+    for (const b of all) assert.ok(b[0] < b[3] && b[1] === 0 && b[4] > 0 && b[2] < b[5] && b[0] >= bounds.x0 && b[3] <= bounds.x1 && b[2] >= bounds.z0 && b[5] <= bounds.z1, `${name(w)}: ${b}`)
+    const known = new Set(all.map((b) => b.map((v) => v.toFixed(2)).join()))
+    const plan = new Set(w.plan.map((b) => b.map((v) => v.toFixed(2)).join()))
+    for (const b of w.boxes) {
+      const key = b.map((v) => v.toFixed(2)).join()
+      assert.ok(known.has(key) || plan.has(key), `${name(w)}: a craft box that is no building and no room: ${key}`)
+    }
+  }
+})
+
+test('roomIn on the map\'s own streets: walked along their sidewalks, most steps have walls round them, and the tail changes a few times in a hundred metres', () => {
+  for (const w of WINDOWS) {
+    const grid = boxGrid([...regionBoxes(w.pack, w.layout), ...w.plan]), B = w.g.blocks
+    let changes = 0, steps = 0, walled = 0
+    // Every fourth street each way, block by block where a person may walk it.
+    for (let m = 0; m <= B; m += 4) for (const across of [false, true]) {
+      let held: number | undefined
+      for (let k = 0; k < B; k++) {
+        if (!walk(across ? vSeg(w.g, m, k) : hSeg(w.g, k, m))) { held = undefined; continue }
+        for (let s = 0; s < P; s += 2) {
+          const along = k * P + s, side = m * P + w.g.lane
+          const r = roomIn(grid, w.g.originX + (across ? side : along), w.g.originZ + (across ? along : side))
+          assert.ok(r.live! >= 0 && r.live! <= 1 && Number.isFinite(r.height) && Number.isFinite(sabineRt60(r)), `${name(w)}: ${JSON.stringify(r)}`)
+          const step = tailStep(sabineRt60(r), held)
+          if (held !== undefined && step !== held) changes++
+          if (r.live! > 0.4) walled++
+          held = step
+          steps++
+        }
+      }
+    }
+    assert.ok(steps > 1000, `${name(w)}: ${steps} steps walked`)
+    const often = changes / (steps * 2) * 100
+    assert.ok(often <= 5, `${name(w)}: the tail changes ${often.toFixed(1)} times in 100 m`)
+    assert.ok(walled > 0.65 * steps, `${name(w)}: walls round the ear at ${walled} of ${steps} steps`)
+  }
 })
 
 test('crosswalks: one on every walkable arm of every node where two or more meet, in the city\'s band from the centre, six stripes across a car street and three across a pedestrian one, inside the carriageway', () => {

@@ -10,8 +10,8 @@
  * the operator asked over stands (08_Swarm/recruitment.ts), and speech from the operator's local speech server said
  * by a tethered person, placed at their head and following them as they walk (operator.ts gatedSay), muffled by any
  * building of the physics realm's own geometry that stands between them and the listener, and placed in the room it
- * is said from (acoustics.ts: the street canyon's reverberation through one convolver with per-group sends, the
- * through-the-wall coupling of a voice in another street). What flies over the street, runs above it or sails off its
+ * is said from (acoustics.ts: the street canyon's reverberation through two convolvers that cross over where the
+ * street changes, with per-group sends; the through-the-wall coupling of a voice in another street). What flies over the street, runs above it or sails off its
  * end (skySound.ts: trains, drones, planes, air taxis, ferries, birds) is heard from up there, off the pavement a
  * moment later, dulled by the air between and where it was when the sound left it (dome.ts). A peer's voice (a MediaStream the host hands in; no
  * connection is opened here) is placed in the same space. One sound is head-locked: the chime, a short arpeggio or
@@ -33,7 +33,7 @@
  */
 import { CITY, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
-import { eavesdrop, imageOf, impulseLength, renderEarsImpulse, renderImpulse, roomKey, sabineRt60, transmissionLoss, ACOUSTICS, type Room } from './acoustics.ts'
+import { eavesdrop, imageOf, impulseLength, renderEarsImpulse, renderImpulse, sabineRt60, tailSeconds, tailStep, transmissionLoss, ACOUSTICS, TAIL_STEP, type Room } from './acoustics.ts'
 import { CAPTIONS, type CaptionEvent, type SoundKind, type SoundPhase } from './captions.ts'
 import {
   DOOR, POWERTRAINS, STARTER, VENT, airBrakesOn, alertHz, blowOffOf, boostToward, crackleOf, doorLength, emittersOf, engineCutoff as blockCutoff, engineLevel as blockLevel,
@@ -414,15 +414,17 @@ export const CHIME = {
 export type ChimeKind = 'success' | 'critical' | 'refused'
 
 /**
- * The room's reverberation (acoustics.ts): one convolver fed by a send per sound group, its impulse swapped when the
- * listener's room bucket changes, the sends held at nothing while the swap waits so it cannot click.
+ * The room's reverberation (acoustics.ts): a send per sound group, into one of two convolvers. When the listener's room
+ * rings audibly longer or shorter (tailStep), what is sent moves over to the other one, which has the new tail, while
+ * the first rings out as the street behind you does. Every tail is the same noise under another decay (renderImpulse),
+ * so half way over is a tail half way between and never a dip; a convolver that has fallen silent costs nothing.
  */
 export const REVERB = {
-  /** Seconds the sends are held silent before a new impulse is set. */
-  swap: 0.15,
+  /** How what is sent moves over from one tail to the next, as a time constant, s. */
+  cross: 0.15,
   /** Glide of a send towards its wetness, s. */
   glide: 0.1,
-  /** Impulses kept rendered, by room key; the cache is emptied when it is full. */
+  /** Impulses kept rendered, by their keys: room for every step of a tail, for one ear and for two. */
   cache: 32,
   /** Seed of every rendered impulse (same room, same tail). */
   seed: 0x1337,
@@ -1787,14 +1789,26 @@ interface Peer {
   captionAt: number
 }
 
-/** The room's reverberation: the convolver, the impulse it holds (by room key) and the one waiting to replace it. */
-interface Reverb {
+/** One of the reverberation's two tails: its convolver, and the gate everything sent into the room reaches it by. */
+interface Tail {
   convolver: ConvolverNode
-  /** The room key of the impulse set; '' until the first room. */
+  gate: Knob
+  /** The impulse it holds: the step of its tail (acoustics.ts tailStep), and whether it has one for each ear; '' for none. */
   key: string
-  pendingKey: string | null
-  swapAt: number
-  /** The convolver would not take an impulse: the room is given up (every send stays at nothing), the city is not. */
+  step: number
+  /** When its gate has closed, and when what came in before that has rung out (audio clock, s). */
+  shut: number
+  silent: number
+}
+
+/** The room's reverberation: its two tails, which of them the street sounds through, and every impulse rendered so far. */
+interface Reverb {
+  /** Where every send joins. */
+  hall: GainNode
+  tails: readonly [Tail, Tail]
+  /** The tail that sounds; null until the first room. */
+  on: Tail | null
+  /** A convolver would not take an impulse: the room is given up (every send stays at nothing), the city is not. */
   refused: boolean
   cache: Map<string, AudioBuffer>
   /** The group sends (the car voices, the speech voice and the peers carry their own). */
@@ -2048,7 +2062,7 @@ export class Soundscape {
   /**
    * The graph as it stands made as light as `grade` asks: the cars past its voices are let go as any car is that has
    * gone out of earshot (control()), the crowd's beds past its own fade out for good, the walls stop answering, the
-   * room is swapped for a short one or closed (reverberate()), and the panners stop filtering as a head does.
+   * room's tail crosses over to a short one or is closed (reverberate()), and the panners stop filtering as a head does.
    */
   private lighten(g: Graph, grade: number, now: number): void {
     this.grade = grade
@@ -2116,11 +2130,11 @@ export class Soundscape {
     if (g.babbleJob) this.renderBabbleStep(ctx, g, now)
     this.listen(g, ctx, L.x, L.y, L.z, L.yaw, L.pitch, now, f.turn, drawn)
     this.room = f.room
-    // The room's tail: set at once for the first room, swapped behind silent sends after that. Without a room every
-    // send stays at nothing (dry): a region has no page-side geometry to find rooms in.
+    // The room's tail: set at once for the first room, crossed over to after that. Without a room every send stays at
+    // nothing (dry): a surveyed region, where nobody drives.
     const rv = g.reverb
     if (rv) this.reverberate(rv, ctx, f.room, now)
-    const wet = rv && !rv.refused && rv.key !== '' && rv.pendingKey === null ? 1 : 0
+    const wet = rv && !rv.refused && rv.on ? f.room?.live ?? 1 : 0
 
     const cars = f.cars
     let lvx = 0, lvz = 0, player = -1
@@ -2405,37 +2419,49 @@ export class Soundscape {
   }
 
   /**
-   * The room's impulse: the first room sets it at once (the sends are still at nothing); a bucket change after that
-   * waits REVERB.swap while the sends glide to nothing, then swaps. A room returning to the set bucket cancels the wait.
+   * The room's tail: the first room has it at once (the sends are still at nothing). A room whose tail is another step
+   * after that is given the other convolver, and what is sent moves over (REVERB.cross); one still ringing with a street
+   * before that keeps its impulse until it is silent, since setting another would cut it off, and the tail that sounds
+   * goes on meanwhile. Two rooms side by side, passed to and fro, need no impulse set again.
    */
   private reverberate(rv: Reverb, ctx: AudioContext, room: Room | undefined, now: number): void {
     if (!room || rv.refused) return
     const { tail, channels } = GRADES[this.grade]
-    // A lighter grade's rooms are other rooms, and so are those with a tail for each ear once its noise is there: the
-    // sound changes over as from street to street.
+    // A grade that has got too light for the tail a convolver still rings with does not wait for its end.
+    for (const t of rv.tails) if (t !== rv.on && t.key !== '' && now >= t.shut && tailSeconds(t.step) > tail * TAIL_STEP) { t.convolver.buffer = null; t.key = '' }
+    // A tail for each ear is another tail, once its noise is there: the sound changes over as from street to street.
     const ears = channels === 2 ? this.graph?.works.ears ?? null : null
-    const key = this.grade > 0 ? `${roomKey(room)} ${tail}` : ears ? `${roomKey(room)} ears` : roomKey(room)
-    if (key === rv.key) { rv.pendingKey = null; return }
-    if (rv.key !== '') {
-      if (rv.pendingKey !== key) { rv.pendingKey = key; rv.swapAt = now + REVERB.swap; return }
-      if (now < rv.swapAt) return
+    const step = tailStep(Math.min(sabineRt60(room), tail), rv.on?.step)
+    const key = ears ? `${step} ears` : `${step}`
+    if (key === rv.on?.key) return
+    const next = rv.on === rv.tails[0] ? rv.tails[1] : rv.tails[0]
+    if (key !== next.key) {
+      if (now < next.silent) return
+      let buffer = rv.cache.get(key)
+      if (!buffer) {
+        if (rv.cache.size >= REVERB.cache) rv.cache.clear()
+        const rt60 = Math.min(tailSeconds(step), tail)
+        // A convolver takes an impulse at its context's own rate and no other (it refuses the rest outright, where a
+        // looped source would resample), so the tail is rendered at that rate and not at the synthesis rate.
+        const rate = ctx.sampleRate
+        buffer = ctx.createBuffer(ears ? 2 : 1, impulseLength(rt60, rate), rate)
+        if (ears) renderEarsImpulse(rt60, rate, ears, [buffer.getChannelData(0), buffer.getChannelData(1)])
+        else renderImpulse(rt60, rate, REVERB.seed, buffer.getChannelData(0))
+        rv.cache.set(key, buffer)
+      }
+      // An impulse the convolver will not take costs the room, never the sound: a throw here used to end the whole pass.
+      try { next.convolver.buffer = buffer } catch { rv.refused = true; return }
+      next.key = key
+      next.step = step
     }
-    let buffer = rv.cache.get(key)
-    if (!buffer) {
-      if (rv.cache.size >= REVERB.cache) rv.cache.clear()
-      const rt60 = Math.min(sabineRt60(room), tail)
-      // A convolver takes an impulse at its context's own rate and no other (it refuses the rest outright, where a
-      // looped source would resample), so the tail is rendered at that rate and not at the synthesis rate.
-      const rate = ctx.sampleRate
-      buffer = ctx.createBuffer(ears ? 2 : 1, impulseLength(rt60, rate), rate)
-      if (ears) renderEarsImpulse(rt60, rate, ears, [buffer.getChannelData(0), buffer.getChannelData(1)])
-      else renderImpulse(rt60, rate, REVERB.seed, buffer.getChannelData(0))
-      rv.cache.set(key, buffer)
-    }
-    // An impulse the convolver will not take costs the room, never the sound: a throw here used to end the whole pass.
-    try { rv.convolver.buffer = buffer } catch { rv.refused = true; return }
-    rv.key = key
-    rv.pendingKey = null
+    const last = rv.on
+    if (last) {
+      last.gate.fade(0, now, REVERB.cross)
+      last.shut = now + REVERB.cross * 5
+      last.silent = last.shut + tailSeconds(last.step)
+      next.gate.fade(1, now, REVERB.cross)
+    } else next.gate.jump(1, now)
+    rv.on = next
   }
 
   /**
@@ -3045,7 +3071,7 @@ export class Soundscape {
     source.connect(gain)
     return {
       key, id, label, source, gain, level: new Knob(gain.gain, 0.001), wall, cut: new Knob(kRate(wall.frequency), 1), pan,
-      send: g.reverb ? sendFor(ctx, pan.out, g.reverb.convolver) : null,
+      send: g.reverb ? sendFor(ctx, pan.out, g.reverb.hall) : null,
       live: false, detachAt: Infinity, x: Number.NaN, z: Number.NaN, muffled: false, captionAt: -Infinity,
     }
   }
@@ -3505,18 +3531,16 @@ export class Soundscape {
     const chimeGain = ctx.createGain()
     chimeGain.gain.value = CHIME.level
     chimeGain.connect(near)
-    // The room's reverberation, where the browser has a convolver: every group's send fans into it, and it returns to
-    // the bus (muffled with everything else in the cabin). Without one the graph is exactly the dry graph.
-    let convolver: ConvolverNode | null = null
+    // The room's reverberation, where the browser has a convolver: every group's send fans into one node, that into the
+    // two tails (REVERB), and they return to the bus (muffled with everything else in the cabin). Without one the graph
+    // is exactly the dry graph.
+    let hall: GainNode | null = null, tails: readonly [Tail, Tail] | null = null
     if (grade.tail > 0 && typeof ctx.createConvolver === 'function') {
-      convolver = ctx.createConvolver()
-      // The rendered impulse has unit energy: the sends alone set the wetness.
-      try { convolver.normalize = false } catch { /* read-only in some engines: the tail is then a little louder */ }
-      if (six) allRound(ctx, convolver, bus)
-      else convolver.connect(bus)
+      hall = foldedInto(ctx)
+      const back = six ? allRound(ctx, bus) : bus
+      tails = [tailFrom(ctx, hall, back), tailFrom(ctx, hall, back)]
     }
-    if (convolver) fold(convolver)
-    const send = (from: AudioNode): Knob | null => (convolver ? sendFor(ctx, from, convolver) : null)
+    const send = (from: AudioNode): Knob | null => (hall ? sendFor(ctx, from, hall) : null)
     const model: PanningModelType = this.flat ? 'equalpower' : 'HRTF'
 
     const noise = ctx.createBuffer(1, SYNTH_RATE * 2, SYNTH_RATE)
@@ -3662,7 +3686,7 @@ export class Soundscape {
       whineOsc.start(now)
       hiss.start(now, (j * 0.37) % 2)
       // A voice joins the bus and the room when it takes a car (plug()).
-      const wet = convolver ? sendInto(ctx, convolver) : null
+      const wet = hall ? sendInto(ctx, hall) : null
       voices.push({
         pan, tail,
         freq: new Knob(kRate(osc.frequency), 0, 0.001),
@@ -3696,8 +3720,8 @@ export class Soundscape {
     const babble = ctx.createBuffer(1, SYNTH_RATE * MURMUR.seconds, SYNTH_RATE)
     const babbleJob = new BabbleRender(babble.getChannelData(0), SYNTH_RATE, 0xb4bb1e)
     const beds: Bed[] = []
-    const bedSend = convolver ? ctx.createGain() : null
-    if (bedSend && convolver) { bedSend.gain.value = 0; bedSend.connect(convolver) }
+    const bedSend = hall ? ctx.createGain() : null
+    if (bedSend && hall) { bedSend.gain.value = 0; bedSend.connect(hall) }
     for (let i = 0; i < Math.min(this.bedCount, grade.beds); i++) {
       const pan = new Spatial(ctx, MURMUR.refDistance, MURMUR.rolloff, this.head, model)
       hrtf &&= pan.hrtf
@@ -3735,7 +3759,7 @@ export class Soundscape {
     // loud a thing is up there is worked out for its kind.
     const sky: SkyVoice[] = []
     for (let j = 0; j < Math.min(this.skyCount, grade.sky); j++) {
-      const v = this.skyVoice(ctx, six, grade.echoes, [bus], convolver ? sendInto(ctx, convolver) : null)
+      const v = this.skyVoice(ctx, six, grade.echoes, [bus], hall ? sendInto(ctx, hall) : null)
       hrtf &&= v.pan.hrtf
       sky.push(v)
     }
@@ -3764,8 +3788,8 @@ export class Soundscape {
     }
     const chime: Graph['chime'] = { gain: chimeGain, success: chimeBuffer('success'), critical: chimeBuffer('critical'), refused: chimeBuffer('refused'), playing: [], until: -Infinity }
     const cues: Cue[] = []
-    const cueSend = convolver ? ctx.createGain() : null
-    if (cueSend && convolver) { cueSend.gain.value = 0; cueSend.connect(convolver) }
+    const cueSend = hall ? ctx.createGain() : null
+    if (cueSend && hall) { cueSend.gain.value = 0; cueSend.connect(hall) }
     for (let i = 0; i < CUE.slots; i++) {
       const pan = new Spatial(ctx, CUE.refDistance, CUE.rolloff, this.head, model)
       hrtf &&= pan.hrtf
@@ -3793,8 +3817,8 @@ export class Soundscape {
       agent: 0, label: undefined, text: undefined, x: Number.NaN, z: Number.NaN, muffled: false, captionAt: -Infinity,
     }
 
-    const reverb: Reverb | null = convolver && bedSend && toneSend && cueSend
-      ? { convolver, key: '', pendingKey: null, swapAt: 0, refused: false, cache: new Map(), beds: new Knob(bedSend.gain, 0.002), tones: toneSend, cues: new Knob(cueSend.gain, 0.002) }
+    const reverb: Reverb | null = hall && tails && bedSend && toneSend && cueSend
+      ? { hall, tails, on: null, refused: false, cache: new Map(), beds: new Knob(bedSend.gain, 0.002), tones: toneSend, cues: new Knob(cueSend.gain, 0.002) }
       : null
 
     const listener = moves
@@ -4194,17 +4218,16 @@ function sixWayOut(ctx: AudioContext, master: GainNode, front: DynamicsCompresso
 }
 
 /**
- * The room's tail on six speakers: the convolver returns two channels (its sends folded to left and right), which go
- * to the front pair and, a little later and a little lower, to the surround on the same side (SPEAKERS.tail), so the
- * room is all round the listener and no louder than it was on two.
+ * The room's tail on six speakers: what the tails return in two channels goes to the front pair and, a little later and
+ * a little lower, to the surround on the same side (SPEAKERS.tail), so the room is all round the listener and no louder
+ * than it was on two. Returns the node they come back to.
  */
-function allRound(ctx: AudioContext, convolver: ConvolverNode, bus: AudioNode): void {
-  // Two channels whatever the convolver gives (one, while every send into it is one).
+function allRound(ctx: AudioContext, bus: AudioNode): AudioNode {
+  // Two channels whatever a tail gives (one, while it is not one for each ear).
   const two = ctx.createGain()
   two.channelCount = 2
   two.channelCountMode = 'explicit'
   two.channelInterpretation = 'speakers'
-  convolver.connect(two)
   const split = ctx.createChannelSplitter(2)
   two.connect(split)
   const round = ctx.createChannelMerger(SPEAKERS.channels)
@@ -4222,32 +4245,45 @@ function allRound(ctx: AudioContext, convolver: ConvolverNode, bus: AudioNode): 
     rear.connect(round, 0, 4 + side)
   }
   round.connect(bus)
+  return two
 }
 
-/** A reverb send's gain, at nothing (a-rate, so it fades smoothly), into the convolver. */
-function sendInto(ctx: AudioContext, convolver: ConvolverNode): GainNode {
+/** A reverb send's gain, at nothing (a-rate, so it fades smoothly), into the room. */
+function sendInto(ctx: AudioContext, hall: AudioNode): GainNode {
   const g = ctx.createGain()
   g.gain.value = 0
-  g.connect(convolver)
+  g.connect(hall)
   return g
 }
 
-/** A reverb send: `from` → its gain → the convolver. */
-function sendFor(ctx: AudioContext, from: AudioNode, convolver: ConvolverNode): Knob {
-  const g = sendInto(ctx, convolver)
+/** A reverb send: `from` → its gain → the room. */
+function sendFor(ctx: AudioContext, from: AudioNode, hall: AudioNode): Knob {
+  const g = sendInto(ctx, hall)
   from.connect(g)
   return new Knob(g.gain, 0.002)
 }
 
 /**
- * Everything sent into the room folded into one channel: a room's tail comes from all round, whichever side the sound
- * was on, and what tells one ear's from the other's is the tail (GRADES `channels`), not what is sent into it.
+ * Where everything sent into the room joins, folded into one channel: a room's tail comes from all round, whichever side
+ * the sound was on, and what tells one ear's from the other's is the tail (GRADES `channels`), not what is sent into it.
  */
-function fold(convolver: ConvolverNode): void {
-  try {
-    convolver.channelCount = 1
-    convolver.channelCountMode = 'explicit'
-  } catch { /* an engine that will not: the room leans to the side a sound is on */ }
+function foldedInto(ctx: AudioContext): GainNode {
+  const g = ctx.createGain()
+  g.channelCount = 1
+  g.channelCountMode = 'explicit'
+  return g
+}
+
+/** One of the room's two tails (Tail): what is sent into the room, through a gate that starts shut, a convolver without an impulse yet, and back. */
+function tailFrom(ctx: AudioContext, hall: AudioNode, back: AudioNode): Tail {
+  const gate = ctx.createGain(), convolver = ctx.createConvolver()
+  gate.gain.value = 0
+  // The rendered impulse has unit energy: the sends alone set the wetness.
+  try { convolver.normalize = false } catch { /* read-only in some engines: the tail is then a little louder */ }
+  hall.connect(gate)
+  gate.connect(convolver)
+  convolver.connect(back)
+  return { convolver, gate: new Knob(gate.gain, 0), key: '', step: 0, shut: -Infinity, silent: -Infinity }
 }
 
 /**

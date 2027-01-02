@@ -134,7 +134,7 @@ test('wiring: every player\'s soundscape is fed from its own head after player 1
   before(listen, 'this.audio.update(f)', 'this.listenFor(this.views[k], k, st, dt, speaking, sp.room)', 'the others after player 1\'s')
   const each = between(src, '  private listenFor(', '  private wallsTo(')
   assert.match(each, /this\.soundFrame\(f, cam, st, dt, st\.drivings\[k\] \?\? -1\)/, 'their own cabin')
-  assert.match(each, /f\.room = Number\.isNaN\(cell\) \? undefined : roomAt\(this\.world\.boxes, cam\.position\.x, cam\.position\.z\)/, 'their own room')
+  assert.match(each, /f\.room = Number\.isNaN\(cell\) \? undefined : this\.roomOf\(cam\.position\.x, cam\.position\.z\)/, 'their own room')
   assert.match(each, /this\.wallsFrom\(cam, speaking\.x, speaking\.z\)/, 'the walls from their head')
   assert.match(each, /v\.audio\.update\(f\)/)
   const speech = between(src, '  speechOut(): SpeechOut {', '  private panicked(')

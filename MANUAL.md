@@ -5251,18 +5251,33 @@ HRTF-panned sources, all round you and over you:
 - **Speech:** what a tethered person says (`say`) comes from their head, and follows them as they walk.
 - **Rooms** (`07_Execute_Actions/acoustics.ts`). Every voice is placed in the room it is said from. There are no
   interiors, so a room is the street canyon, the crossing's clear square or the open ground a listener or a speaker
-  stands on, bounded by the nearest building faces of the physics realm's own geometry: four axis probes over the
-  city's boxes, found again when the head crosses into another 2 m cell (a face beyond 120 m does not count, and
-  nothing within 20 m is the open). One convolver carries the room's tail, fed by a send per sound group. Its
-  reverberation time is Sabine's formula with the open sky as a fully absorbent ceiling, clamped to 0.08–2.2 s: a
-  three-storey street rings for about 0.7 s, a tower canyon longer, the pier and the park barely at all. The
-  impulse response is rendered, not loaded: deterministic noise under an exact exp(−6.908·t/rt60) envelope
-  (−60 dB at rt60), 12 ms of predelay, the highs fading first, scaled to unit energy so the send alone sets
-  wetness. Rooms are bucketed to 5 m, so it is re-rendered only when the room really changes, and swapped behind
-  silent sends. Near voices are dry and far voices wet, which is what tells the ear the size of the space. The
-  impulse is rendered at the audio context's own sample rate: a convolver takes a buffer at that rate and no other
-  (every looped sound here is made at 24 kHz and resampled by its source, which a convolver will not do), and one
-  that refuses its impulse all the same costs the room, never the rest of the sound.
+  stands on, bounded by the buildings of the physics realm's own geometry and found again when the head crosses into
+  another 2 m cell. Its reverberation time is Sabine's formula with the open sky as a fully absorbent ceiling, clamped
+  to 0.08–2.2 s, and what a facade takes out of a street (a quarter of what strikes it, the sound its ledges throw up at
+  the sky among it) is set by a street that was measured: 7.9 m wide and 18 m high, it rang for 1.2 to 1.4 s (Picaut
+  and others, 2005, as Lee and Kang report it, 2015), and here such a street rings for 1.3. The city's streets come to
+  0.6 to 1.1 s, and the pier and the park ring barely at all.
+  - *In the city* (`roomAt`) every block is a wall from corner to corner, and four lines along the axes find it (a face
+    beyond 120 m does not count, and nothing within 20 m is the open).
+  - *On the big map* (`roomIn`; `regionWorld.ts` `regionBoxes`) houses, sheds and towers stand apart with alleys between,
+    and a single line slips through every gap. There the sound looks along 24 lines all round the ear, past every one of
+    the map's buildings (some 15,600), and the room is what they find together: how high the walls are on average, gaps
+    and all, how close, and how much of the sky they hide, so a street with half its houses rings shorter and fainter. A
+    street has facades to send an echo back where one stands on both sides, up the street and down it, and houses in a
+    row with them. Walked along every street of the five quarters (seed 1337): half of the way rings for 0.7 s or longer,
+    1.4 s downtown. The first builds of the big map had none of this; every voice there was dry.
+
+  A send per sound group feeds the room's tail: near voices are dry and far voices wet, which is what tells the ear the
+  size of the space. The impulse response is rendered, not loaded: deterministic noise under an exact
+  exp(−6.908·t/rt60) envelope (−60 dB at rt60), 12 ms of predelay, the highs fading first, scaled to unit energy so the
+  send alone sets wetness. Tails come in steps a quarter apart, about as little as an ear tells from another with
+  a burst of noise (24.5 %, Blevins and others, 2013), and a step has to be left well behind before the next one is taken,
+  so on the big map the tail changes one to four times in a hundred metres. It is never cut for that: two
+  convolvers take turns, and what is sent into the room crosses from one to the other in 0.15 s while the old street's
+  tail rings out. One that has fallen silent costs nothing. The impulse is rendered at the audio context's own sample
+  rate: a convolver takes a buffer at that rate and no other (every looped sound here is made at 24 kHz and resampled by
+  its source, which a convolver will not do), and one that refuses its impulse all the same costs the room, never the
+  rest of the sound.
   On headphones the tail is two, one for each ear, as alike as two ears are in a sound field that comes from everywhere
   and no more (`dome.ts` `twoEars`, after Lindevald and Benade, set to the head the browser's panner has): what both
   ears hear alike is heard in the middle of the head, and the street belongs outside it. The `light` grade keeps one
@@ -5280,9 +5295,10 @@ HRTF-panned sources, all round you and over you:
 - **Walls and eavesdropping.** A voice heard through a building loses level and highs by a wall table
   (`transmissionLoss`: masonry is number for number the occlusion the speech voice has always had; glass is
   lighter), and one heard from another street is halved again but never silent (`eavesdrop`), so you can listen
-  in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
-  worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
-  shadow with a depth (see Vehicles, Car sound, Behind the buildings).
+  in round a corner. Browsers without a `ConvolverNode` get the dry graph. A car is not a voice in a room: what a
+  building does to its sound is a shadow with a depth (see Vehicles, Car sound, Behind the buildings), and on the big
+  map that holds for every building now, not only for those of the streets the traffic drives. A surveyed region's walls
+  live in the physics worker alone, so every voice there is dry.
 - **Loud enough to hear, and no louder** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of
   decibels quieter than a cabin with its engine running, and a loudspeaker has no such range to give. Until
   2026-12-24 the city on foot reached the output about 54 dB under full level, which no phone plays and few rooms
@@ -5344,9 +5360,10 @@ HRTF-panned sources, all round you and over you:
   takes it a grade down, to `light` and then to `least` (two cars, one bed, no room), fading what goes. It does not
   come back up until the page is loaded again. `?sound=full`, `?sound=light` and `?sound=least` choose the start,
   `audio` in the console names the grade when it is not the whole, and the sound check's report always does. What is
-  overhead costs a sixth to a fifth more of whatever the street costs (rendered offline in Chrome: 4.0 % of a core to
-  4.8 with all of it, 1.9 to 2.2 at the `light` grade), and a head's filtering in place of left and right, on a phone
-  with headphones, another tenth.
+  overhead is counted in that: rendered offline in Chrome, a quiet street takes 2.7 % of a core, and 4.4 with six things
+  over it; at the `light` grade 1.8, and 2.1 with two. A head's filtering in place of left and right, on a phone with
+  headphones, costs another tenth. The built page as an Android phone, on a walk with its sound held to an eighth of a
+  core, lost none of it, and neither did all of the sound (`?sound=full`) held to a quarter.
 - **Room for a voice** (`audio.ts` `ASIDE`, `Soundscape.makeRoom`). While somebody speaks, the city steps back: 9 dB on
   foot, 12 in a car, within a quarter of a second, and it comes back over about a second once they have been quiet for
   a third of one, so a pause between two sentences does not swing it to and fro. What is said to you does not pass the
@@ -5500,7 +5517,7 @@ HRTF-panned sources, all round you and over you:
   centre. The tail of a burst of noise in a street is 2 dB lower in the surround than in the front speaker and 17.0
   and 23.0 ms behind it. The subwoofer's channel is 30 dB or more down above 250 Hz. The six channels together
   carry 0.1 to 3.5 dB less than the two headphone channels of the same scene, and none peaks higher than a
-  headphone channel does. Checked by `speakers.test.ts` (9 tests) and five of `audio.test.ts`, which build the
+  headphone channel does. Checked by `speakers.test.ts` and five of `audio.test.ts`, which build the
   six-speaker graph on a fake audio context and follow every channel to the output.
 - **Closed captions** (`07_Execute_Actions/captions.ts`). Every sound's start, change and stop is reported by the
   soundscape as a plain event (`onSound`), and `CaptionTrack` turns the stream into at most a few lines: one line
@@ -5509,7 +5526,8 @@ HRTF-panned sources, all round you and over you:
   Each line carries the sound's bearing in the listener's head frame (one of eight arrows, a side word, the
   distance rounded to 1 m under 10 m and 5 m beyond), recomputed as the head turns: `↗ [car approaching] · ahead
   right, 25 m`. Cars approaching, passing and shifting, tyres, the crowd murmur (by level, with hysteresis), the
-  walk signal per axis, the recruitment cue, the ping cue, the cabin, a check's chime (text alone, since it plays in
+  walk signal per axis, what goes by overhead or on the lake (`[train overhead]`, `[ferry horn]`),
+  the recruitment cue, the ping cue, the cabin, a check's chime (text alone, since it plays in
   the head: `[chime: Optics and cinema, critical success]`), speech with its words (`Pedestrian N
   (skill): …`, verbatim: what passed the 14A screen is what is read) and a peer's voice (captioned as a voice, not
   transcribed, since the page cannot transcribe a remote stream on-device) are all captioned. The strip sits

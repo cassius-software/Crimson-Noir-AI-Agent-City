@@ -86,7 +86,8 @@
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
  *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
  *   console the Menu opens has its prompt served by the on-screen keys, the phone's own keyboard kept down; the
- *   sound heard as on the desktop, voiced for a small speaker;
+ *   sound heard as on the desktop, voiced for a small speaker, and its card opened from the Menu, by which the city is
+ *   turned down, muted and back, played for headphones, and a drone sent round the head (soundCard);
  * - inpage: the model kept in this page (09_Cognition/inPage.ts over wllama), cross-origin isolated and asked for two
  *   threads, with the tiny model tools/browser/tinyGguf.mjs writes (it answers "aaaa…" until its token limit):
  *   `ask file` through the console's own Enter and the browser's file picker, `ask gpu off`, someone who knows Design

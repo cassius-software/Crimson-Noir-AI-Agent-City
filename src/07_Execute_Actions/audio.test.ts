@@ -27,7 +27,7 @@ import {
   AIR, ASIDE, GRADES, LEVEL, METER, OVERHEAD, SoundClock, WATCH, WORN, throughGlass, airLength, airLevel, levelOf, renderAir,
   BAND_LOW, bandLevelOf,
 } from './audio.ts'
-import { ACOUSTICS, eavesdrop, impulseLength, renderEarsImpulse, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
+import { ACOUSTICS, eavesdrop, impulseLength, renderEarsImpulse, renderImpulse, roomAt, sabineRt60, tailSeconds, tailStep, type Room } from './acoustics.ts'
 import { CAR, KIND } from './car.ts'
 import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
@@ -1434,8 +1434,8 @@ test('check chime: head-locked into the master, one fresh source per play, only 
   assert.equal(ctx.nodes.filter((n) => n.outputs.includes(ch.gain)).length, 0, 'nothing on the street feeds it')
   assert.equal(ch.gain.gain.value, CHIME.level)
   assert.equal(ch.gain.gain.automationRate, 'a-rate')
-  const convolver = ctx.of(FakeConvolver)[0]
-  assert.equal(ctx.of(FakeGain).filter((gn) => gn.outputs.includes(convolver)).length, VOICE.count + GRADES[0].sky + 1 + 1 + 1 + 1, 'no reverb send of its own')
+  const hall = reverbOf(s)!.hall
+  assert.equal(ctx.of(FakeGain).filter((gn) => gn.outputs.includes(hall)).length, VOICE.count + GRADES[0].sky + 1 + 1 + 1 + 1, 'no reverb send of its own')
   // A play: one fresh, unlooped source on the chime's gain, starting 10 ms ahead like the cues.
   ctx.currentTime = 1
   assert.equal(s.chime('success', 'Piloting'), true)
@@ -1858,8 +1858,9 @@ test('a device that keeps losing sound is given less of it, a step at a time, an
   run(8)
   assert.equal(s.graded, 'full', 'one stumble, and a minute switched off')
   // It loses a twentieth of its sound from here on.
-  const beds = gradedOf(s).beds.slice(), tail = () => gradedOf(s).reverb!.convolver.buffer!.length
-  assert.equal(tail(), impulseLength(sabineRt60(CANYON), ctx.sampleRate))
+  const beds = gradedOf(s).beds.slice(), tail = () => gradedOf(s).reverb!.on!.convolver.buffer!.length
+  assert.equal(tail(), impulseLength(ringsFor(CANYON), ctx.sampleRate))
+  const long = gradedOf(s).reverb!.on!
   assert.ok(gradedOf(s).voices.every((v) => v.echoes !== null) && beds.length === MURMUR.sources)
   let from = ctx.currentTime
   run(3.5, 0.05)
@@ -1875,7 +1876,8 @@ test('a device that keeps losing sound is given less of it, a step at a time, an
     assert.ok(b.source!.stopped > from, 'faded out, then stopped')
   }
   assert.equal(tail(), impulseLength(GRADES[1].tail, ctx.sampleRate), 'the room\'s tail is a short one')
-  assert.ok(GRADES[1].tail < sabineRt60(CANYON))
+  assert.ok(gradedOf(s).reverb!.on !== long && long.convolver.buffer === null, 'and the long one is not left to ring to its end')
+  assert.ok(GRADES[1].tail < ringsFor(CANYON))
   assert.ok(ctx.of(FakePanner).some((p) => p.panningModel === 'HRTF'), 'the cars there are, are still heard as a head hears')
   // Everything that left, left quietly.
   for (const v of g.voices) unbroken(v.engineGain.param, from, ctx.currentTime, 0.004, 'a car\'s level')
@@ -1912,7 +1914,7 @@ test('a grade said before the start builds a graph of that size; after it, it ch
     const out = {
       voices: g.voices.length, beds: g.beds.length, echoes: ctx.of(FakeDelay).length > 0, panners: ctx.of(FakePanner).length,
       head: ctx.of(FakePanner).some((p) => p.panningModel === 'HRTF'), tail: convolver?.buffer ? convolver.buffer.length / ctx.sampleRate : 0,
-      channels: convolver ? channelsOf(convolver)[0] : 0,
+      channels: g.reverb ? channelsOf(g.reverb.hall)[0] : 0,
     }
     s.dispose()
     return out
@@ -1920,7 +1922,7 @@ test('a grade said before the start builds a graph of that size; after it, it ch
   const full = built('full'), light = built('light'), least = built('least'), phone = built('light', true)
   assert.deepEqual([full.voices, full.beds, full.echoes, full.head], [VOICE.count, MURMUR.sources, true, true])
   assert.deepEqual([light.voices, light.beds, light.echoes, light.head, light.channels], [3, 2, false, true, 1])
-  assert.deepEqual([least.voices, least.beds, least.echoes, least.head, least.tail, least.channels], [2, 1, false, false, 0, 0], 'no convolver at all')
+  assert.deepEqual([least.voices, least.beds, least.echoes, least.head, least.tail, least.channels], [2, 1, false, false, 0, 0], 'no room at all')
   assert.deepEqual([phone.voices, phone.head], [3, false], 'a small speaker plays no head\'s filtering, so a phone that must go light does without')
   assert.ok(light.tail > 0.1 && light.tail < 1 && full.tail > light.tail)
   assert.ok(full.panners > 2 * light.panners && light.panners > least.panners)
@@ -2085,7 +2087,8 @@ test('from inside a car a voice in the street is behind the glass; one in the ca
 // ------------------------------------------------------------------------------------ rooms, peers, captions
 
 interface SendView { param: FakeParam }
-interface ReverbView { convolver: FakeConvolver; key: string; pendingKey: string | null; beds: SendView; tones: SendView; cues: SendView }
+interface TailView { convolver: FakeConvolver; gate: SendView; key: string; step: number; shut: number; silent: number }
+interface ReverbView { hall: FakeGain; tails: readonly [TailView, TailView]; on: TailView | null; refused: boolean; beds: SendView; tones: SendView; cues: SendView }
 interface PeerView { gain: FakeGain; wall: FakeBiquad; pan: { node: FakePanner }; live: boolean }
 const reverbOf = (s: Soundscape) => (graphOf(s) as unknown as { reverb: ReverbView | null }).reverb
 const peersOf = (s: Soundscape) => (graphOf(s) as unknown as { peers: Map<number, PeerView>; fading: PeerView[] })
@@ -2098,6 +2101,8 @@ const CITY_BOXES = generateBuildings(1337).map((b) => b.box)
 /** A mid-block sidewalk of the city (a canyon), and the open ground. */
 const CANYON = roomAt(CITY_BOXES, CITY.pitch * 8.5, CITY.pitch * 8 + CITY.lane)
 const OPEN = roomAt([], 0, 0)
+/** How long a room is given to ring, s: the step its tail falls on. */
+const ringsFor = (room: Room): number => tailSeconds(tailStep(sabineRt60(room)))
 
 test('ping cue: two notes a fifth above the recruitment cue, silent at both ends, bounded', () => {
   const n = pingLength(SYNTH_RATE)
@@ -2115,62 +2120,102 @@ test('ping cue: two notes a fifth above the recruitment cue, silent at both ends
   assert.ok(PING.notes[0][2] > CUE.notes[1][2], 'the ping starts above the cue\'s top note')
 })
 
-test('rooms: with a convolver the impulse is set once per room bucket, swapped behind silent sends, and every send starts from nothing', withFakes(() => {
+test('rooms: the first room rings at once; a room that rings longer or shorter takes over while the one before rings out, and nothing sent into them ever dips', withFakes(() => {
   FakeContext.reverb = true
   const s = new Soundscape()
   s.unlock()
   const ctx = ctxOf()
   const rv = reverbOf(s)!
   assert.ok(rv, 'a reverb where the engine has a convolver')
-  assert.equal(ctx.of(FakeConvolver).length, 1, 'one convolver per soundscape: the sends fan in')
+  const [one, two] = rv.tails
+  /** The tail that sounds now (read through a call, so an assertion on one reading narrows nothing for the next). */
+  const on = (): TailView | null => rv.on
+  const made = ctx.of(FakeConvolver)
+  assert.ok(made.length === 2 && made[0] === one.convolver && made[1] === two.convolver, 'two convolvers per soundscape: the sends fan in')
   assert.equal(ctx.of(FakePanner).length, pannersOf(VOICE.count, MURMUR.sources), 'the reverb adds no panner')
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + AIRS, 'and no source')
-  assert.equal(rv.convolver.normalize, false, 'the rendered impulse has unit energy: the sends alone set the wetness')
-  assert.ok(reachesDestination(ctx, rv.convolver), 'the tail returns to the bus')
-  const sends = ctx.of(FakeGain).filter((gn) => gn.outputs.includes(rv.convolver))
+  for (const t of rv.tails) {
+    assert.equal(t.convolver.normalize, false, 'the rendered impulse has unit energy: the sends alone set the wetness')
+    assert.ok(reachesDestination(ctx, t.convolver), 'the tail returns to the bus')
+    assert.equal(t.gate.param.value, 0, 'shut until a room is known')
+    assert.equal(t.gate.param.automationRate, 'a-rate')
+    const gate = ctx.of(FakeGain).find((gn) => gn.gain === t.gate.param)!
+    joins(gate, [t.convolver])
+    assert.ok(rv.hall.outputs.includes(gate))
+  }
+  assert.equal(rv.hall.outputs.length, 2)
+  const sends = ctx.of(FakeGain).filter((gn) => gn.outputs.includes(rv.hall))
   assert.equal(sends.length, VOICE.count + GRADES[0].sky + 1 + 1 + 1 + 1, 'a send per car voice and one of the sky\'s, one for the beds, the tones, the cues and the speech voice')
   for (const gn of sends) { assert.equal(gn.gain.value, 0, 'born silent'); assert.equal(gn.gain.automationRate, 'a-rate') }
   assert.equal(CANYON.kind, 'canyon')
   assert.equal(OPEN.kind, 'open')
-  /** The impulse set now (read through a call, so an assertion on one reading narrows nothing for the next). */
-  const bufferOf = (): FakeBuffer | null => rv.convolver.buffer
   // Dry until a room is known, however long that takes: by then the noise for two ears is there (the next test has a
   // room from the start).
   tick(s, frame())
   while (!worksOf(s).ears) tick(s, frame())
-  assert.equal(bufferOf(), null)
-  assert.equal(rv.key, '')
-  // The first room: set at once (nothing is wet yet), the impulse exactly acoustics.ts's at the context's own rate
-  // (the only rate a convolver takes: the fake refuses any other, as a browser does), one for each ear.
+  assert.ok(on() === null)
+  near(rv.beds.param.target, 0, 1e-12)
+  // The first room: at once (nothing is wet yet), the impulse exactly acoustics.ts's at the context's own rate (the
+  // only rate a convolver takes: the fake refuses any other, as a browser does), one for each ear.
   tick(s, frame({ room: CANYON }))
-  const first = bufferOf()!
+  assert.ok(on() === one)
+  const first = one.convolver.buffer!
   assert.ok(first)
   assert.notEqual(ctx.sampleRate, SYNTH_RATE, 'the test would prove nothing at the synthesis rate')
   assert.equal(first.sampleRate, ctx.sampleRate)
-  assert.equal(first.length, impulseLength(sabineRt60(CANYON), ctx.sampleRate))
+  assert.ok(Math.abs(Math.log(ringsFor(CANYON) / sabineRt60(CANYON))) <= Math.log(1.25) / 2 + 1e-9, 'the step nearest to what the street rings for')
+  assert.equal(first.length, impulseLength(ringsFor(CANYON), ctx.sampleRate))
   const expected = [new Float32Array(first.length), new Float32Array(first.length)] as const
-  renderEarsImpulse(sabineRt60(CANYON), ctx.sampleRate, worksOf(s).ears!, expected)
+  renderEarsImpulse(ringsFor(CANYON), ctx.sampleRate, worksOf(s).ears!, expected)
   assert.deepEqual(first.channels, [...expected])
-  assert.equal(rv.key, `${roomKey(CANYON)} ears`)
-  // The same bucket: nothing rendered, the same buffer.
-  for (let i = 0; i < 5; i++) tick(s, frame({ room: CANYON }))
-  assert.equal(bufferOf(), first)
-  // Another bucket: the swap waits while the sends glide to nothing, then the open ground's shortest tail is set.
+  assert.equal(one.key, `${tailStep(sabineRt60(CANYON))} ears`)
+  assert.equal(one.gate.param.at(ctx.currentTime), 1)
+  assert.ok(two.convolver.buffer === null && two.gate.param.at(ctx.currentTime) === 0, 'the other one waits, and costs nothing')
+  // A room that rings about as long: nothing rendered, nothing moved.
+  for (let i = 0; i < 5; i++) tick(s, frame({ room: { ...CANYON, height: CANYON.height * 1.05, x0: CANYON.x0 - 1 } }))
+  assert.ok(on() === one && one.convolver.buffer === first && two.convolver.buffer === null)
+  // Open ground: the other one takes over at once with the shortest tail; the street rings out behind, and all the way
+  // over the two gates make one.
+  const over = ctx.currentTime
   tick(s, frame({ room: OPEN }))
-  assert.equal(bufferOf(), first, 'not yet')
-  assert.equal(rv.pendingKey, `${roomKey(OPEN)} ears`)
-  near(rv.beds.param.target, 0, 1e-12, 'the sends head for nothing before the swap')
-  tick(s, frame({ room: OPEN }), REVERB.swap + 0.01)
-  const open = bufferOf()!
-  assert.ok(open !== first, 'swapped')
-  assert.equal(open.length, impulseLength(sabineRt60(OPEN), ctx.sampleRate))
-  assert.equal(rv.pendingKey, null)
-  // Back in the canyon: the cached impulse, by identity.
-  tick(s, frame({ room: CANYON }))
-  tick(s, frame({ room: CANYON }), REVERB.swap + 0.01)
-  assert.equal(bufferOf(), first)
-  // No send ever steps: a swap waits for silence, and nothing else moves one but a glide.
+  assert.ok(on() === two)
+  const open = two.convolver.buffer!
+  assert.equal(open.length, impulseLength(ringsFor(OPEN), ctx.sampleRate))
+  assert.equal(ringsFor(OPEN), ACOUSTICS.rt60.min)
+  assert.ok(one.convolver.buffer === first, 'the street is not cut off')
+  const wet = eavesdrop(MURMUR.spread, 0).reverbSend
+  near(rv.beds.param.target, wet, 1e-9, 'and nothing sent into the room waits for it')
+  for (let t = over; t < over + 2; t += 0.01) near(one.gate.param.at(t) + two.gate.param.at(t), 1, 1e-9, `at ${t}`)
+  near(one.gate.param.at(over + 5 * REVERB.cross), 0, 0.01)
+  near(two.gate.param.at(over + 5 * REVERB.cross), 1, 0.01)
+  // Back in the canyon while it still rings: it has its impulse, so it is there at once.
+  tick(s, frame({ room: CANYON }), 0.05)
+  assert.ok(on() === one && one.convolver.buffer === first)
+  // A third tail has no convolver to go into before the open ground has fallen silent; the street goes on meanwhile.
+  const held = (): FakeBuffer => two.convolver.buffer!
+  const hall: Room = { ...CANYON, height: 60 }
+  assert.notEqual(tailStep(sabineRt60(hall)), tailStep(sabineRt60(CANYON)))
+  tick(s, frame({ room: hall }), 0.05)
+  assert.ok(on() === one && two.convolver.buffer === open, 'not yet')
+  near(rv.beds.param.target, wet, 1e-9)
+  let waited = 0
+  while (on() === one) { tick(s, frame({ room: hall }), 0.05); waited += 0.05; assert.ok(waited < 5, 'it never came') }
+  near(waited, 5 * REVERB.cross + ACOUSTICS.rt60.min, 0.11, 'as soon as it is quiet')
+  assert.equal(held().length, impulseLength(ringsFor(hall), ctx.sampleRate))
+  // An impulse is rendered once: the open ground's is found again.
+  while (ctx.currentTime < one.silent) tick(s, frame({ room: hall }), 0.05)
+  tick(s, frame({ room: OPEN }), 0.05)
+  assert.ok(on() === one && one.convolver.buffer === open)
+  while (ctx.currentTime < two.silent) tick(s, frame({ room: OPEN }), 0.05)
+  tick(s, frame({ room: CANYON }), 0.05)
+  assert.ok(two.convolver.buffer === first)
+  // No send and no gate ever steps.
   for (const gn of sends) unbroken(gn.gain, 0, ctx.currentTime + 1, 0.02, 'a send')
+  for (const t of rv.tails) unbroken(t.gate.param, over, ctx.currentTime + 1, 0.02, 'a gate')
+  // Where only part of a street's tail comes back (houses with gaps between, a park's edge), everything is sent in less.
+  tick(s, frame({ room: { ...CANYON, live: 0.5 } }))
+  near(rv.beds.param.target, wet * 0.5, 1e-9)
+  tick(s, frame({ room: CANYON }))
   // The beds sit MURMUR.spread away; a far car is wetter than a near one, never beyond wetMax.
   near(rv.beds.param.target, eavesdrop(MURMUR.spread, 0).reverbSend, 1e-9)
   const cars = [car(205, 205, 10, Math.PI / 2), car(240, 205, 10, Math.PI / 2)]
@@ -2461,29 +2506,25 @@ test('rooms: a room known from the first moment rings at once, the same in both 
   const s = new Soundscape()
   s.unlock()
   const ctx = ctxOf(), rv = reverbOf(s)!
-  const bufferOf = (): FakeBuffer | null => rv.convolver.buffer
-  assert.deepEqual(channelsOf(rv.convolver as unknown as FakeNode).slice(0, 2), [1, 'explicit'], 'what is sent into it is one sound: the tail tells the ears apart')
+  assert.deepEqual(channelsOf(rv.hall).slice(0, 2), [1, 'explicit'], 'what is sent into it is one sound: the tail tells the ears apart')
   tick(s, frame({ room: CANYON }))
-  const one = bufferOf()!
+  const plain = rv.on!, one = plain.convolver.buffer!
   assert.equal(one.channels.length, 1)
   const expected = new Float32Array(one.length)
-  renderImpulse(sabineRt60(CANYON), ctx.sampleRate, REVERB.seed, expected)
+  renderImpulse(ringsFor(CANYON), ctx.sampleRate, REVERB.seed, expected)
   assert.deepEqual(one.data, expected)
-  assert.equal(rv.key, roomKey(CANYON))
+  assert.equal(plain.key, `${tailStep(sabineRt60(CANYON))}`)
   let passes = 0
   while (!worksOf(s).ears) { tick(s, frame({ room: CANYON })); assert.ok(++passes < 2000, 'the noise was never done') }
   assert.equal(worksOf(s).ears![0].length, impulseLength(ACOUSTICS.impulse.maxSeconds, ctx.sampleRate), 'enough for the longest tail there is')
-  // The change-over is a room's: the sends go to nothing first.
+  // It takes over as another room's would.
   tick(s, frame({ room: CANYON }))
-  assert.equal(bufferOf(), one, 'not yet')
-  near(rv.beds.param.target, 0, 1e-12)
-  tick(s, frame({ room: CANYON }), REVERB.swap + 0.01)
-  const two = bufferOf()!
+  assert.ok(rv.on !== plain && plain.convolver.buffer === one)
+  const two = rv.on!.convolver.buffer!
   assert.equal(two.channels.length, 2)
   assert.equal(two.length, one.length)
   assert.ok(two.channels[0].some((v, i) => v !== two.channels[1][i]), 'each ear has its own')
-  tick(s, frame({ room: CANYON }))
-  near(rv.beds.param.target, eavesdrop(MURMUR.spread, 0).reverbSend, 1e-9, 'and it sounds again')
+  near(rv.beds.param.target, eavesdrop(MURMUR.spread, 0).reverbSend, 1e-9, 'and nothing stops for it')
   s.dispose()
 
   const light = new Soundscape()
@@ -2491,7 +2532,7 @@ test('rooms: a room known from the first moment rings at once, the same in both 
   light.unlock()
   for (let i = 0; i < 200; i++) tick(light, frame({ room: CANYON }))
   assert.equal(worksOf(light).ears, null, 'no work done for a tail it does not play')
-  assert.equal(reverbOf(light)!.convolver.buffer!.channels.length, 1)
+  assert.equal(reverbOf(light)!.on!.convolver.buffer!.channels.length, 1)
   light.dispose()
 }))
 
@@ -2963,7 +3004,7 @@ test('rooms: a convolver that refuses its impulse costs the room, never the soun
     const cars: CarSample[] = [{ ...car(204, 205, 8, 0), kind: KIND.sedan, throttle: 0.4 }]
     for (let i = 0; i < 20; i++) tick(s, frame({ cars, room }))
     assert.equal(s.status().state, 'running', 'the city still sounds')
-    assert.equal(rv.convolver.buffer, null)
+    assert.ok(rv.refused && rv.on === null && rv.tails.every((t) => t.convolver.buffer === null))
     const v = voiceOf(s, 0)
     assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0, 'the car is heard, dry')
     near(sendOf(v as unknown as VoiceView)!.param.target, 0, 1e-12, 'and nothing is sent to a room that is not there')
@@ -3199,8 +3240,8 @@ test('a throttle shut after a pull: an open pipe crackles from its tips, a petro
   assert.ok(last.kind !== 'cancel')
   // A band of the noise, brighter through an open pipe, out at the tips and nowhere else.
   const gate = ctx.of(FakeGain).find((g) => g.gain === loud.v.popGain.param)!
-  assert.deepEqual(gate.outputs, [loud.v.tail.node])
-  assert.deepEqual(loud.v.popBand.outputs, [gate])
+  joins(gate, [loud.v.tail.node])
+  joins(loud.v.popBand, [gate])
   assert.equal(loud.v.popBand.type, 'bandpass')
   near(loud.v.popBand.frequency.target, TRAIN.popHz * Math.sqrt(pipeOf(5).bright), 1e-6)
   assert.ok(events.some((e) => e.kind === 'engine' && e.detail === 'crackle' && e.phase === 'change'))
@@ -4254,10 +4295,11 @@ test('an output with six channels is driven as six speakers: every sound a share
   // The room's tail: the convolver's two channels to the front pair, and later and lower to the surround on each side.
   const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
   assert.equal(g.bus, cabin)
-  const convolver = ctx.of(FakeConvolver)[0]
+  const [convolver, other] = ctx.of(FakeConvolver)
   assert.equal(outs(convolver).length, 1)
   const two = outs(convolver)[0] as FakeGain
   assert.ok(two instanceof FakeGain)
+  assert.ok(outs(other).length === 1 && outs(other)[0] === two, 'whichever of the two tails sounds')
   assert.deepEqual(channelsOf(two), [2, 'explicit', 'speakers'])
   assert.equal(two.gain.value, 1)
   const halves = outs(two)[0] as FakeSplitter
@@ -4361,7 +4403,8 @@ test('two channels all the same: when asked for, where the output has fewer than
     assert.equal(s.status().hrtf, true, why)
     assert.deepEqual(ctx.nodes.map((n) => n.constructor.name), base, `${why}: node for node the two-channel graph`)
     assert.equal((ctx.destination as FakeOutput).channelCount, 2, why)
-    assert.deepEqual(ctx.of(FakeGain).filter((n) => channelsOf(n).some((c) => c !== undefined)), [], `${why}: no node's channels are touched`)
+    const hall = reverbOf(s)!.hall
+    assert.ok(ctx.of(FakeGain).every((n) => n === hall || !channelsOf(n).some((c) => c !== undefined)), `${why}: no gain's channels are touched but where what is sent into the room is folded into one`)
     s.dispose()
   }
   FakeContext.six = 6
@@ -4554,7 +4597,7 @@ test('the air plays from the first press: two beds of one loop, east and west of
     near(a.gain.param.target, AIR.level, 1e-12)
     assert.equal(a.pan.node.panningModel, 'equalpower')
     assert.equal(a.pan.node.refDistance, AIR.distance, 'no loss at the distance it stands')
-    assert.deepEqual(a.pan.node.outputs, [cabin], 'it joins the bus: a cabin muffles it as it does the street')
+    joins(a.pan.node, [cabin], 'it joins the bus: a cabin muffles it as it does the street')
     assert.ok(reachesDestination(ctx, a.source))
   }
   assert.equal(s.status().voices, 0, 'the ground the other sounds stand on is no voice')
@@ -4686,12 +4729,12 @@ test('level() reads what the output is given, and says nothing while nothing sou
   assert.equal(meter.smoothingTimeConstant, 0)
   // It hears the limiter's output and runs on into the output through a gain of nothing.
   const limiter = ctx.of(FakeCompressor)[0]
-  assert.deepEqual(limiter.outputs, [ctx.destination, meter])
+  joins(limiter, [ctx.destination, meter])
   assert.equal(meter.outputs.length, 1)
   const unheard = meter.outputs[0] as FakeGain
   assert.ok(unheard instanceof FakeGain)
   assert.equal(unheard.gain.value, 0)
-  assert.deepEqual(unheard.outputs, [ctx.destination])
+  joins(unheard, [ctx.destination])
   assert.deepEqual(s.level(), { rms: -120, peak: -120 }, 'running and silent is a reading too')
   meter.heard = new Float32Array(METER).fill(0.1)
   near(s.level()!.rms, -20, 1e-4)

@@ -28,6 +28,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     its highs to the air and is heard where it was when it left; a room's tail differs between the ears as a street's
     does, so the street stands outside the head; six speakers, which have no height to give, get the band that says
     "above" (`dome.ts`).
+  - *The big map's streets answer.* On Lakefront Metro, where the welcome's questions put a visitor, no street rang and
+    no wall gave an echo: the rooms were found by one line to each side, which among houses with alleys between them
+    finds nothing or something else at every step, so none were looked for. The sound now looks along 24 lines all round
+    the ear past every building of the map (`acoustics.ts` `roomIn`), so a row of houses rings for about 0.7 s and
+    downtown for twice as long, a car comes back off the facades, and one behind any building is dulled by it. What a
+    facade takes out of a street is set by a street that was measured (`ACOUSTICS.absorption`).
+  - *One street's tail melts into the next one's.* The reverberation went silent for a moment whenever the room
+    changed, a few times in a hundred metres of walking. Two convolvers take turns now, and the old street rings out
+    while the new one comes up.
   - *The Sound card.* The city's volume could only be set by typing `audio 40` or by telling Sloane. The Menu has a
     Sound item now, and a wide screen a pill beside the microphone's: the volume, kept for the next visit whoever sets
     it, a mute, the choice between headphones and this device's speaker, and *Hear it move*, a drone that flies once
@@ -39,8 +48,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     and Sloane's voice stands a step ahead instead of in the middle of the head (`Soundscape.setWorn`).
   Rendered offline in Chrome from frames logged on the running page, a quiet street comes to -29 LUFS with something
   overhead in it (-31 without) and to -27 on a phone (-28), a train right over the head to -21 and -18 at its loudest,
-  and the drone of *Hear it move* to about -20. The sound's work grows by a fifth, from 4.0 to 4.8 % of a server's
-  core, and at a phone's lighter grade by a sixth, from 1.9 to 2.2. The browser job opens the card on its Android phone,
+  and the drone of *Hear it move* to about -20. That street's sound takes 4.4 % of a server's core with six things over it
+  (2.7 without), 2.1 at a phone's lighter grade (1.8), and the built page as an Android phone, its sound held to an
+  eighth of a core, lost none of it on a walk. The browser job opens the card on its Android phone,
   turns the city down, mutes it, chooses headphones and follows the drone from in front to the right (`lite`,
   `soundCard`). What was not: whether it sounds overhead to anybody. That takes ears, and headphones.
 - **The licence gate knows the names the new features could bring in, and refuses claims no test can back.** Eighteen

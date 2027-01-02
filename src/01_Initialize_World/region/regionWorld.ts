@@ -28,7 +28,7 @@ import {
   PlaneGeometry, RGBAFormat, ShapeUtils, UnsignedByteType, Vector2, type Node, type Texture, type UniformNode, type Vector4,
 } from 'three/webgpu'
 import { abs, attribute, float, fract, length, mix, positionWorld, smoothstep, step, texture, vec2, vec3 } from 'three/tsl'
-import { CITY, STYLE, type Building } from '../city.ts'
+import { CITY, STYLE, type Box, type Building } from '../city.ts'
 import type { FbmSet } from '../fbmTexture.ts'
 import { ROOM, doorDir, toWorld, workplacesAt, type Side, type Workplace, type WorkplaceLot } from '../interiors.ts'
 import { homesAt, type Home, type HomeLot } from '../properties.ts'
@@ -134,6 +134,32 @@ const shift = (l: RegionLayout, pts: readonly Pt[]): Pt[] => pts.map(([x, z]) =>
 export interface RegionPhysics {
   bounds: Rect
   walls: Float32Array
+}
+
+/**
+ * Every standing building of a generated region as the box of its footprint, [x0, 0, z0, x1, height, z1] in engine
+ * metres: what stands in a sound's way (acoustics.ts boxGrid), all over the map, where the physics worker has the same
+ * buildings as walls (regionPhysics). Read from the hollowed pack (hollowLots), so a building put out of a room's way
+ * (height 0) is not in it; the rooms' own boxes come with the plan. A generated footprint is a rectangle along the axes
+ * (clip.ts isRect), so its box is the building; a surveyed region's are not, and nobody asks for its boxes.
+ */
+export function regionBoxes(pack: Pick<RegionPack, 'buildings'>, l: RegionLayout): Box[] {
+  const { polyStart, ringStart, xz, height } = pack.buildings
+  const out: Box[] = []
+  for (let i = 0; i < polygonCount(pack.buildings); i++) {
+    const h = height[i] / DM, ring = polyStart[i]
+    if (!(h > 0) || !(polyStart[i + 1] > ring)) continue
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity
+    for (let p = ringStart[ring]; p < ringStart[ring + 1]; p++) {
+      const x = xz[2 * p] / DM, z = xz[2 * p + 1] / DM
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (z < z0) z0 = z
+      if (z > z1) z1 = z
+    }
+    if (x1 > x0 && z1 > z0) out.push([x0 + l.offset.x, 0, z0 + l.offset.z, x1 + l.offset.x, h, z1 + l.offset.z])
+  }
+  return out
 }
 
 /** Twice the signed area of a ring in the standard (x, z) sense: positive counter-clockwise with z pointing up. */
