@@ -218,7 +218,18 @@
  *   by itself, once, and the city stands on the light kernel, remembered; killed again under the light kernel, the
  *   card says none is left, and the start after that asks for no adapter), a realm halt for a lost crowd device, and a
  *   frame that throws on every frame. Where a failure is the point, the GPU-error check is left out; nothing may throw
- *   uncaught in any of them.
+ *   uncaught in any of them;
+ * - xr: the headset mode (07_Execute_Actions/xrSession.ts) in an emulated headset, since no browser here has a real one:
+ *   headset.mjs puts a WebXR emulator in front of this page alone. The page says a headset is possible; its safety notice
+ *   comes first, Not now asks the browser for nothing, and Start asks for the session inside the press, with exactly the
+ *   features the city wants; the short safety form and the wearer's own menu stand before both eyes; the frames come on
+ *   the session's own loop, the flat canvas let go; both eyes hold a picture and differ as two eyes do (the ground by the
+ *   feet shifted as far as its distance asks, what is far hardly), and each shows what the flat page shows from the same
+ *   place; a flick of the right stick turns the body one step, a turned head turns the view and not the body, and the
+ *   left stick walks the body where the head looks, the eyes with it; leaving, from the page and from the headset, gives
+ *   the flat city back, and the headset goes on a second time; nothing of the emulator is in the built page. Both eyes are
+ *   kept side by side (xr-eyes.png and the rest). It shows the wiring and the picture and nothing of a real headset, on
+ *   which the mode has not been run: no tracking, no lenses, no compositor, no timing, no real controller.
  * Every scenario also fails on an exception in the page, a GPU validation error, a lost device, or the crowd's flow
  * field falling back to the CPU. Every page also keeps the message of each error event its window hears
  * (WINDOW_ERRORS), which the DevTools protocol's exceptions never show for a ResizeObserver loop; the desktop and phone
@@ -227,7 +238,7 @@
  * isolation headers, writes a screenshot per scenario to --out (default: a temporary directory), and the console's
  * transcript where a scenario types in it, prints one row per check (and an `info` row for what is recorded, not
  * asserted) and exits 1 if any fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail,xr].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -241,6 +252,7 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Browser, findChrome, loopbackOnly, SOFTWARE_WEBGPU, watchTargets } from './cdp.mjs'
+import { EMULATOR_MARKS, emulatorVersion, HEADSET_VIEW, headsetShim } from './headset.mjs'
 import { HPARAMS, tinyGguf } from './tinyGguf.mjs'
 import { parseShard, shardOf } from './shard.mjs'
 import { APP_NAME, build as buildWeb, CACHED, ICONS } from '../web/pwa.mjs'
@@ -2116,6 +2128,218 @@ async function soundChecked(p, name) {
   const back = await p.waitFor(`document.querySelector('[data-sound-check]') === null && ${micOpen}`, 20_000).then(() => true, () => false)
   check(back, `${name}: closing the card opens the microphone it released again`, await p.eval(phase))
   await p.eval(`(window.__SIM__.engine.setAudio('off'), true)`)
+}
+
+/** The window of the xr scenario: each eye of the emulated headset is half of it wide and all of it tall (headset.mjs). */
+const XR_WINDOW = { width: 640, height: 360 }
+/**
+ * The longest the page may go without one frame in the xr scenario. Far more than FRAME_STALL_MS, because a frame that
+ * draws a material for the first time waits for its pipeline, seconds of the software adapter's work each: the longest
+ * frame seen took 31 s, the whole city built in it.
+ */
+const XR_FRAME_MS = 180_000
+/** Frames of the session's own loop, and frames the flat page drew to its canvas, as headset.mjs counts them. */
+const XR_FRAMES = 'window.__headset.frames()'
+const FLAT_FRAMES = 'window.__headset.draws().flat'
+/** How many of the city's meshes come back into view at a time (cityIn). */
+const XR_MESHES = 4
+/** The meshes of what moves: people, vehicles, craft with their guideway, and rain (cityIn may leave them out). */
+const XR_MOVERS = /^(?:People|Cars|Wheels|Trains|Drones|Planes|VTOL|Ferries|Guideway|Net|Rain)/
+/** A flick of the right stick turns the body by this much, degrees: what a wearer who has chosen nothing gets (04_Connect_Hardware/xrInput.ts XR_TURN.step). */
+const XR_SNAP_DEG = 30
+/**
+ * How far the scenario turns the wearer's head, degrees, to the left: as far as the flick turned the body to the right, so
+ * both eyes must hold the first view again. The picture itself then says which way and how far it turned; that it changed
+ * does not, and the angles beside it are the page's own word.
+ */
+const XR_LOOK_DEG = XR_SNAP_DEG
+/** How high the emulated head stands over its floor, m, until the scenario moves it (the emulator's own start). */
+const XR_HEAD_M = 1.6
+/**
+ * How far down the flat page and then the headset look for the two to be held against each other, degrees. Looking level,
+ * the start is upright walls and even ground, which look much the same a few degrees up or down; looking down, kerb,
+ * joints and crossing cut the view, and a page that lost the head's pitch, or turned it over, shows another picture.
+ */
+const XR_TILT_DEG = 20
+/**
+ * What makes a picture of a view (headset.mjs eyeStats, over a grid of 16 by 12 cells): its lightest cell is at least
+ * this much lighter than its darkest, of 255, and its cells hold at least this many colours. A black, a cleared or a
+ * one-colour view spans 0 and holds 1; the street at the start spans about 140 and holds about 40.
+ */
+const XR_SPREAD = 40
+const XR_COLOURS = 10
+/** How far apart two views must be to be two views (gridApart); the same view a frame later is under 1 apart. */
+const XR_CHANGED = 8
+/**
+ * The share of what an eye sees that must be what the flat page shows from the same place (headset.mjs agree). The
+ * numbers above know a picture from none, not a right one from a wrong one: a page built with its depth order the wrong
+ * way round, the towers a street away drawn over the wall beside the body, passed every check there was before this one.
+ * Measured: the city 0.95 to 1 an eye, that page 0.5, a view that lost the head's pitch 0.55, one that turned it over
+ * 0.32, a mirrored one 0.61, one five degrees aside 0.65 to 0.68, one five degrees up or down 0.80 to 0.85. So this is
+ * the least error it tells from a right view: one tilted by less than that may pass.
+ */
+const XR_SAME = 0.85
+/**
+ * How far apart the lower halves of two views must be (gridApart) when the page's words or its menu stand in one of them
+ * and not in the other: the words made 8, the menu 19 to 20, and a few frames with neither under 1. Words or a menu
+ * that are hardly there (half as large, or half as bright) are meant to fail.
+ */
+const XR_WRITTEN = 4
+/** What the page draws for the wearer alone, by the names of its meshes (07_Execute_Actions/xrView.ts): the words, the menu, and the black at a session's start and over a jump of the view. */
+const XR_PLATE = 'XR plate', XR_MENU = 'XR menu', XR_BLACK = 'XR fade'
+/** A page expression: whether one of them is drawn now. */
+const xrDraws = (name) => `(window.__SIM__.engine.world.scene.getObjectByName('${name}')?.visible === true)`
+
+/**
+ * How the xr scenario asks for the headset, and the only place that knows the way in: the engine's own command, which is
+ * what `xr vr` at the console runs, and then the safety notice it brings up on the page (07_Execute_Actions/
+ * HeadsetNotice.tsx), answered 'start' or 'later' (Not now) with a real press of the mouse. A browser gives an immersive
+ * session only inside a person's press and the emulator gives one anywhere, so window.__headset.requests() keeps for each
+ * request whether a press was live, and the scenario asks. Returns the page's own line, whether the notice came up and
+ * whether its answer sent it away (`gone`), and how many sessions had been asked for as it came up (`early`) and once it
+ * was answered (`asked`). A page that starts from the command alone is worn all the same, so that one run tells
+ * everything that is wrong with it.
+ */
+async function askHeadset(p, answer, name) {
+  const button = `[data-headset="${answer}"]`, up = `(document.querySelector('${button}') !== null)`
+  const count = () => p.eval('window.__headset.requests().length')
+  const before = await count()
+  const line = await p.eval(`window.__SIM__.engine.xrCommand('vr')`)
+  await p.waitFor(`${up} || window.__headset.requests().length > ${before}`, 30_000).catch(() => {})
+  const notice = await p.eval(up), early = await count() - before
+  if (notice) {
+    // The card is taller than this window and scrolls inside itself.
+    await p.eval(`(document.querySelector('${button}').scrollIntoView({ block: 'center' }), true)`)
+    if (name) await p.shot(name)
+    await clickOn(p, button, 30_000)
+    await p.waitFor(`!${up}`, 30_000).catch(() => {})
+  }
+  return { line, notice, early, gone: notice && !(await p.eval(up)), asked: await count() - before }
+}
+
+/**
+ * Waits until `count` (XR_FRAMES, or FLAT_FRAMES once the headset is off) has gone up by `n`. As in Page.frames the
+ * limit is on each frame, so a slow runner is waited for; a city that halted (its device lost) is not, and is named.
+ */
+async function xrFrames(p, n, count = XR_FRAMES) {
+  const start = await p.eval(count)
+  for (let seen = start; seen < start + n;) {
+    const now = await p.waitFor(`window.__SIM__.engine.halted ? 'halted' : ${count} > ${seen} && ${count}`, XR_FRAME_MS)
+    if (now === 'halted') throw new Error(`the city halted after ${seen - start} of ${n} frames: ${await p.eval('window.__SIM__.engine.lockReason').catch(() => null) ?? 'no reason given'}`)
+    seen = now
+  }
+}
+
+/**
+ * Puts the city's meshes out of every camera's sight, all but the first few (the sky and the buildings): their layers
+ * are emptied, nothing else of them is touched, and what they were is kept for cityIn. For the software adapter alone,
+ * and wanted at every change between the flat page and the headset: each change makes three build a new pipeline for
+ * every material (37 of them), all in the first frame that draws them, and in the cloud container the browser's GPU
+ * process dies at about 6.6 GiB of that work, the page's device lost with it (four starts of five, 2026-12-26). Let in
+ * XR_MESHES at a time the same city holds 3.7 GiB at most, less than its own boot. A real headset has no such step: there
+ * the first frame builds the whole city, and what that costs is not known.
+ */
+function cityOut(p) {
+  return p.eval(`(() => { const out = window.__smokeCity = []
+    window.__SIM__.engine.world.scene.traverse((o) => { if (o.isMesh && o.layers.mask !== 0) out.push([o, o.layers.mask]) })
+    const all = out.length
+    out.splice(0, ${XR_MESHES})
+    for (const [o] of out) o.layers.mask = 0
+    return all })()`)
+}
+
+/**
+ * Lets the city back into view a few meshes at a time, each lot built and drawn before the next. With `standing`, only
+ * what stands still: the rest stays out from then on, since every change would build it again for nothing that is read.
+ */
+async function cityIn(p, count = XR_FRAMES, standing = false) {
+  if (standing) await p.eval(`(() => { window.__smokeCity = window.__smokeCity.filter(([o]) => !${XR_MOVERS}.test(o.name)) })()`)
+  for (let left = 1; left > 0;) {
+    left = await p.eval(`(() => { for (const [o, mask] of window.__smokeCity.splice(0, ${XR_MESHES})) o.layers.mask = mask; return window.__smokeCity.length })()`)
+    await xrFrames(p, 1, count)
+    await p.eval('window.__SIM__.engine.gpu.device.queue.onSubmittedWorkDone().then(() => true)')
+  }
+}
+
+/** The page's own word on the headset: the state, and the line the HUD and the console show (xrSession.ts). */
+const XR_SAID = 'window.__SIM__.snapshot().supplier.xr'
+/** The body (its place, m, and its facing, rad) and the head as the city has it: its place, its yaw in the world, rad, and its height over the feet, m. */
+const XR_BODY = `(() => { const e = window.__SIM__.engine, a = e.sim.state.avatar, h = e.rig.pose
+  return { x: a.x, z: a.z, yaw: e.input.yaw, look: h.yaw, up: h.y - a.feetY, head: { x: h.x, z: h.z } } })()`
+
+/** Whether a view's statistics are a picture's, never a black, a cleared or a one-colour one's. */
+const isPicture = (v) => !!v && v.spread >= XR_SPREAD && v.colours >= XR_COLOURS
+/** Whether both eyes hold one. Asked at every reading of the eyes: a right eye gone black after the first was once let through. */
+const bothSee = (eyes) => isPicture(eyes?.left) && isPicture(eyes?.right)
+/** Those statistics as a log line. */
+const pictureLine = (v) => (v ? `mean ${v.mean.join(',')}, spread ${v.spread}, ${v.colours} colours` : 'nothing')
+/** How far apart two views are: the mean difference of their grids' cells, a colour channel, of 255. */
+const gridApart = (a, b) => (a && b ? a.grid.reduce((sum, cell, i) => sum + cell.reduce((d, c, k) => d + Math.abs(c - b.grid[i][k]), 0), 0) / (3 * a.grid.length) : 0)
+/** The same for two readings of both eyes: of the eye that changed less, and of the one that changed more. */
+const eyesApart = (a, b) => [gridApart(a?.left, b?.left), gridApart(a?.right, b?.right)].sort((x, y) => x - y)
+/** The lower half of both eyes alone, where the wearer's words and menu reach and no cloud drifts. */
+const lowerHalf = (eyes) => eyes && { left: { grid: eyes.left.grid.slice(eyes.left.grid.length / 2) }, right: { grid: eyes.right.grid.slice(eyes.right.grid.length / 2) } }
+
+/**
+ * Both eyes read back from the session's own texture; with a name, their picture side by side in <out>/<name>.png. Not
+ * while the page holds them black (a session's start, a jump of the view): that passes within seconds, and one that does
+ * not is read as it is.
+ */
+async function readEyes(p, name) {
+  await p.waitFor(`!${xrDraws(XR_BLACK)}`, 60_000).catch(() => {})
+  const eyes = await p.eval(`window.__headset.eyes(${name !== undefined})`)
+  if (name && eyes?.png) writeFileSync(join(OUT, `${name}.png`), Buffer.from(eyes.png.slice(eyes.png.indexOf(',') + 1), 'base64'))
+  return eyes?.left ? eyes : null
+}
+
+/**
+ * Takes the wearer's words out of the eyes' sight, as cityOut does the city: they hang over the ground that parallax()
+ * reads, and come and go by the clock (a caption, what a press would do), so the picture would hold them on one run and
+ * not on the next.
+ */
+async function hideWords(p) {
+  await p.eval(`(window.__SIM__.engine.world.scene.getObjectByName('${XR_PLATE}')?.layers.disableAll(), true)`)
+  await xrFrames(p, 2)
+}
+
+/**
+ * Whether the two eyes differ as two eyes do. The lowest third of each looks at the ground by the feet, the top third
+ * at what is far: the right eye must see the ground further left than the left eye does, and by more than it sees the
+ * far things shifted. How much is geometry: ground `up` metres under two eyes `ipd` metres apart shifts by ipd / up
+ * pixels for each row it lies below the horizon, so for level eyes by a third of the height times that halfway down the
+ * lowest third, and for eyes that look `down` degrees down by as much more as the horizon has moved up. The rows of that
+ * third span from half of it to one and a half, and a wall beside the body stands nearer than the ground, so anything
+ * from half to twice is taken: a world at the wrong scale, or a wrong distance between the eyes, is not. The same
+ * picture in both eyes shifts by nothing, swapped eyes the other way, and a black eye is no picture at all.
+ */
+function parallax(eyes, up, down = 0) {
+  const b = eyes?.between
+  if (!b) return { ok: false, line: 'no two eyes' }
+  const tilt = (down * Math.PI) / 180, focal = eyes.height / 2 / Math.tan(HEADSET_VIEW.fovy / 2)
+  const due = (HEADSET_VIEW.ipd / up) * (focal * Math.sin(tilt) + (eyes.height / 3) * Math.cos(tilt))
+  return {
+    ok: isPicture(eyes.left) && isPicture(eyes.right) && b.near.shift >= due / 2 && b.near.shift <= due * 2 && b.near.shift > b.far.shift && b.near.cost < 0.7 * b.near.unshifted,
+    line: `near ${b.near.shift} px (the ground ${up.toFixed(2)} m down is due ${due.toFixed(1)}), far ${b.far.shift} px; the ground differs by ${b.near.cost} so shifted, by ${b.near.unshifted} unshifted`,
+  }
+}
+
+/**
+ * The flat page once the headset is off: whether it takes its canvas again (its own loop draws), and a screenshot of the
+ * city's canvas alone, every panel over it hidden, so that a black canvas under a lit HUD is no picture: its statistics,
+ * and itself as a data URL to hold the eyes against. It is kept as <out>/<name>.png.
+ */
+async function flatAgain(p, name) {
+  const draws = await xrFrames(p, 3, FLAT_FRAMES).then(() => true, () => false)
+  await p.eval(`(() => { const s = window.__smokeBare = new CSSStyleSheet()
+    window.__SIM__.engine.gpu.renderer.domElement.dataset.smokeCity = ''
+    s.replaceSync('body * { visibility: hidden !important } canvas[data-smoke-city] { visibility: visible !important }')
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, s] })()`)
+  await p.frames(2)
+  const shot = await p.b.screenshot()
+  await p.eval('document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== window.__smokeBare)')
+  writeFileSync(join(OUT, `${name}.png`), shot)
+  const url = `data:image/png;base64,${shot.toString('base64')}`
+  return { draws, url, view: await p.eval(`window.__headset.look('${url}')`) }
 }
 
 const SCENARIOS = {
@@ -5900,6 +6124,190 @@ const SCENARIOS = {
     for (const [name, run] of cases) {
       try { await run() } catch (e) { check(false, `fail: ${name} ran to the end`, e instanceof Error ? e.message.slice(0, 400) : String(e)) }
     }
+  },
+
+  /**
+   * The headset mode (07_Execute_Actions/xrSession.ts, WebXR over WebGPU) put on, worn, taken off and put on again, in an
+   * emulated headset (headset.mjs) that stands in front of this scenario's page alone.
+   * What it shows: the page sees that a session can be asked for, shows a person the safety notice first, and asks for
+   * exactly the features the city wants once they press Start; three's own WebGPU session path runs on the page's own
+   * device; frames come on the session's loop; the page's words and its menu stand before both eyes; each eye's texture
+   * holds the city the flat page shows from the same place, near things in front of far ones, the two eyes as far apart
+   * as two eyes are; the sticks and a turned head reach the body and the view; and both ways out give the flat page back.
+   * What it cannot show: anything of a real headset. The session is emulated and a software renderer draws it: no
+   * tracking (the head and the hands stand where this scenario puts them), no lenses, no compositor (so nothing of what
+   * a headset does with a late or a dropped frame), no timing (a frame here takes a second or more) and no real
+   * controller. The headset mode is experimental and has not been run on a physical headset.
+   */
+  async xr(chrome, origin) {
+    // Loaded here, by the one scenario that asks: three comes with the first.
+    const { XR_FEATURES } = await import('../../src/07_Execute_Actions/xrSession.ts')
+    const { HEADSET_NOTICE_SHORT } = await import('../../src/07_Execute_Actions/headsetNotice.ts')
+    const p = await open(chrome, XR_WINDOW)
+    const said = () => p.eval(XR_SAID)
+    const body = () => p.eval(XR_BODY)
+    const deg = (rad) => (rad * 180) / Math.PI
+    const isOn = () => p.waitFor(`${XR_SAID}.state === 'vr'`, 60_000).then(() => true, () => false)
+    const isOff = () => p.waitFor(`${XR_SAID}.state === 'off' && window.__headset.session() === null`, 60_000).then(() => true, () => false)
+    try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: headsetShim() })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      const possible = await p.waitFor(`${XR_SAID}.detail.includes('vr available')`, 30_000).then(() => true, () => false)
+      const off = await said()
+      check(possible && off.state === 'off', 'xr: the page says a headset is possible', `${off.state}; ${off.detail}`)
+      info(`xr: an emulated headset (iwer ${emulatorVersion()})`, `navigator.userAgent is the browser's own: ${await p.eval('window.__headset.agent().restored')}`)
+
+      // Asked for and declined, then asked for again and started: the session granted and driven. Its first frames have the
+      // sky and the buildings to draw, the rest of the city comes in lot by lot (cityOut).
+      const built = () => p.eval('window.__smokePipelines.render')
+      const fov = await p.eval('window.__SIM__.engine.world.camera.fov')
+      const meshes = await cityOut(p), pipelines = await built()
+      const no = await askHeadset(p, 'later'), yes = await askHeadset(p, 'start', 'xr-notice')
+      const on = await isOn(), then = await said()
+      const asked = await p.eval('window.__headset.requests()')
+      const same = (got, want) => JSON.stringify([...got].sort()) === JSON.stringify([...want].sort())
+      if (!on) await p.shot('xr-refused')
+      check(no.gone && no.asked === 0 && yes.gone && yes.early === 0 && yes.asked === 1 && asked[0]?.gesture === true,
+        'xr: the safety notice comes first: Not now asks the browser for nothing, and Start asks it for the session inside the press',
+        `${yes.line}; ${no.gone && yes.gone ? 'the notice came up and went each time' : no.notice || yes.notice ? 'the notice came up, and not each time or it stayed' : 'no notice'}; sessions asked for: ${no.asked} with Not now, ${yes.early} before Start, ${yes.asked} with it, ${asked[0]?.gesture ? 'a press live' : 'with no press live, which a browser with a headset would refuse'}`)
+      check(on && asked.length === 1 && asked[0].mode === 'immersive-vr' && same(asked[0].required, XR_FEATURES.required) && same(asked[0].optional, XR_FEATURES.optional),
+        'xr: the session starts, the page reads vr, and exactly the wanted features were asked for',
+        `the page: ${then.state}; asked ${asked.map((r) => `${r.mode}, required ${r.required.join(' ') || 'none'}, optional ${r.optional.join(' ') || 'none'}`).join(' | ') || 'for nothing'}`)
+      if (!on) { p.health('xr'); return }
+
+      // What the wearer is told and can open, while there is little to draw behind it. The words change by the clock (the
+      // safety form for twelve seconds, how to open the menu for twenty more), so the first are read off the page as the
+      // session begins, and off the eyes whichever of them stand there once the black has lifted.
+      const told = await p.waitFor(`(() => { const r = window.__SIM__.engine.xrDebug?.().rows; return r?.length > 0 && r })()`, 60_000).catch(() => [])
+      await p.waitFor(`!${xrDraws(XR_BLACK)} && ${xrDraws(XR_PLATE)}`, 60_000).catch(() => {})
+      const words = lowerHalf(await readEyes(p, 'xr-eyes-words'))
+      await hideWords(p)
+      const bare = lowerHalf(await readEyes(p)), [written] = eyesApart(words, bare)
+      // Nothing may stand before the form; under it a live microphone is said, which this browser does not have.
+      const form = JSON.stringify(told.slice(0, HEADSET_NOTICE_SHORT.length)) === JSON.stringify(HEADSET_NOTICE_SHORT)
+      check(form && written > XR_WRITTEN, 'xr: a session begins with the short safety form, and both eyes see the words', `${told.join(' ') || 'no words'} The picture is ${written.toFixed(1)} from the one without them`)
+      const menuTo = async (open) => {
+        await p.eval(`window.__headset.controller('left').press('lower')`)
+        await p.waitFor(`${xrDraws(XR_MENU)} === ${open}`, 60_000).catch(() => {})
+        await p.eval(`window.__headset.controller('left').press('lower', false)`)
+        await xrFrames(p, 2)
+        return p.eval(xrDraws(XR_MENU))
+      }
+      const opened = await menuTo(true), menu = lowerHalf(await readEyes(p, 'xr-eyes-menu')), stays = await menuTo(false)
+      const [listed] = eyesApart(bare, menu), [, after] = eyesApart(bare, lowerHalf(await readEyes(p)))
+      check(opened && !stays && listed > XR_WRITTEN && after < listed / 4, "xr: the left controller's lower button brings the wearer's menu up before both eyes, and takes it away again", `${opened ? 'up' : 'not up'}, the picture ${listed.toFixed(1)} from the one without it; then ${stays ? 'still up' : 'away'}, ${after.toFixed(1)} from it`)
+
+      await cityIn(p)
+      const [f0, d0] = [await p.eval(XR_FRAMES), await p.eval(FLAT_FRAMES)]
+      await xrFrames(p, 5)
+      const [f1, d1, session] = [await p.eval(XR_FRAMES), await p.eval(FLAT_FRAMES), await p.eval('window.__headset.session()')]
+      const eyes = await readEyes(p, 'xr-eyes')
+      const b0 = await body()
+      check(f1 >= f0 + 5 && d1 === d0 && session?.mode === 'immersive-vr' && isPicture(eyes?.left), 'xr: frames arrive on the loop of the session, and the flat canvas is not drawn meanwhile',
+        `${f1 - f0} frames in the headset, ${d1 - d0} flat; ${session ? `eyes of ${session.layer?.width}x${session.layer?.height} in ${session.layer?.format}, ${session.sources.length} controllers` : 'no session'}`)
+      info('xr: built for the headset', `${await built() - pipelines} pipelines for ${meshes} meshes`)
+      const first = await p.eval('window.__headset.firstFrame()')
+      info('xr: the first frame of the session, the sky and the buildings in view', `${Math.round(first.ms ?? 0)} ms after it was granted; the left eye, which the page holds black until frames come steadily: ${pictureLine(first.eyes?.left)}`)
+
+      // The eyes: a picture each, and the two apart as two eyes are, as high over the ground as the headset holds them.
+      check(bothSee(eyes), 'xr: each eye holds a picture, not one flat colour', `left: ${pictureLine(eyes?.left)}; right: ${pictureLine(eyes?.right)}`)
+      const two = parallax(eyes, b0.up)
+      check(two.ok && Math.abs(b0.up - XR_HEAD_M) < 0.05, 'xr: the two eyes differ the way parallax does: what is near stands further left in the right eye, and by more than what is far', two.line)
+
+      // The right stick flicked, and held over for three frames more: one step, however long it is held.
+      await p.eval(`window.__headset.controller('right').stick(1, 0)`)
+      await p.waitFor(`Math.abs(window.__SIM__.engine.input.yaw - (${b0.yaw})) > 0.01`, XR_FRAME_MS).catch(() => {})
+      await xrFrames(p, 3)
+      const b1 = await body()
+      await p.eval(`window.__headset.controller('right').stick(0, 0)`)
+      await xrFrames(p, 1)
+      const ahead = await readEyes(p)
+      const step = deg(turn(b0.yaw, b1.yaw)), seen = deg(turn(b0.look, b1.look)), [flicked] = eyesApart(eyes, ahead)
+      check(Math.abs(step + XR_SNAP_DEG) < 0.1 && Math.abs(seen + XR_SNAP_DEG) < 0.5 && bothSee(ahead) && flicked > XR_CHANGED,
+        `xr: a flick of the right stick turns the body, and the view with it, one step of ${XR_SNAP_DEG} degrees to the right`, `the body ${step.toFixed(2)}, the view ${seen.toFixed(2)} degrees; the picture changed by ${flicked.toFixed(1)}`)
+
+      // The head turned to the left, where it stands in the headset's own space, as far as the body went to the right.
+      await xrFrames(p, 1)
+      const [, still] = eyesApart(ahead, await readEyes(p))
+      await p.eval(`window.__headset.head(0, ${XR_HEAD_M}, 0, ${XR_LOOK_DEG}, 0)`)
+      await xrFrames(p, 2)
+      const b2 = await body()
+      const aside = await readEyes(p, 'xr-eyes-turned')
+      const looked = deg(turn(b1.look, b2.look)), [turned] = eyesApart(ahead, aside), [, back] = eyesApart(eyes, aside)
+      check(Math.abs(looked - XR_LOOK_DEG) < 0.5 && Math.abs(deg(turn(b1.yaw, b2.yaw))) < 0.1 && dist(b1, b2) < 0.05 && parallax(aside, b2.up).ok && turned > XR_CHANGED && turned > 4 * still && back < turned / 3,
+        'xr: a turned head turns the view and not the body, and turned back by the step the body took it gives both eyes the first view again',
+        `the view ${looked.toFixed(1)} degrees, the body ${deg(turn(b1.yaw, b2.yaw)).toFixed(2)}; the picture changed by ${turned.toFixed(1)}, with the head still by ${still.toFixed(1)}; from the first view by ${back.toFixed(1)}`)
+
+      // The left stick pushed forward with the head still turned: forward is where the head looks, not where the body faces.
+      await p.eval(`window.__headset.controller('left').stick(0, -1)`)
+      await p.waitFor(`(() => { const a = window.__SIM__.engine.sim.state.avatar; return Math.hypot(a.x - (${b2.x}), a.z - (${b2.z})) > 0.6 })()`, XR_FRAME_MS).catch(() => {})
+      const b3 = await body()
+      await p.eval(`window.__headset.controller('left').stick(0, 0)`)
+      let rest = false
+      for (let i = 0, was = b3; i < 10 && !rest; i++) {
+        await xrFrames(p, 2)
+        const now = await body()
+        rest = dist(was, now) < 0.01
+        was = now
+      }
+      const walked = await readEyes(p, 'xr-eyes-walked')
+      const way = Math.atan2(b2.x - b3.x, b2.z - b3.z), [passed] = eyesApart(aside, walked)
+      check(dist(b2, b3) > 0.6 && Math.abs(deg(turn(b2.look, way))) < 10 && rest, 'xr: the left stick pushed forward walks the body where the head looks, and it stands once the stick is let go',
+        `${dist(b2, b3).toFixed(2)} m, ${deg(turn(b2.look, way)).toFixed(1)} degrees off the look and ${deg(turn(b2.yaw, way)).toFixed(1)} off the body; ${rest ? 'standing' : 'still moving'} after`)
+      // The physics answers a frame or more late on a busy runner (4 cm was seen, one step of a walk), so the last word on
+      // where the body stands is waited for: a view that never comes along stays behind however often it is asked.
+      let b4 = await body(), behind = 1
+      for (let i = 0; i < 10 && behind >= 0.05; i++) {
+        if (i > 0) { await xrFrames(p, 1); b4 = await body() }
+        behind = Math.hypot(b4.head.x - b2.head.x - (b4.x - b2.x), b4.head.z - b2.head.z - (b4.z - b2.z))
+      }
+      check(behind < 0.05 && bothSee(walked) && passed > XR_CHANGED / 2 && passed > 4 * still, 'xr: the eyes walk with the body', `${dist(b2.head, b4.head).toFixed(2)} m to its ${dist(b2, b4).toFixed(2)}, ${behind.toFixed(2)} apart; the picture changed by ${passed.toFixed(1)}`)
+
+      // Off by the page's own word.
+      await cityOut(p)
+      const left = await p.eval(`window.__SIM__.engine.xrCommand('off')`)
+      const isGone = await isOff()
+      await p.eval(`(window.__SIM__.engine.input.pitch = ${(-XR_TILT_DEG * Math.PI) / 180}, true)`)
+      await cityIn(p, FLAT_FRAMES, true)
+      const flat = await flatAgain(p, 'xr-flat')
+      check(isGone && flat.draws && isPicture(flat.view), 'xr: left from the page, the headset gives the flat page back and it draws the city again', `${left}; the page: ${(await said()).state}; ${flat.draws ? 'drawing' : 'not drawing'}; ${pictureLine(flat.view)}`)
+
+      // On again (what stands is few enough to be built in one frame), the head now as high as the flat page's eye and
+      // looking the same way, a little down, so the eyes and that page's last picture must hold the same city.
+      const { up } = await body()
+      await p.eval(`window.__headset.head(0, ${up}, 0, 0, ${-XR_TILT_DEG})`)
+      const again = await askHeadset(p, 'start')
+      const onAgain = await isOn()
+      await xrFrames(p, 5)
+      await hideWords(p)
+      const second = await readEyes(p, 'xr-eyes-again')
+      const twice = parallax(second, (await body()).up, XR_TILT_DEG), askedAgain = await p.eval('window.__headset.requests()')
+      check(onAgain && again.gone && askedAgain.length === 2 && askedAgain[1].gesture === true && twice.ok, 'xr: the headset goes on a second time, after the notice again, and both eyes hold the city again', `${again.notice ? 'the notice came up' : 'no notice'}, ${askedAgain.length} sessions asked for in all; left: ${pictureLine(second?.left)}; right: ${pictureLine(second?.right)}; ${twice.line}`)
+      const agree = await p.eval(`window.__headset.agree('${flat.url}', ${fov})`)
+      check(agree?.length === 2 && agree.every((share) => share >= XR_SAME), 'xr: each eye shows what the flat page shows from the same place, what is near in front of what is far', agree ? `the left eye ${Math.round(100 * agree[0])} %, the right ${Math.round(100 * agree[1])} % of the view, of which ${100 * XR_SAME} % must` : 'no eyes to read')
+      // The head stepped aside by the distance between the eyes: the left eye stands where the right one stood.
+      await p.eval(`window.__headset.head(${HEADSET_VIEW.ipd}, ${up}, 0, 0, ${-XR_TILT_DEG})`)
+      await xrFrames(p, 2)
+      const beside = await readEyes(p), onto = gridApart(beside?.left, second?.right), own = gridApart(beside?.left, second?.left)
+      check(own > 1 && onto < own / 3, 'xr: the head moved to the right by the distance between the eyes puts the left eye where the right one was, and it sees what that one saw', `${onto.toFixed(1)} from what the right eye saw, ${own.toFixed(1)} from what the left one did`)
+
+      // Off from the headset's own side: its system menu, or the headset taken off.
+      await p.eval('window.__headset.end()')
+      const isGoneToo = await isOff()
+      const flatToo = await flatAgain(p, 'xr-flat-again')
+      const moved = gridApart(flat.view, flatToo.view)
+      check(isGoneToo && flatToo.draws && isPicture(flatToo.view) && moved < XR_CHANGED / 2, 'xr: ended from the headset itself, the session gives the flat page back too, the view it had before', `the page: ${(await said()).state}; ${flatToo.draws ? 'drawing' : 'not drawing'}; ${pictureLine(flatToo.view)}; ${moved.toFixed(1)} from the last flat view`)
+
+      const faults = await p.eval('window.__headset.faults()')
+      const heard = [...faults.thrown, ...faults.rejections, ...await p.windowErrors(), ...(await p.snap()).errors]
+      check(heard.length === 0, 'xr: no frame of the session threw, no promise was rejected and the engine recorded no error', heard.slice(0, 3).join(' | ').slice(0, 400))
+      // The marks must stand in the emulator's code, or finding none of them in the page would say nothing.
+      const shim = headsetShim(), page = readFileSync(DIST, 'utf8')
+      const stray = EMULATOR_MARKS.filter((mark) => page.includes(mark)), lost = EMULATOR_MARKS.filter((mark) => !shim.includes(mark))
+      check(EMULATOR_MARKS.length > 0 && stray.length === 0 && lost.length === 0, 'xr: the built page holds nothing of the emulator', [stray.length ? `the page has ${stray.join(', ')}` : '', lost.length ? `the emulator no longer has ${lost.join(', ')}: name others in headset.mjs` : ''].filter(Boolean).join('; '))
+      p.health('xr')
+    } finally { await p.b.close() }
   },
 }
 
