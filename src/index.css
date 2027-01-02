@@ -395,6 +395,46 @@ html[data-keys-room] .r0-root[data-full] {
   height: calc(100% - var(--keys-height, 0px));
 }
 
+/* The wardrobe card (07_Execute_Actions/Customizer.tsx) where large text leaves it little room: a phone past about
+   125 %, or any screen that short. Its header alone can be taller than that, which left its rows no height at all, so
+   there the whole card scrolls as one. On a card that narrow the things that stand side by side wrap and no field is
+   wider than the card; narrower still, a row's label stands above what it names. The sizes are the card's room in its
+   own lengths, so they follow the text size. */
+div:has(> [data-customizer]) {
+  container: wardrobe / size;
+}
+@container wardrobe (max-height: 17rem) or ((max-height: 34rem) and (max-width: 19rem)) {
+  [data-customizer] {
+    overflow-y: auto;
+  }
+  [data-customizer] > .overflow-y-auto {
+    flex: none;
+    overflow: visible;
+  }
+}
+@container wardrobe (max-width: 19rem) {
+  [data-customizer] :is(form, [data-row='silhouette'], [data-row='face']) {
+    flex-wrap: wrap;
+  }
+  [data-customizer] :is(form, form input) {
+    max-width: 100%;
+  }
+}
+@container wardrobe (max-width: 12rem) {
+  [data-customizer] > .overflow-y-auto .flex:is(.items-start, .items-baseline).gap-3 {
+    flex-direction: column;
+    align-items: stretch;
+    row-gap: 0.25rem;
+  }
+  [data-customizer] [data-slot]:has(> [type='range']) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  [data-customizer] [data-slot]:has(> [type='range']) > :first-child {
+    width: 100%;
+  }
+}
+
 /* The quiet screen (07_Execute_Actions/idleFade.ts is its rule book, idleFadeHost.ts writes the page). Every piece of
    the interface that can rest carries data-fade with its group; while <html>'s data-rest names that group the piece
    fades to the group's level (brand/tokens.css --noir-rest-*), slowly, and comes back at once when the group wakes.

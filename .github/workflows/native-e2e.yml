@@ -52,14 +52,21 @@ on:
       - src/02_Define_The_Rules/integrity.ts
       - src/02_Define_The_Rules/laws.ts
       - src/02_Define_The_Rules/ring0Gate.ts
+      - src/03_Spawn_Agents/mix.ts
       - src/05_Observe_Environment/governor.ts
       - src/06_Make_Decisions/actions.ts
       - src/06_Make_Decisions/dispatch.ts
       - src/06_Make_Decisions/intent.ts
+      - src/06_Make_Decisions/sloaneAsk.ts
       - src/07_Execute_Actions/desktopShell.ts
       - src/07_Execute_Actions/onboarding/voice.ts
       - src/07_Execute_Actions/sharedBridge.ts
+      - src/08_Swarm/nature.ts
+      - src/08_Swarm/natureTalk.ts
+      - src/08_Swarm/plainTalk.ts
       - src/08_Swarm/shortTerm.ts
+      - src/08_Swarm/sloaneLines.ts
+      - src/08_Swarm/sloaneSelf.ts
       - src/09_Cognition/claudeApi.ts
       - src/09_Cognition/gguf.ts
       - src/09_Cognition/inPage.ts
@@ -105,14 +112,21 @@ on:
       - src/02_Define_The_Rules/integrity.ts
       - src/02_Define_The_Rules/laws.ts
       - src/02_Define_The_Rules/ring0Gate.ts
+      - src/03_Spawn_Agents/mix.ts
       - src/05_Observe_Environment/governor.ts
       - src/06_Make_Decisions/actions.ts
       - src/06_Make_Decisions/dispatch.ts
       - src/06_Make_Decisions/intent.ts
+      - src/06_Make_Decisions/sloaneAsk.ts
       - src/07_Execute_Actions/desktopShell.ts
       - src/07_Execute_Actions/onboarding/voice.ts
       - src/07_Execute_Actions/sharedBridge.ts
+      - src/08_Swarm/nature.ts
+      - src/08_Swarm/natureTalk.ts
+      - src/08_Swarm/plainTalk.ts
       - src/08_Swarm/shortTerm.ts
+      - src/08_Swarm/sloaneLines.ts
+      - src/08_Swarm/sloaneSelf.ts
       - src/09_Cognition/claudeApi.ts
       - src/09_Cognition/gguf.ts
       - src/09_Cognition/inPage.ts

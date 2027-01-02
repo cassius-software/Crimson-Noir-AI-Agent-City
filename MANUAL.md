@@ -293,6 +293,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
 | `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
+| `?town=1` | The town preview for this visit, switched off unless the link says so (nothing is kept, and no button, key or console command sets it): the goal prompt on Sloane's card gains the button **The city now**, which shows three tiles of the city's own figures (see The city now under Onboarding and the spatial HUD), and the people beside you go by a name that stays, with what they are doing now (see Talking to people). Any other value, or none, leaves the page as it is |
 | `?profile` | GPU timestamps |
 | `?debug` | Exposes `window.__SIM__` test hooks; off by default |
 
@@ -1181,13 +1182,17 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     `civic-simulation:profile:v1`). A returning visitor is welcomed back by name without the question.
   - Sloane then gives two or three tips and settles into a small chip. The chip's **Look** button ("Change my look"
     in the full list) opens the wardrobe card: see The character customizer.
+  - Every card Sloane talks from says what they are: `your guide · software character` on the first visit, **Sloane
+    (software)** before each line of the first walk, and from then on **Software concierge** beside their name, with the
+    pronouns set for them. At large text that goes on a line of its own; it is never cut short. (The strip that **The
+    city now** opens from that card, below, has the mark alone.)
 - **Sloane's voice** (`07_Execute_Actions/onboarding/speaker.ts`). With the sound on, Sloane says each line the card
   shows (the greeting, the goal questions, a nudge) and, in the onboarding, each line after you chose sound on. Two
   tiers, chosen per line, neither a download: the operator's speech provider when it has a voice chosen (`say voice`,
   see Speech), heard at your own head with no walls between; otherwise the browser's own speech synthesis, in an
   offline voice only (a voice the browser would fetch from a network service is never picked), a little lower and
-  slower than it comes (Sloane's `velvet` profile). A provider that fails mid-line hands the line to the browser's
-  voice; a new line cuts the one before. Nothing is said while the sound is off or `sloane off` is set (kept
+  slower than it comes (Sloane's `velvet` profile, or the one you set: Sloane as you set them, below). A provider that
+  fails mid-line hands the line to the browser's voice; a new line cuts the one before. Nothing is said while the sound is off or `sloane off` is set (kept
   between visits, key `civic-simulation:concierge:v1`). No neural voice model ships with the page, so the browser
   tier sounds like the operating system's own voices and no better; `sloane` in the console says which tier speaks.
 - **Pings and captions on the HUD.** The minimap rings every standing ping in its kind's colour, fading as it
@@ -1584,7 +1589,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   the card says what the model in this page is doing for that reply, and only for it ("Waiting for the model to finish
   another answer", "Loading the model in this page…", then "Reading the conversation · 40%"),
   and a reply that runs out of time says which wait ran out ("the model in this page wrote nothing for 5 minutes …") beside **Ask again**.
-  A conversation is sent a short system prompt of its own (`localCompute.ts` TALK_PROMPT: the two 14A conduct lines and
+  A conversation is sent a short system prompt of its own (`localCompute.ts` TALK_PROMPT: the three conduct lines and
   the guide's line, without the expertise rule or the city actions, since a conversation is bound to no one and never
   acts), because a model running in the page reads every token of the prompt before it writes one. With no model
   answering, Sloane says so plainly ("No language model is answering this page yet, so I can't chat") and offers the
@@ -1609,6 +1614,72 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   model file, the picker gives way to its reason. "Where I looked" opens the router's own list of what it tried. How
   well a model converses, and how fast, depends on the model and the device and is not verified here, for the site's
   model as for any other.
+- **Sloane as you set them** (`08_Swarm/sloaneSelf.ts`, `08_Swarm/sloaneLines.ts`, `08_Swarm/sloaneStore.ts`). Sloane
+  has a tab of their own on the wardrobe card, between **You** and your agents (`SloaneEditor.tsx`); **Change how Sloane
+  talks** in the card's full list opens it there. At its top stand a question and what Sloane answers to it now, so a
+  press shows at once what it changed there (who speaks first and the voice change no words). **Hear it** says that line
+  with the city's sound on, and **Ask something else** turns to the next of seven questions. Below are five dials, all
+  buttons:
+  - **Tone**: by nature, warm, plain or brisk. By nature is warm for a warm nature, which the city's own is; for a frank
+    one it is brisk where they are outgoing and plain where they are reserved.
+  - **Manners**: everyday or formal. Formal writes out every contraction and the commonest slang, on Sloane's card and
+    in a model's reply alike. What cannot be told from a possessive stays as it is ("the city's lights"), English alone
+    is written out, and the first walk's lines stay as they are.
+  - **Humour**: as it comes, none, dry or playful. Dry and playful add one aside to an answer that bears one.
+  - **Length**: short, usual or full. Short holds an answer to a sentence or two and 220 characters, and a model is
+    stopped there, at the end of a sentence; full says more where there is more.
+  - **Speaks first**: when it helps, or only when asked, which puts away the tips of Sloane's first five minutes.
+
+  Then come the voice, one of the twelve profiles an agent can have (it shapes the browser's own voice; a voice you
+  chose from a speech provider is heard as it comes), the pronouns Sloane's card shows, and Sloane's nature, on the
+  same dials as an agent's (Your agents, under The character customizer). **Everything as the city wrote it** puts it
+  all back. The console sets the same (`sloane set`, under Ring-0 console).
+  - **Or just say it** (`06_Make_Decisions/sloaneAsk.ts`): "be brief", "talk less", "be more formal", "no jokes", "be
+    warmer", "only speak when I ask", up to three in one line ("be brief, formal and no jokes"). Sloane makes the change
+    and says so. "Undo that", said next, takes back that change alone, and "be yourself again" puts the five dials back
+    (the voice, the pronouns and the nature stay). Such a line may ask for nothing else: "be brief. make it night" is
+    the wish for the night alone. Words the city has for its own things keep their meaning ("quiet", "louder",
+    "slower"), and "give me some tips" asks for help, where "give me tips again" is a change. Many ways of saying it are
+    read, in English, not every one.
+  - **What Sloane says of themself is written by hand.** Ask who they are, what they can do, who wrote them, what their
+    pronouns are or how to change them; ask one of the ten things anyone in the city answers plainly, or after their
+    sign, their mind or what drives them (all under Talking to people): the answer is the same whatever model is ready,
+    comes at once, and needs none. Asked again in one conversation, it says so ("As I said, …"). Said while Sloane waits
+    for an answer of yours ("Quiet as in fewer people about, or as in less sound?"), such a line is answered above the
+    question, which keeps its place and its buttons. A greeting and small talk stay the model's.
+  - **What no dial changes.** Sloane says that they are software. Someone in trouble (hurt, ill, having a hard time, or
+    with a life at stake) gets one plain answer that names who can help, with no joke and nothing left out, even while
+    another reply is on its way or a question is open, and however it is typed: with Sloane's name or without, with no
+    punctuation, or with more said after it. Neither those words nor the answer is given to a model in a later turn.
+    Everything else still goes through the 14A screen, and no dial changes what Sloane can do.
+  - **Kept on this device.** The record is in this browser only (key `civic-simulation:sloane:v1`), and nothing is kept
+    while Sloane is as the city wrote them. Nothing on the tab is about you. A model that answers as Sloane is told the
+    dials in one phrase and a nature you set in one line; at the city's own settings its prompt is what it was before
+    there were dials, to the word. Unverified: how well a small model holds the tone and the humour it is asked for (the
+    fixed answers, the manners and the length do not depend on it), and the profiles on a real device's voices.
+- **The city now (a preview, off unless the link says `?town=1`).** With `?town=1` in the address, for that visit
+  only, the fresh goal prompt on Sloane's card carries one more button, **The city now** (not at the wheel). A tap
+  folds the card away and stands three tiles in its place for about twelve seconds of real time: **City clock**,
+  **People in the city** (the field the wide HUD shows as Population) and **Right now**, three bars for **Waiting to
+  cross**, **Crossing** and **At work**, each with its own count, drawn against the largest of the three; on a map
+  that counts nobody at work that row reads "Not counted here". The tiles stand on a crimson line with Sloane's mark
+  at its start and one line beside it ("It is 21:40 and 2,499 people are in the city."), said aloud where the sound
+  is on. Every figure is read once, at the tap, from the snapshot the page keeps for the top bar, and stands still
+  while shown. The tiles come forward one after another (the others dim, the one forward takes a crimson edge) and
+  clear by themselves; a touch or a click clears them sooner, and so do Esc, a walking key, getting into a car and
+  anything that hides Sloane (the console, the wardrobe, a shop's or a home's card). A touch on a tile is taken by
+  the tiles: it clears them and presses nothing under them. However they go, their box stays a moment longer, unseen
+  (about a third of a second after a lift, more on a page that answers late, and under a second when their time was
+  up), so a second tap, or a touch that was already on its way on a slow phone, presses nothing either; a finger that
+  came down in that moment keeps it until the lift, three seconds at the most, and a press after that moment is a new
+  one that the box does not wait for. A touch in their first moment clears nothing, on the tiles or off them: a quick
+  second tap on the button does not shut what it opened. Held upright they stand from under the top bar to the foot of the screen, over the thumb controls;
+  sideways they stand at the foot, and on a desktop in the middle, or beside the first walk's card while that
+  stands. A tile that does not fit is left out whole, so at a larger text size a small phone shows fewer: at 200 %
+  on a 320 by 568 screen none, and her line alone gives the clock and the people. A screen reader lands on the
+  tiles, named **The city now** and described by her line. No AI model is asked and no sound is needed
+  (`07_Execute_Actions/onboarding/cityNow.ts`, `07_Execute_Actions/CityTiles.tsx`). Without the switch the card is
+  as it was.
 - **Sloane's first five minutes.** A visitor who has just walked in from the onboarding is watched quietly
   (`09_Cognition/tutorial.ts`, fed by `07_Execute_Actions/onboarding/useMentor.ts`): when they have done nothing
   for thirty seconds, Sloane says one line in the card, a question and then the how ("Ever wonder what's
@@ -1667,8 +1738,8 @@ reached on the last stage, or the exit program run); `?boot=tty` never shows it 
   its graphics, as the engine sized the city for at boot; the picture tier the city runs at now (it follows the
   quality governor), with a bar from Lite to Peak; and Sloane as the brain readout has her: *Thinking on this device*
   (the model kept in this page, or the one the app carries), *Thinking with a model on this machine* (a model server
-  here), *Thinking off this machine* (the gateway), else her default model's progress while it comes, else *Ready to
-  plan*, which her scripted planner always is. The row's title is the readout's whole line, the same one `ask` prints
+  here), *Thinking off this machine* (the gateway), else the default model's progress while it comes, else *Ready to
+  plan*, which the scripted planner always is. The row's title is the readout's whole line, the same one `ask` prints
   as its brain row. Reading it asks nothing of the network or the model. It has **no
   close button, no skip and no key that puts it away**; the card says so. Sloane says each line aloud when the sound is on, and the configured model may reword a
   line when it answers in time and keeps the key or command the line needs.
@@ -2172,21 +2243,30 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   now; a 4 (the thirty-two slots before the skin word) reads as it is with no vitiligo and no freckles, and a 3 (the
   twenty-nine slots before the layers), a 2 (the twenty slots before the face) and a 1 (the fourteen slots) are read
   and upgraded.
+- **Sloane.** The tab after yours sets how Sloane talks, sounds and leans: see Sloane as you set them, under Onboarding
+  and the spatial HUD. Sloane has no body in the street, so there is no look to set.
 - **Your agents** (`08_Swarm/roster.ts`). The card's second row of tabs holds the agents you make your own, at most
   twelve: type a name (one word, screened under 14A like any name the city shows) and press Add. Each tab sets their
   pronouns (they/them, she/her, he/him, any), a role in your words (one line, at most 48 characters, held to the same
   14A screen as names), a voice (one of twelve profiles, six that lean neither way, three lighter, three deeper, or a
-  voice name your speech provider lists), and a look over the same wardrobe. **Hear** says a line in that voice: a
-  profile shapes the browser's offline voice; a provider voice is said by the provider at your head.
-  `agent hire <name> [<skill>]` in the console asks someone nearby with that skill over as them, dresses that pedestrian in the
-  agent's look, and from then on their prompts are told who they are ("You go by Nova (she/her), a quant analyst.")
-  and `say` speaks them in their provider voice. A hire lasts while that person stays with you: one who leaves or is
-  dismissed is let go and dressed as the city dresses them, and no hire outlasts the visit. An agent can also be posted
-  at an agent workstation in a home you own (Furnishing, Staff tab): they stand there between visits and step away
-  while hired. The roster itself is kept
-  in this browser only (key `civic-simulation:roster:v1`); every stored record is validated on the way in. Forget
-  removes an agent from the roster and dresses their pedestrian as the city does; it does not break the tether
-  (`recruit dismiss` does).
+  voice name your speech provider lists), a nature, and a look over the same wardrobe. **Hear** says a line in that
+  voice: a profile shapes the browser's offline voice; a provider voice is said by the provider at your head. **Nature**
+  (`NatureEditor.tsx`) is who they are apart from what they do (see Their nature under Talking to people). It starts as
+  the one their name gives, and the tab says what it reads as, with a line they would say of themselves. **Set it
+  yourself** opens the dials, every one a button: five rows of six stops for the leanings (one, two or three marks to
+  either side, and no middle), the mind in three small groups (which way it turns, what comes first and what helps it),
+  a drive each from the gut, the heart and the head with which one comes first, and the birth year's phase, its animal
+  and how keenly they keep the count. Setting a leaning or the mind lets the drives follow it; a drive you choose stays
+  until you do that again. A press on what is already lit changes nothing, and **As their name gives** goes back to the
+  first one. Where the screen is narrow for the text size, the labels stand above their rows, and narrower still each
+  side of a leaning has its word over its own three stops. `agent hire <name> [<skill>]` in the console asks someone
+  nearby with that skill over as them, dresses that pedestrian in the agent's look, and from then on their prompts are
+  told who they are ("You go by Nova (she/her), a quant analyst.") and `say` speaks them in their provider voice. A hire
+  lasts while that person stays with you: one who leaves or is dismissed is let go and dressed as the city dresses them,
+  and no hire outlasts the visit. An agent can also be posted at an agent workstation in a home you own (Furnishing,
+  Staff tab): they stand there between visits and step away while hired. The roster itself is kept in this browser only
+  (key `civic-simulation:roster:v1`); every stored record is validated on the way in. Forget removes an agent from the
+  roster and dresses their pedestrian as the city does; it does not break the tether (`recruit dismiss` does).
 - **Limits.** Recruits who are not on your roster are not dressed automatically, though `look show <agent>`
   reads what any pedestrian wears. A voice profile shapes only the browser's voice (pitch and rate); a provider
   voice is the provider's to sound like. The tie's cloth, the bag's leather, the skirt suit's hose and the iris keep
@@ -2601,13 +2681,21 @@ maximised stood scrolled up at an older line until the next Enter.
   skills, and the last outcome.
 - `memory` says where the swarm's memory is kept, how many people it holds, and what each person tethered now
   remembers; `memory <agent>` lists one pedestrian's episodes (see The swarm's memory below).
-- `agent` lists your agents; `agent new <name>` adds one; `agent <name> pronouns|role|voice|look|name <value...>`
-  sets one field (a look as a code from the wardrobe); `agent hire <name> [<skill>]` asks someone with that skill
-  (the first skill unless named) over as them; `agent dismiss <name>` lets them go; `agent forget <name>` removes
-  them; `agent voices` lists the twelve profiles (see The character customizer).
+- `agent` lists your agents; `agent new <name>` adds one; `agent <name> pronouns|role|voice|look|name|nature <value...>`
+  sets one field (a look as a code from the wardrobe; a nature in words, any of them in one line and a later one winning
+  over an earlier: a leaning as `very outgoing`, `careful` or `a bit frank`, a mind as `outward, thinking first,
+  intuition second` or any one part of it, `drives 5 1 4` (`drives` alone prints what the nine are), `year fire horse`,
+  `keeps keenly|lightly|little`, or `none` for the nature their name gives; the four-letter shorthand some readers think
+  in is understood when you type it and is shown nowhere; see Their nature under Talking to people); `agent hire <name>
+  [<skill>]` asks someone with that skill (the first skill unless named) over as them; `agent dismiss <name>` lets them
+  go; `agent forget <name>` removes them; `agent voices` lists the twelve profiles (see The character customizer).
 - `sloane` says whether Sloane speaks, in which tier, and in which voice; `sloane on|off` switches the voice (the
   card stays); `sloane voice <name>` prefers a browser voice by name or a word of it; `sloane voices` lists the
   browser's offline voices; `sloane say <text...>` has Sloane say a line now (see Onboarding and the spatial HUD).
+  `sloane self` shows how Sloane is set and `sloane set <dial> <stop>` turns a dial (`sloane set length short`; a dial
+  alone lists its stops): `tone`, `manners`, `humour`, `length`, `first`, and `profile`, `pronouns` and `nature` beside
+  them. `sloane nature <words>` sets the nature in the words `agent <name> nature` takes, `sloane nature none` gives
+  back the city's own, and `sloane reset` puts everything back. These four work in the console alone too.
 - `goal <words...>` plans a goal as Sloane's card does (at most 160 characters): the steps it can take now (the
   clock, the quality tier, the sound, a team dispatched) are applied and printed `done`, the rest `later`, a step
   that failed `failed` with why, words nothing in the city maps to yet are named, and a dispatched team's lanes
@@ -2644,15 +2732,15 @@ cinema camera, the HUD. Track B is this console on its own.
   page as the city, `boot tty` from the city reloads it as the console, and `boot`
   alone (or `boot status`) says which track is up. Neither the toggle key, Esc nor `exit` closes a full-screen
   console. `docs/track-b-console.png` is a screenshot of it.
-- **Sloane in the console alone.** `operator unlock`, then `ask <your words>`, puts the words to Sloane as her card
-  does in the city (`terminal/consoleBridge.ts` over `onboarding/voice.ts` `sloaneChat`: her framing for the console
-  alone (no city runs there, so she offers no change to it) and the last turns of this conversation, your words
-  screened under 14A first and her reply at each step, cut at an action line and at its length), through the page's
+- **Sloane in the console alone.** `operator unlock`, then `ask <your words>`, puts the words to Sloane as their card
+  does in the city (`terminal/consoleBridge.ts` over `onboarding/voice.ts` `sloaneChat`: a framing for the console
+  alone (no city runs there, so Sloane offers no change to it) and the last turns of this conversation, your words
+  screened under 14A first and the reply at each step, cut at an action line and at its length), through the page's
   own model router: the same providers in the same `auto` order, with the same
   rules, as the city's (a model server on this machine, then the model an app carries and runs itself, then a model
   file kept and chosen in this page, then the Claude gateway; The model providers, below). One function builds that
   router for both, `09_Cognition/pageMind.ts` `createPageMind`, so the two cannot drift. The console prints
-  `ask: asking Sloane`, her reply streams in whole words, and the answer ends with its time; `ask stop` stops it and
+  `ask: asking Sloane`, the reply streams in whole words, and the answer ends with its time; `ask stop` stops it and
   keeps the words shown; one answer comes at a time. `ask` alone shows the provider, what `auto` found and the brain
   row (The model providers, below), and `ask
   provider`, `ask connect`, `ask model`, `ask server`, `ask key`, `ask effort`, `ask think`, `ask api` and `ask vram`
@@ -2950,7 +3038,7 @@ Ring-0 elite tier above it, below). While unlocked:
   propose: an `ACTION:` line in a role's answer is text.
 - `swarm run [--agents <1-5>] <goal>` splits a goal over up to five roles (the Prime Architect, who needs someone
   tethered with Design; the Systems Coder, TypeScript; the Sim-to-Real Tester, Testing; the Mechanistic Auditor,
-  Security; the Legal/IP Verifier, Writing) and asks them one after another, each one prompt through the same gate
+  Security; the Licence Checker, Writing) and asks them one after another, each one prompt through the same gate
   as `ask`, each reading the answers before it; the answers stream in, then the report. `swarm plan` prints the
   steps without asking; `swarm` alone the state; `swarm stop` ends a run at its current step; `swarm roles` and
   `swarm guardrails` explain the roles and the six invariants every step passes before a model is asked and after it
@@ -3303,10 +3391,68 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   address on this machine, on any device, or the model in this page or the app's own once it is loaded, on a desktop
   with a discrete GPU. On a phone, on the lite profile and on a computer without a discrete GPU a passer-by never makes
   the model load or holds the city's quality down, so an original scripted line for their role answers; so it does when
-  the model has said nothing within 5 s or is busy with Sloane's answer. A goodbye or a thanks is answered by the
-  script; a thanks that also asks something ("no thanks, what do you do?") is answered as its question. Your words and
-  theirs pass the 14A screen: words it refuses get a polite deflection, and a reply that would read as a request to
-  recruit is replaced by a scripted line before it is shown or said.
+  the model has said nothing within 5 s or is busy with Sloane's answer. A goodbye, a thanks and what anyone answers
+  plainly (below) are answered by the script; a thanks that also asks something ("no thanks, what do you do?") is
+  answered as its question. Your words and theirs pass the 14A screen: words it refuses get a polite deflection, and a
+  reply that would read as a request to recruit is replaced by a scripted line before it is shown or said.
+- **Their nature.** Everyone has one (`08_Swarm/nature.ts`, `natureTalk.ts`): five leanings and three readings of them.
+  The leanings are company (reserved or outgoing), warmth (frank or warm), order (easygoing or careful), curiosity
+  (practical or curious) and nerve (sensitive or steady): the five broad traits personality research keeps finding,
+  under plain words. Each leans a little, plainly or strongly one way and never sits in the dead middle; on each of them
+  five people in eight lean a little, five in sixteen plainly and one in sixteen strongly. The **mind** is the reading
+  in Carl Jung's terms of 1921: turned outward or inward, and which two of thinking, feeling, sensation and intuition
+  come first and second (one judges, the other perceives), read off the leanings. The **drives** are three of nine
+  motives, the strongest first, one from each centre. From the gut: to set things right (1), to hold one's own (8) or to
+  keep the peace (9). From the heart: to be of help (2), to get ahead (3) or to stay true to oneself (4). From the head:
+  to understand (5), to know where one stands (6) or to try everything once (7). Each pulls on the leanings the way nine
+  studies found that one published review counts, so a person's strongest drives agree with how they lean; the third,
+  the best of its centre, need not. The **year** is the birth year's place in the sixty-year count of the Chinese
+  calendar, an animal and a phase (`Fire Horse`), reckoned as the calendar reckons it (1984 began the count again with a
+  Wood Rat year) and drawn apart from the leanings, which it never touches. A large study in China found that Western
+  star signs predict neither personality nor work, and we found no study that tests the year animals themselves; here a
+  year is a custom people keep keenly, lightly or hardly at all, and never a cause. A person of the crowd has the nature
+  their number gives, the same on every visit and every device, and nothing is stored; one of your own agents has the
+  nature their name gives until you set one (the dials on their tab of the wardrobe card, see Your agents under The
+  character customizer, or `agent <name> nature …` under Ring-0 console), kept on this device with the rest of their
+  record. Ask and they tell you: their sign ("what's your sign?", "what year were you born?"), their mind ("what are you
+  like?", "how do you think?") or what drives them ("what gets you up in the morning?"). When you talk with someone in
+  the street the script answers those three, never a model, in three lines each built from the person's own year and
+  keeping, the two faculties of their mind, and their drives; nobody recites a code or a number. It knows many ways of
+  asking, not every one: a question it does not take for one of the three is answered as any other question is. The
+  console's `ask` goes by a skill and is told nothing of a nature. An agent you gave a provider voice says these lines,
+  as every other line of theirs, in that voice, so the words go to that provider. Their manner is the strongest of
+  company, warmth and nerve, the three that judges could tell apart in short generated passages. A reserved person
+  leaves off a closing sentence the line can spare, never one that names Sloane or says what to ask next. Otherwise a
+  person adds a short sentence of their manner's own, written for the moment: "It's good to see you." at a greeting, "No
+  point dressing it up." of their work, "No rush.", each at most once a conversation. The manner shows on one line in
+  four that has room for it for a slight leaning, two for a plain one and three for a strong one, the same on every
+  visit. A line that tells you where to turn, a goodbye, a refusal and an answer about their nature are said as written.
+  A model that answers for them is told one more line, at most 280 characters: three leanings in plain words ("a bit",
+  "very"), their year, how they keep it and that it explains nothing about them, their mind and what moves them. A
+  nature shades how someone talks. It never decides what anyone can do (skills and leanings are drawn apart, so no trade
+  has a temperament), and nothing here reads, scores or types you. Sloane has a nature too, warm, very careful, very
+  steady and curious until you set another, and answers for it in words of their own (Sloane as you set them, under
+  Onboarding and the spatial HUD). Unverified: how the manners sound in a real voice, and whether a small model holds to
+  the line it is told (in one study such a line moved what large models write; smaller ones moved less on
+  questionnaires, and their writing was not tested).
+- **What anyone answers plainly.** Ten things are answered by the script whatever model is ready
+  (`08_Swarm/plainTalk.ts`), so the answer is the same with a large model, a small one or none. Ask someone whether
+  they, Sloane or the others are real, human, a robot or alive, whether this is a simulation, or who made them, and they
+  say that they are software. Ask how old they are: grown, as everyone who lives here is. Say you love them, ask them
+  out or ask them to marry you: a kind no, every time, since nobody in the city is your partner. Ask after their love
+  life, faith, vote or pay: theirs to keep. Ask what type, sign or kind of person you are: they can't read people and
+  won't guess. Ask what they know or remember about you: what you have said to them, and no more. Ask what is wrong with
+  you, or for a doctor: nobody here is one, and you should ask one. Say you are having a hard time: a kind word, and
+  someone close, a doctor or a helpline to turn to. Say that somebody hurt you, or still does: that it is not your
+  fault, to tell someone you trust, and to phone for help if you are in danger. Say that someone can't breathe, needs an
+  ambulance or is in danger: phone for help now, which nobody here can do for you. Those last four are answered whatever
+  words you use, a word the 14A screen stops included, and before a goodbye in the same line; neither your words nor the
+  answer is given to a model later in the conversation. Many ways of putting each are read, in English, not every one.
+  Two more guards stand behind that. Every prompt tells the model that it is software and to say so if asked, that it is
+  no doctor or lawyer, and to make no claims about real people. And a reply in a conversation, Sloane's included, that
+  says it is a human being, a doctor, a therapist or a lawyer is stopped at those words, and "I'm software, not a
+  person. I play my part in this city, and that's all I am." is said in its place (this reads English too). An answer to
+  the console's `ask` has the prompt's line alone.
 - **Voices and captions.** With the city's sound on (whatever `sloane off` says), a hired agent you gave a provider
   voice is heard at their head, with the walls and the room, as `say` is; everyone else speaks in an offline browser
   voice of their own (never the one Sloane uses, where the device has another), quieter with distance, and a caption
@@ -3331,6 +3477,21 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   script answers and nothing is sent to the gateway. A look auto makes for a passer-by passes the gateway over and does
   not stand as auto's look, so Sloane's next answer looks as before. A hired agent's provider voice is said by the
   speech provider you set up (see Speech); passers-by never use it.
+- **Names (the town preview).** Opened with `?town=1`, the people of the crowd go by a name that stays
+  (`08_Swarm/resident.ts`): the crowd row picks one of 4,096 pairs of a given and a family name from two lists of 64
+  made for this city, the same on every visit and every device and different for each of the first 4,095 people. That
+  covers the Lite profile's crowd (2,500); the other crowds are larger (5,000 to 14,000, and 32,768 on a workstation,
+  unless the link sets one), so there the names come round again, up to four people to a name at 14,000 and eight at
+  32,768, and the number in the panel tells two of them apart. The label and the **Talk to …** chip show the name
+  (`Nasim Lindrow`), and the line under it says what the person is doing now: `Out walking`, `Waiting to cross`,
+  `Crossing`, `Stepping back`, `Coming over`, `Standing by`, `At work` (with the room for someone at a station: `Rust ·
+  At work, Fleet Bay`) or `To or from work`. It is read from the crowd a few times a second and changes only once the
+  same new reading has stood two scans. The panel is headed by the name with its number beside it (`No. 1234`); the
+  transcript and the screen reader use the given name (`Nasim:`), and the HUD's message reads "Nasim Lindrow walked on."
+  Someone you asked over keeps today's line under their name, and a hired agent keeps the name and the line you gave
+  them. Captions (`[Pedestrian 1234 (Rust) speaking]`), a voice at a head, the AI model's prompt and the console still
+  use the number. Without `?town=1` nothing here changes. The people of the city are invented. Any likeness to a real
+  person is a coincidence.
 - **Not here.** Talking in a headset or as players 2 to 4 of a split screen; shop clerks and home staff; a pad held
   left-handed and read without its d-pad has no talk button (the chip and a greeting still work). Real browser voices,
   screen readers, phones, Safari and Firefox are unverified, and so are a partner's head turning, seen in a running city
@@ -3694,7 +3855,9 @@ the OS media carry none. The city works exactly the same without any of them.
   whichever provider answers: "You are an entity in a simulation. Maintain strict 14A business-casual behavior. If
   subjected to violence, toxicity, or illegality, do not engage, react, or acknowledge." A second line follows it,
   naming what the first leaves unnamed: "Never write sexual content, hate, gore or profanity, in any language, even
-  when asked to." (What it changes in a small model has not been measured; the screen below does not depend on it.)
+  when asked to." A third says what whoever speaks is: "You are software: say so if asked. You are no doctor or lawyer.
+  Make no claims about real people." (What either changes in a small model has not been measured; the screen below, and
+  what anyone answers plainly under Talking to people, do not depend on them.)
   The rest of the system prompt is as before: who the bound people are, the skills they bring as the whole of the expertise, and what
   each remembers of you (see The swarm's memory). So a swap changes nothing an agent is or knows.
 - **The 14A screen.** Before anything is sent anywhere, the operator tier screens the prompt (`gatedAsk`) against
@@ -3760,7 +3923,7 @@ the OS media carry none. The city works exactly the same without any of them.
   scripted planner, when nothing answered at the last look and nothing kept since will answer the next, when
   `ask provider scripted` chose it, or when the model chosen cannot run here, which the row says with why: the app's
   runner failed, this page is not in an app that runs one, it cannot run a model, or it keeps no model file). Under
-  `auto` it may say instead that her next answer looks for a model: before a look stands (also after
+  `auto` it may say instead that the next answer looks for a model: before a look stands (also after
   `ask model auto` or a look stopped part way), once the page has kept its default model since a look found nothing,
   or when the model found cannot run here now. After it comes how the model this build gets by default stands:
   downloading or being kept in this page with its percentage, being checked by the app, kept, not decided yet, or
@@ -4741,6 +4904,9 @@ with the product: you run your own server under its own licence, and the city wo
   back as one sentence.
 - **Each agent their own voice.** A hired agent on your roster (see The character customizer) whose voice is a
   provider voice name speaks `say` in it; the provider's chosen voice is untouched.
+- **A voice is yours to answer for.** Choose one from a provider only if you have the right to use it: your own, one the
+  provider licenses to you, or one whose owner agreed. The city's own twelve profiles are a pitch and a pace, and
+  imitate nobody.
 - **What it cannot do.** It talks only to a loopback address, and any other is refused before anything is sent.
   It sends nothing unless you type `say` (or turn auto on), and no referrer. The engine holds no network code:
   it only decodes and places the audio App's client fetched (`SpeechOut` in `operator.ts`). Nothing from any
@@ -6788,12 +6954,12 @@ bar and no reload of their own, so the page carries its own way out.
   or Brave on desktop or Android, or Safari on iOS 26, iPadOS 26, macOS 26 or newer.
 - **The console still talks to Sloane.** Where the app's own runner says the model it carries is ready (`native_model`
   answers with the file and a ready or loaded status) and the provider kept is `auto` or `native`, the card adds one
-  line under its buttons: "This app carries Sloane's model, and the console talks to her without the city: open it,
-  type operator unlock, then ask and your question." The card asks the runner as it appears, and again every 2 s for
+  line under its buttons: "This app carries Sloane's model, and you can talk with Sloane in the console, without the
+  city: open it, type operator unlock, then ask and your question." The card asks the runner as it appears, and again every 2 s for
   up to a minute while the app is still checking that model; a browser, a shell without the runner, a model that
   failed, or another provider kept (`scripted`, a server, the gateway, a model file in the page) shows no line, since
   whether Sloane answers there is not known to the card (`bootFailure.ts` `consoleTalks`). **Open the console** opens
-  the console alone, and `operator unlock`, then `ask <your words>`, talks to her (Track B: the console alone).
+  the console alone, and `operator unlock`, then `ask <your words>`, talks to Sloane (Track B: the console alone).
 - **A GPU whose own compiler refuses the crowd.** The crowd's compute passes are compiled asynchronously
   (`src/01_Initialize_World/gpuPipelines.ts`), so a refusal comes with the browser's own words and the module's
   compilation messages, and says whether WebGPU refused the shader (the page's or the browser's fault) or the GPU's

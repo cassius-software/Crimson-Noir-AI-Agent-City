@@ -88,6 +88,7 @@ import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuPro
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
 import { Concierge, type AppModelLine } from './07_Execute_Actions/Concierge.tsx'
+import { townPreview } from './07_Execute_Actions/townPreview.ts'
 import { TalkController } from './07_Execute_Actions/talk.ts'
 import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
@@ -137,6 +138,7 @@ import { MAX_WALK_MS } from './07_Execute_Actions/scriptedWalk.ts'
 import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
 import { SKILL_TITLE } from './02_Define_The_Rules/progression.ts'
 import { agentBridge, identityLine, Roster, voiceProfile } from './08_Swarm/roster.ts'
+import { selfBridge, SloaneStore } from './08_Swarm/sloaneStore.ts'
 import { parseRequest, SKILLS } from './03_Spawn_Agents/skills.ts'
 import { FiveWhys } from './06_Make_Decisions/intent.ts'
 import { swarmTeam, teamRows } from './06_Make_Decisions/dispatch.ts'
@@ -663,10 +665,13 @@ type Options = EngineOptions & { debug: boolean; boot: BootTrack; vram: string |
  * in this page, the gateway on this machine. Its in-page mind answers `ask file load|unload|forget|log` there.
  */
 function ttyBridge(vram: string | null): TerminalBridge {
+  const sloaneIs = new SloaneStore()
   return consoleBridge({ ...BRAND, track: 'tty' }, {
     contained: () => airgapInstalled(globalThis),
     lessons: pageStore(LESSONS_KEY),
     lang: langBridge(),
+    self: sloaneIs,
+    sloane: selfBridge(sloaneIs),
     mind: () => PAGE_MIND().then((m) => m.createPageMind({
       fetch: pageFetch,
       store: pageStore(COGNITION_KEY),
@@ -758,6 +763,9 @@ function remap(choice: 'city' | 'lakefront' | 'default'): void {
 }
 
 const noop = (): void => {}
+
+// The town preview (07_Execute_Actions/townPreview.ts): on only with ?town=1, for this visit; read once, here.
+const town = townPreview(new URLSearchParams(window.location.search))
 
 function readOptions(): Options {
   const q = new URLSearchParams(window.location.search)
@@ -975,9 +983,12 @@ function App() {
   // reload by hand (the word is taken out once the city stands) is a visit of its own.
   const [resumed] = useState(() => (options.kernel ? kernelRestartNote() : null))
   const [voice] = useState(onboardingVoice)
+  // Sloane as the player has set them (08_Swarm/sloaneStore.ts): one record, read by their voice here and by the
+  // conversation, the cards and the console in the city.
+  const [sloaneIs] = useState(() => new SloaneStore())
   // Sloane's spoken voice, one for the onboarding and the city (the link is filled in once the engine is up).
   const [link] = useState<SpeakerLink>(() => ({ sound: () => true, source: null }))
-  const [speaker] = useState(() => new ConciergeSpeaker({ env: synthEnv(), sound: () => link.sound(), source: () => link.source }))
+  const [speaker] = useState(() => new ConciergeSpeaker({ env: synthEnv(), sound: () => link.sound(), source: () => link.source, profile: () => sloaneIs.now().voice }))
   // A first visit is asked of nobody until a quick look says this browser can run the city at all (a secure page,
   // navigator.gpu, a core adapter: gpuDevice.ts probeGpu); one that cannot gets the recovery card instead of the whole
   // onboarding and a metropolis build first. The splash stays up meanwhile. Never for ?boot=tty, which needs no GPU.
@@ -1004,7 +1015,7 @@ function App() {
   const mentored = outcome !== null && !outcome.saved.skipped
   // The same visitor, after the page's own restart on a lighter crowd kernel.
   const watched = mentored || (outcome === null && resumed?.mentored === true)
-  return <GuiShell options={shellOptions} plan={{ choice, pack: onboardingPackFor(outcome?.pack, zone), zone }} mentored={watched} restarted={resumed !== null} walk={walk} voice={voice} speaker={speaker} link={link} access={access} prefersMore={prefersMore} onAccess={onAccess} adapterHint={probe?.ok ? probe.info : ''} />
+  return <GuiShell options={shellOptions} plan={{ choice, pack: onboardingPackFor(outcome?.pack, zone), zone }} mentored={watched} restarted={resumed !== null} walk={walk} voice={voice} speaker={speaker} link={link} sloaneIs={sloaneIs} access={access} prefersMore={prefersMore} onAccess={onAccess} adapterHint={probe?.ok ? probe.info : ''} />
 }
 
 /**
@@ -1058,8 +1069,8 @@ interface SpeakerLink { sound(): boolean; source: { voice: SpeechVoice; out: Con
 /** The most "Walk for me" keeps walking for, wall-clock ms (the stage's three metres end it long before on any ordinary frame). */
 const SHOW_WALK_MS = 60_000
 
-function GuiShell({ options, plan, mentored, restarted = false, walk, voice, speaker, link, access, prefersMore, onAccess, adapterHint = '' }: {
-  options: Options; plan: MapPlan; mentored: boolean; restarted?: boolean; walk: boolean; voice: Voice; speaker: ConciergeSpeaker; link: SpeakerLink
+function GuiShell({ options, plan, mentored, restarted = false, walk, voice, speaker, link, sloaneIs, access, prefersMore, onAccess, adapterHint = '' }: {
+  options: Options; plan: MapPlan; mentored: boolean; restarted?: boolean; walk: boolean; voice: Voice; speaker: ConciergeSpeaker; link: SpeakerLink; sloaneIs: SloaneStore
   access: AccessSettings; prefersMore: boolean; onAccess: (next: AccessSettings, whole?: boolean) => void; adapterHint?: string
 }) {
   // The words of the Menu, the pad's menu and Sloane's card come from the catalogs (src/lang): a switch draws them again.
@@ -1113,6 +1124,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [roster] = useState(() => new Roster())
   const [agents, setAgents] = useState(() => roster.list())
   useEffect(() => roster.onChange(() => setAgents(roster.list())), [roster])
+  // Sloane as set now, for the concierge card and the watch below; their tab on the wardrobe card reads the record itself.
+  const self = useSyncExternalStore(sloaneIs.onChange, sloaneIs.now, sloaneIs.now)
   // The microphone (04_Connect_Hardware/microphone.ts): in a browser, opened as the city starts (MIC_OPEN_BY_DEFAULT,
   // the one line) unless the visitor muted it or said no at the browser's prompt on an earlier visit; in an app (Tauri,
   // as pageEnv's `native` tells), opened as it starts too (MIC_OPEN_IN_APPS), and its words name the app and the
@@ -1247,6 +1260,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   /** Why the model the app runs itself couldn't start (09_Cognition/nativeMind.ts), said on Sloane's card; null elsewhere. */
   const [appModel, setAppModel] = useState<AppModelLine | null>(null)
   const onHear = useCallback((voice: string, line: string) => { void speaker.preview(line, voice) }, [speaker])
+  /** Sloane heard as they are set, from their tab on the wardrobe card, with their own voice switched off or not. */
+  const onHearSloane = useCallback((line: string) => { void speaker.speak(line, undefined, true) }, [speaker])
   const lookOpenRef = useRef(false)
   // The storefronts (01_Initialize_World/storefronts.ts): the one shopkeeper every purchase goes through, the shop whose
   // card is open (its index in engine.shops, or null), and the line being tried on (worn on the body, never kept). It buys
@@ -1444,8 +1459,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   }, [fw.beat, profile?.name, onSay, hud?.supplier.glyphs])
   // Sloane's quiet watch over a first visitor (onboarding/useMentor.ts), once the walk is over: its lines reach the
   // Concierge as nudges, and a prompt sent to someone in the city is reported to it from the mind below (noteRef,
-  // built once with the engine). It holds its tongue while a conversation with someone in the street is open.
-  const { nudge, note: noteMentor } = useMentor({ active: mentored && veilDone && !walking && !talking, engine, hud, family: hud?.supplier.glyphs ?? 'keyboard', name: profile?.name ?? '', voice })
+  // built once with the engine). It holds its tongue while a conversation with someone in the street is open, and while
+  // Sloane is set to speak only when asked.
+  const { nudge, note: noteMentor } = useMentor({ active: mentored && veilDone && !walking && !talking && self.first === 'yes', engine, hud, family: hud?.supplier.glyphs ?? 'keyboard', name: profile?.name ?? '', voice })
   // The engine's failure handler's view of the mentor's choice (a restart for a lighter crowd carries it across).
   const mentoredRef = useRef(mentored)
   useEffect(() => { mentoredRef.current = mentored }, [mentored])
@@ -1470,6 +1486,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const lookDeedRef = useRef(false)
   const openLook = useCallback(() => { lookDeedRef.current = false; setLookOpen(true); noteRef.current('wardrobe') }, [])
   const closeLook = useCallback(() => setLookOpen(false), [])
+  /** The wardrobe card on Sloane's own tab, from their card's link to it: counted, so each press stands it there again. */
+  const [selfAsks, setSelfAsks] = useState(0)
+  const openSelf = useCallback(() => { setSelfAsks((n) => n + 1); openLook() }, [openLook])
   // A shop's card: E, B or the HUD's chip inside a storefront opens it (the engine's onBrowse, the chip's tap); the
   // mirror camera turns round the body while it is open, and closing it gives the eye back and takes any try-on off.
   const openStore = useCallback((index: number) => { setLookOpen(false); setStoreOpen(index) }, [])
@@ -2566,10 +2585,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           }
           return s.found === undefined || s.found === 'inpage'
         }
-        setSloane(sloaneVoice(mind, SLOANE_REWORD_MS, () => local.settings().provider !== 'scripted' && !pageCold()))
+        setSloane(sloaneVoice(mind, SLOANE_REWORD_MS, () => local.settings().provider !== 'scripted' && !pageCold(), sloaneIs.now))
         // Sloane in conversation, in the same order: talk on the card gets the model's reply, with no deadline of its own
-        // (the router's waits bound it, a load in this page among them); none with the scripted provider.
-        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted'))
+        // (the router's waits bound it, a load in this page among them); none with the scripted provider. What is asked
+        // about Sloane themself, and a change to how they talk, need no model (voice.ts ownAnswer).
+        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', { self: sloaneIs }))
         // Whether a passer-by's reply may ask the model at all (onboarding/voice.ts personChat): a model server on this
         // machine answers people on any device; the model in this page or the app's only once warm (never the answer that
         // loads it), and only on a desktop with a discrete GPU, so a passer-by never holds a phone's or a laptop's tier down;
@@ -2603,6 +2623,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onSloane: (text) => setHeard({ id: ++heardId, text }),
           toast: (title, body) => e.toast(title, body),
           micOpen: () => mic.open,
+          town,
         })
         talker.setBlocked(true)
         talk = talker
@@ -2617,6 +2638,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           recruit: recruitBridge(r),
           agent: agentBridge(roster, { recruit: (skill) => recruitBridge(r).ask(skill), wear: (agent, look) => e.setLook(agent, look), skills: () => SKILLS }),
           concierge: conciergeBridge(speaker),
+          sloane: selfBridge(sloaneIs),
           mic: Object.freeze({
             status: () => [
               // In the place's words (microphone.ts recognitionWords): an app's are its system web view's.
@@ -2802,7 +2824,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       if ((window as { recruit?: unknown }).recruit) delete (window as { recruit?: unknown }).recruit
       engine?.dispose()
     }
-  }, [boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer])
+  }, [boot, wearLook, link, roster, speaker, sloaneIs, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer])
 
   // The open home's name and street address as the engine knows them (the city's grid, or a region's own streets).
   const opened = homeOpen !== null ? engine?.homes.find((h) => h.home === deedOf(homeOpen)) : undefined
@@ -2936,7 +2958,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onIntent={applyIntent}
           onLook={openLook}
           onLanguage={cycleLanguage}
-          nudge={nudge}
+          self={self}
+          onSelf={openSelf}
+          nudge={self.first === 'yes' ? nudge : null}
           onGoal={onGoal}
           onGoalSent={onGoalSent}
           onSay={onSay}
@@ -2951,6 +2975,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           beside={walking && fw.card !== null}
           zoom={zoom}
           onOpen={setSloaneOpen}
+          city={town && act === null && !garageOpen ? hud : null}
         />
         </div>
       )}
@@ -3001,6 +3026,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           roster={roster}
           onAgentLook={wearAgentLook}
           onHear={onHear}
+          sloane={sloaneIs}
+          onHearSloane={onHearSloane}
+          sloaneAsks={selfAsks}
           keeper={keeper}
         />
       )}

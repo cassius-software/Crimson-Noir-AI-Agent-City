@@ -141,7 +141,7 @@ const CONSOLE_MS = 150_000
 /** WebDriver's Enter key, sent after a console line (W3C WebDriver's key code). */
 const ENTER = '\uE007'
 /** The recovery card's line where the console still talks to Sloane (src/07_Execute_Actions/bootFailure.ts CONSOLE_TALKS_LINE). */
-const CONSOLE_TALKS_LINE = "This app carries Sloane's model, and the console talks to her without the city: open it, type operator unlock, then ask and your question."
+const CONSOLE_TALKS_LINE = "This app carries Sloane's model, and you can talk with Sloane in the console, without the city: open it, type operator unlock, then ask and your question."
 
 const report = {
   app: resolve(APP), packaged: CARRIED, checks: [], bundle: null, k1: null, env: null, webview: null, speech: null,

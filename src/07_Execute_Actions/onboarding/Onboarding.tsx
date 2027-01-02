@@ -179,7 +179,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
           <MonolithLogo size={28} title="" />
           <div className="min-w-0">
             <div id="onboarding-title" className="truncate text-[17px] font-semibold leading-[22px] text-noir-titanium-100">{CONCIERGE_NAME}</div>
-            <div className="noir-label">your guide</div>
+            <div className="noir-label">your guide · software character</div>
           </div>
           <span className="ml-auto inline-block h-2 w-2 rounded-full bg-noir-crimson" aria-hidden="true" />
         </header>

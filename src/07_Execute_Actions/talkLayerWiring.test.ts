@@ -245,7 +245,7 @@ test('App: one controller over the engine\'s host, with the raw router, the one 
   assert.match(made, /onSloane: \(text\) => setHeard\(\{ id: \+\+heardId, text \}\),/, 'a line typed to Sloane reaches her card as a heard one does')
   assert.match(made, /toast: \(title, body\) => e\.toast\(title, body\),/)
   assert.match(made, /micOpen: \(\) => mic\.open,/)
-  before(APP, "setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted'))", 'const talker = new TalkController({', 'built with Sloane\'s conversation, once the router stands')
+  before(APP, "setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', { self: sloaneIs }))", 'const talker = new TalkController({', 'built with Sloane\'s conversation, once the router stands')
   const think = between(APP, '        const peopleThink = (): boolean => {', '\n        }\n')
   assert.match(think, /if \(s\.provider === 'scripted' \|\| s\.provider === 'claude' \|\| s\.found === 'claude' \|\| pageCold\(\)\) return false/, 'never the cloud key, never the answer that loads a model')
   assert.match(think, /return !shared \|\| \(e\.profile\.gpuClass === 'discrete' && !e\.profile\.mobile && !e\.profile\.lite\)/, 'the page\'s or the app\'s model only on a discrete desktop')
@@ -280,7 +280,7 @@ test('App: the conversation goes with the city, disposed after unquiet() inside 
 
 test('App: Sloane holds her tongue while a conversation is open, the walk\'s card steps aside, and her card\'s visible condition is unchanged', () => {
   assert.match(APP, /const onSay = useCallback\(\(text: string\) => \{ if \(!talkingRef\.current && !checkingRef\.current\) void speaker\.speak\(text\) \}, \[speaker\]\)/, 'her text still shows; her voice waits')
-  assert.match(APP, /useMentor\(\{ active: mentored && veilDone && !walking && !talking, /, 'no nudge over a conversation')
+  assert.match(APP, /useMentor\(\{ active: mentored && veilDone && !walking && !talking && self\.first === 'yes', /, 'no nudge over a conversation, and none where Sloane speaks only when asked')
   assert.match(APP, /crowded=\{sloaneOpen \|\| talking\}/)
   assert.match(APP, /<Concierge\n\s*visible=\{veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null\}\n/, 'her chip stays through a conversation')
   assert.doesNotMatch(between(APP, '<Concierge\n', '/>'), /talkCtl|talking/, 'nothing of the conversation in her props')
@@ -326,4 +326,65 @@ test('the conversation\'s files open with the house header and say why they exis
     assert.doesNotMatch(src, /\bperform\b/i, rel)
     assert.doesNotMatch(src, /ring0Gate/, rel)
   }
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The town preview: a resident's name and what they are doing now (08_Swarm/resident.ts)
+
+test('engine: what a person is doing comes from the crowd\'s own codes copied beside the places, only once asked, and never from the people readings', () => {
+  const host = method(ENGINE, '  talkHost(): TalkHost {')
+  assert.match(host, /\n {6}hour: \(\) => this\.hours,\n {6}doing: \(row: number\) => this\.talkDoing\(row\),\n/, 'the host\'s last member')
+  const panicked = ENGINE.indexOf('  private panicked(')
+  for (const head of ['  private talkDoing(', '  private talkCodesCopy(']) {
+    assert.equal(ENGINE.split(head).length, 2, `${head} once`)
+    assert.ok(ENGINE.indexOf(head) > panicked, `${head} in the host's section`)
+    assert.ok(ENGINE.indexOf(head) < ENGINE.indexOf('  /** Rumble, the throttle trigger'), `${head} in the host's section`)
+  }
+  assert.match(ENGINE, /^ {2}private talkCodes: Float32Array \| null = null$/m, 'nothing kept until asked')
+  const doing = method(ENGINE, '  private talkDoing(row: number): { activity: number; room: string | null } | null {')
+  assert.match(doing, /\{\n {4}if \(this\.halted \|\| this\.disposed\) return null\n/, 'a stopped city knows nothing')
+  assert.match(doing, /this\.talkCodes \?\?= new Float32Array\(0\)/, 'the first call starts the copy')
+  assert.match(doing, /Number\.isInteger\(row\) && row > 0 && row < codes\.length && o \+ 2 < pose\.length/, 'a real row with a place')
+  assert.match(doing, /Number\.isFinite\(x \+ z\)/, 'someone with no place is nobody')
+  assert.match(doing, /activity === ACTIVITY\.working \? this\.rooms\.find\(\(r\) => insideRoom\(r, x, z\)\)\?\.kind \?\? null : null/, 'a room only for someone at a station')
+  assert.doesNotMatch(doing, /this\.people|for \(|sim\.send\(|performance\.now/, 'page copies alone: no loop over the crowd, no message, no clock')
+  const copy = ENGINE.slice(ENGINE.indexOf('if (s.crowdFrame && now - this.crowdCopiedAt >= CROWD_COPY_MS) {'), ENGINE.indexOf('this.crowdCopiedAt = now'))
+  assert.match(copy, /\n {8}if \(this\.talkCodes\) this\.talkCodesCopy\(frame, n\)\n/, 'at the pose copy\'s pace, and only once asked')
+  before(copy, 'this.people.observe(frame, n, s.simTime)', 'this.talkCodesCopy(frame, n)', 'after the readings, before the frame goes back')
+  assert.equal(count(ENGINE, /this\.talkCodesCopy\(/g), 1, 'copied in one place')
+  assert.equal(count(ENGINE, /this\.talkDoing\(/g), 1, 'asked through the host alone')
+  assert.doesNotMatch(FRAME, /talkDoing|talkCodes/, 'nothing of it in frame()')
+  const codes = method(ENGINE, '  private talkCodesCopy(frame: Float32Array, n: number): void {')
+  assert.match(codes, /if \(frame\.length < 3 \* 4 \* n\) return\n/, 'a short frame is left alone')
+  assert.match(codes, /for \(let i = 0, o = 8 \* n \+ 3; i < n; i\+\+, o \+= 4\) codes\[i\] = frame\[o\]/, 'the pose block\'s fourth float, as written')
+})
+
+test('App: the town switch is read once from the address and handed to the controller; the label and the panel take no prop of it', () => {
+  assert.equal(count(APP, /townPreview\(/g), 1, 'read once')
+  assert.match(APP, /^const town = townPreview\(new URLSearchParams\(window\.location\.search\)\)$/m, 'a constant of the page, not a value of a render: the effect that makes the controller reads it without a new dependency')
+  const made = between(APP, '        const talker = new TalkController({', '\n        })\n')
+  assert.match(made, /\n {10}micOpen: \(\) => mic\.open,\n {10}town,$/, 'the controller\'s last option')
+  const view = APP.slice(APP.indexOf('    <main ref={mainRef}'))
+  assert.doesNotMatch(between(view, '<TalkPanel\n', '/>'), /\btown\b/, 'the panel reads what is shown from the controller')
+  assert.doesNotMatch(between(view, '<TalkLabel ', '/>'), /\btown\b/, 'and so does the label')
+})
+
+test('TalkLayer: the label and the panel draw what the controller says is shown; the number is drawn only when there is one', () => {
+  const layer = read('./TalkLayer.tsx')
+  const code = layer.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  assert.match(code, /const shown = who \? ui\.shown : null\n/, 'the label')
+  assert.match(code, /const who = ui\.who, shown = ui\.shown\n {2}if \(!who \|\| !shown\) return null\n/, 'the panel')
+  assert.equal(count(code, /[^$]\{shown\.title\}/g), 2, 'the name: the label and the panel\'s head')
+  assert.equal(count(code, /[^$]\{shown\.line\}/g), 2, 'the line under it, in both')
+  assert.match(code, /aria-label=\{`Conversation with \$\{shown\.title\}`\}/)
+  assert.match(code, /\{l\.who === 'you' \? 'You' : <bdi>\{shown\.speaker\}<\/bdi>\}/, 'the transcript\'s speaker')
+  assert.match(code, /aria-label=\{`Say to \$\{shown\.speaker\}`\}/)
+  assert.doesNotMatch(code, /who\.(label|line|name)\b/, 'no word is drawn past what is shown')
+  assert.match(code, /\{shown\.number && <span className=\{`ms-1\.5 text-\[11px\] font-normal tracking-normal \$\{muted\}`\} data-talk="number">\{shown\.number\}<\/span>\}/, 'inside the head\'s own line, on its start side, and absent without a number')
+  assert.equal(count(code, /data-talk="number"/g), 1)
+  assert.match(code, /\}, \[talk, who, shown, ui\.turn, key\]\)/, 'the label is measured again when its words change')
+  assert.doesNotMatch(layer, /townPreview|resident\.ts|\btown\b(?! preview)/, 'the layer knows nothing of the switch')
+  assert.doesNotMatch(layer, /ResizeObserver\(.*\n.*shown/, 'no new observer')
+  assert.match(read('./announcer.ts'), /\$\{near\.label\} is close enough to talk to/, 'the screen reader\'s line reads the same label the chip does')
+  assert.match(read('./Hud.tsx'), /\btalk\.label\b/, 'and the chip draws that label')
 })

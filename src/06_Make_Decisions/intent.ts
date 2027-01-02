@@ -20,6 +20,7 @@
 import { formatClock } from '../01_Initialize_World/solar.ts'
 import { LITE_TIER, PEAK_TIER, TIERS, knobsOf } from '../05_Observe_Environment/governor.ts'
 import { scanWork, teamLabel, teamLines, teamNames, teamOf, type Span, type Team, type WorkScan } from './dispatch.ts'
+import { aboutSloane } from './sloaneAsk.ts'
 
 export type Control = 'time' | 'quality' | 'audio' | 'crowd' | 'cars' | 'district' | 'walk' | 'drive' | 'console' | 'controls' | 'dispatch'
 
@@ -531,6 +532,12 @@ function read(input: string, peak: boolean): Reading {
 /** `text` with the span blanked to spaces (the indexes of everything else stand). */
 const blankSpan = (s: string, sp: Span): string => `${s.slice(0, sp.index)}${' '.repeat(sp.length)}${s.slice(sp.index + sp.length)}`
 
+/** Whether words ask the city for something: a control, work, someone sent, a place a note points to, or harm. */
+function wishes(words: string): boolean {
+  const { hyps, work, unmapped, harm } = read(words, false)
+  return harm || hyps.length > 0 || work.kinds.length > 0 || work.count !== null || unmapped.some((u) => u.exists === true) || SEND.test(normalize(words))
+}
+
 /**
  * A goal never sets Peak: Sloane asks first (quality.peak), and the console's goal, which asks nothing, leaves the tier
  * alone. Peak turned down or doubted (PEAK_DOUBT outside the other things the goal asks for, a struck Peak, Peak passed
@@ -559,7 +566,12 @@ function analyze(input: string, scouts = false, chatting = false): Analysis {
       else { b.value = undefined; r.tags.add('peak-ask') }
     }
   }
-  const { hyps, tags, unmapped, harm, unsure, work } = r
+  const { hyps, tags, unmapped, unsure, work } = r
+  // What a person says to Sloane about Sloane is talk, whatever a word of it would set or leave unmapped ("who are you",
+  // "be brief", "only speak when I ask": sloaneAsk.ts), and so is a line that says someone is hurt, ill or having a hard
+  // time: they answer it themselves, and nobody is sent.
+  const about = aboutSloane(input, wishes)
+  const harm = r.harm && !about
   // Work the goal names is a team (dispatch.ts); with `scouts`, so is a goal nothing else maps to (never harm, never
   // "I don't know", never a goal without a word in it): the two scouts go, and the goal is no dead end.
   const named = work.kinds.length > 0 || work.count !== null
@@ -576,16 +588,16 @@ function analyze(input: string, scouts = false, chatting = false): Analysis {
   const said = normalize(input)
   const send = SEND.test(said)
   const only = !harm && worded && !send && !pointed && unmapped.length === 0 && talkOnly(said, unsure !== null)
-  if (only) { hyps.length = 0; tags.clear() }
+  if (only || about) { hyps.length = 0; tags.clear() }
   const question = (/\?\s*$/.test(input) || QUESTION.test(said)) && !REQUEST.test(said)
-  const chat = only || (!harm && !named && worded && !send && hyps.length === 0 && !pointed &&
+  const chat = only || about || (!harm && !named && worded && !send && hyps.length === 0 && !pointed &&
     (unmapped.length === 0 || (chatting && question)) && (chatting || (unsure === null && question)))
   const team = harm || chat ? null : named || (scouts && worded && hyps.length === 0 && unsure === null && !pointed) ? teamOf(work, input) : null
   if (team) mergeHyp(hyps, { control: 'dispatch', value: team.lanes.length, confidence: team.scouting ? 0.5 : work.count !== null ? 1 : 0.9, at: work.at, derived: false })
   hyps.sort((a, b) => b.confidence - a.confidence || a.at - b.at)
   const flag: Flag = harm ? 'harm' : hyps.length ? 'none' : chat ? 'chat' : unsure !== null ? 'unsure' : pointed ? 'pointed' : 'unmapped'
   // Work the goal names is the work: its "tasks" and "jobs" are not a wish for missions.
-  const notes = team && !team.scouting ? unmapped.filter((u) => u.chore !== true) : unmapped
+  const notes = about ? [] : team && !team.scouting ? unmapped.filter((u) => u.chore !== true) : unmapped
   return { hyps, tags, unmapped: notes, flag, team }
 }
 

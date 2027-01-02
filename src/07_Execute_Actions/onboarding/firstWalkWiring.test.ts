@@ -69,10 +69,10 @@ test('Sloane\'s row: the model she thinks with where one answers, else her defau
   // A model answering wins over her default model still on its way.
   assert.equal(sloaneOf(brain({ settled: true, brain: 'server', local: true, default: coming({}) })).text, 'Thinking with a model on this machine')
   // No model answering: her default model's progress while it comes, in whole percent.
-  assert.equal(sloaneOf(brain({ default: coming({}) })).text, 'Getting her model, 25%')
-  assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ step: 'keep', done: 399, total: 400 }) })).text, 'Keeping her model, 99%')
-  assert.equal(sloaneOf(brain({ default: coming({ done: 0, total: 0 }) })).text, 'Getting her model, 0%', 'nothing counted yet is 0, never NaN')
-  assert.equal(sloaneOf(brain({ default: coming({ from: 'native', state: 'checking', step: null, done: 3, total: 4 }) })).text, 'The app checks her model, 75%')
+  assert.equal(sloaneOf(brain({ default: coming({}) })).text, 'Getting a model, 25%')
+  assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ step: 'keep', done: 399, total: 400 }) })).text, 'Keeping a model, 99%')
+  assert.equal(sloaneOf(brain({ default: coming({ done: 0, total: 0 }) })).text, 'Getting a model, 0%', 'nothing counted yet is 0, never NaN')
+  assert.equal(sloaneOf(brain({ default: coming({ from: 'native', state: 'checking', step: null, done: 3, total: 4 }) })).text, 'The app checks the model, 75%')
   // Otherwise ready to plan, which is always true: the scripted planner answers, her model is kept, held or none.
   for (const state of ['kept', 'held', 'waiting', 'none'] as const) {
     assert.equal(sloaneOf(brain({ settled: true, brain: 'scripted', default: coming({ state, step: null }) })).text, 'Ready to plan', state)
@@ -350,7 +350,7 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /const strip = visible && foldable && slot !== null && createPortal\(\n\s+<>\n\s+<button\n/)
   // Beside the strip, a live region tells each new line, folded or open (the open card's line is then not one too),
   // and an unread line is in the strip's name; a fold that takes the focused card away gives the focus to the strip.
-  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{CONCIERGE_NAME\}: \{line\}<\/span>/)
+  assert.match(card, /<span className="sr-only" role="status" aria-live="polite" data-walk-told>\{SPEAKER\}: \{line\}<\/span>/)
   assert.match(card, /aria-live=\{foldable \? undefined : 'polite'\} data-walk-line>/)
   assert.match(card, /\$\{unread \? ` A new line from \$\{CONCIERGE_NAME\}\.` : ''\}/)
   assert.match(card, /if \(!document\.activeElement \|\| document\.activeElement === document\.body\) stripRef\.current\?\.focus\(\{ preventScroll: true \}\)/)

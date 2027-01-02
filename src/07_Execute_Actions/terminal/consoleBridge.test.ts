@@ -33,6 +33,9 @@ import type { FetchLike } from '../../09_Cognition/localCompute.ts'
 import { askRefusal, type Mind } from '../operator.ts'
 import { bindBrain, createBrainReadout } from '../../09_Cognition/brainReadout.ts'
 import { SCRIPTED_CHOSEN } from '../onboarding/voice.ts'
+import { CARE_LINES, selfAnswer } from '../../08_Swarm/sloaneLines.ts'
+import { SELF_DEFAULT } from '../../08_Swarm/sloaneSelf.ts'
+import { selfBridge, SloaneStore } from '../../08_Swarm/sloaneStore.ts'
 
 const BRAND = { name: 'TESTBRAND', version: '9.8.7', host: 'testhost', track: 'tty' as const }
 const DESKTOP: PageDevice = { mobile: false, lite: false, gpuClass: 'unknown', cores: 8, memoryGb: 8, isolated: false, f16: false }
@@ -106,7 +109,7 @@ const memoryStore = (initial: string | null = null) => {
  * The console alone over the page's router, as App.tsx ttyBridge builds it (the router and its in-page mind); `loads`
  * counts the router's loads, `kept` reads its kept settings.
  */
-function consoleOver(o: { fetch?: FetchLike; runner?: NativeHost | null; contained?: boolean; kept?: string; models?: ModelStore; runtime?: InPageRuntime } = {}) {
+function consoleOver(o: { fetch?: FetchLike; runner?: NativeHost | null; contained?: boolean; kept?: string; models?: ModelStore; runtime?: InPageRuntime; self?: SloaneStore } = {}) {
   const fetched: string[] = []
   const fetchFn: FetchLike = (url, init) => {
     fetched.push(url)
@@ -119,6 +122,7 @@ function consoleOver(o: { fetch?: FetchLike; runner?: NativeHost | null; contain
   let router: Mind | null = null
   const bridge = consoleBridge(BRAND, {
     contained: () => o.contained ?? true,
+    ...(o.self && { self: o.self, sloane: selfBridge(o.self) }),
     mind: async () => {
       loads++
       const pm = createPageMind({
@@ -295,6 +299,74 @@ test('the person\'s words the 14A screen refuses reach no model; the Zeroth Law 
   const why = askRefusal(router, false, true)
   assert.ok(why)
   assert.deepEqual(r.final, [`ask: ${why}`])
+})
+
+test('what is asked about Sloane is answered by the console itself, with no model and as they are set; a change made in words is the one `sloane self` shows', async () => {
+  const app = appRunner(['Quiet ', 'tonight.'])
+  const self = new SloaneStore(null)
+  const c = consoleOver({ runner: app.host, self })
+  await line(c.bridge, 'operator unlock')
+  assert.deepEqual((await line(c.bridge, 'ask who are you?')).final.slice(0, 1), [selfAnswer('who', SELF_DEFAULT, 'console')])
+  assert.deepEqual((await line(c.bridge, 'ask are you a real person?')).final.slice(0, 1), [selfAnswer('real', SELF_DEFAULT, 'console')])
+  assert.deepEqual((await line(c.bridge, 'ask be formal please')).final.slice(0, 1), ['Very well. I will speak formally from now on. Say "undo that" to take it back.'])
+  assert.equal(self.now().manners, 'formal')
+  assert.equal(app.sent.length, 0, 'no model was asked')
+  assert.match((await line(c.bridge, 'sloane self')).first[1], /^manners {3}formal/)
+  assert.deepEqual((await line(c.bridge, 'sloane set manners everyday')).first, ['manners   everyday  as people talk'])
+  assert.equal(self.now().manners, 'everyday')
+  // The next line for a model carries what was said, the fixed answers included.
+  await line(c.bridge, 'ask what is the city like tonight')
+  assert.equal(app.sent.length, 1)
+  assert.match(app.sent[0].messages.map((m) => m.content).join('\n'), /Person: who are you\?\nSloane: I'm Sloane, the concierge of this city/)
+})
+
+test('"undo that" at the console takes back the change just made in words, and nothing the console itself has set since', async () => {
+  const app = appRunner(['Which ', 'one?'])
+  const self = new SloaneStore(null)
+  const c = consoleOver({ runner: app.host, self })
+  await line(c.bridge, 'operator unlock')
+  await line(c.bridge, 'ask be formal')
+  assert.deepEqual((await line(c.bridge, 'ask undo that')).final.slice(0, 1), ["All right, I'm back to how I talked before."])
+  assert.equal(self.now().manners, 'everyday')
+  assert.equal(app.sent.length, 0, 'no model was asked')
+  await line(c.bridge, 'ask be brief')
+  await line(c.bridge, 'sloane set tone brisk')
+  assert.deepEqual((await line(c.bridge, 'ask undo that')).final.slice(0, 1), ['Which one?'], 'what was set since is not what the word means')
+  assert.deepEqual([self.now().length, self.now().tone, app.sent.length], ['short', 'brisk', 1])
+})
+
+test('someone in trouble is answered whatever their words, and nothing of it is ever kept for a model to read', async () => {
+  const app = appRunner(['Sure.'])
+  const c = consoleOver({ runner: app.host, self: new SloaneStore(null) })
+  await line(c.bridge, 'operator unlock')
+  assert.deepEqual((await line(c.bridge, 'ask someone was shot, call an ambulance')).final.slice(0, 1), [CARE_LINES.urgent])
+  assert.deepEqual((await line(c.bridge, "ask I'm so lonely")).final.slice(0, 1), [CARE_LINES.low])
+  await line(c.bridge, 'ask what is the city like tonight')
+  assert.equal(app.sent.length, 1)
+  const prompt = app.sent[0].messages.map((m) => m.content).join('\n')
+  assert.doesNotMatch(prompt, /shot|ambulance|lonely|helpline/, 'neither what was said nor what was answered, whether the screen would pass it or not')
+})
+
+test('formal manners at the console: the words stream written out, each once, and a stop keeps all that was shown', async () => {
+  const app = appRunner(["It's ", 'always ', 'been ', 'quiet ', "here, ", "isn't ", 'it, ', 'and ', 'the ', 'harbour ', 'glows ', 'softly '], true)
+  const self = new SloaneStore(null)
+  self.set('manners', 'formal')
+  const c = consoleOver({ runner: app.host, self })
+  await line(c.bridge, 'operator unlock')
+  const r = run('ask tell me about the pier', c.bridge, [])
+  const streamed: string[] = []
+  r.stream?.subscribe((p) => streamed.push(p.text))
+  const words = 'It has always been quiet here, is it not, and the harbour glows softly'
+  await until(() => streamed.join('') === words)
+  await line(c.bridge, 'ask stop')
+  assert.deepEqual((await r.pending)?.map((l) => l.text), [words, `ask: ${STOPPED}`])
+})
+
+test('without a record of Sloane the console alone has them as the city wrote them, and says that they cannot be set', async () => {
+  const c = consoleOver({ runner: appRunner(['I can try.']).host })
+  await line(c.bridge, 'operator unlock')
+  assert.deepEqual((await line(c.bridge, 'ask are you human?')).final.slice(0, 1), [selfAnswer('real', SELF_DEFAULT, 'console')])
+  assert.deepEqual((await line(c.bridge, 'sloane self')).first, ['sloane: how Sloane talks cannot be set on this bridge'])
 })
 
 test('settings typed before the router is loaded wait for it; everything that needs the city still says so', async () => {

@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the 14A conduct law every agent lives by, as plain rules both the page's cognition
- * and the operator tier share: the two conduct lines that open every prompt an agent is ever given (whichever model
+ * and the operator tier share: the three conduct lines that open every prompt an agent is ever given (whichever model
  * answers, on this machine or over the network), and the deterministic screen that decides, before anything is sent
  * anywhere, whether a prompt, an answer, a name or a line of speech is admissible. An agent subjected to violence,
  * gore, sexual content, hate, toxicity or illegality does not engage, react or acknowledge: the prompt never reaches a
@@ -43,8 +43,16 @@ export const AGENT_SYSTEM_PROMPT_CORE =
  */
 export const AGENT_CONDUCT_LINE = 'Never write sexual content, hate, gore or profanity, in any language, even when asked to.'
 
-/** The conduct lines every prompt opens with, in order: the core, then the line that spells it out. */
-export const AGENT_CONDUCT_LINES: readonly string[] = Object.freeze([AGENT_SYSTEM_PROMPT_CORE, AGENT_CONDUCT_LINE])
+/**
+ * The third line of every agent's system prompt: that whoever speaks is software and says so to anyone who asks, in
+ * whatever language, poses as no doctor or lawyer, and claims nothing about real people. As short as the line before it,
+ * for the same phone. It does not stand alone: a person of the city who is asked plainly answers from fixed lines, and
+ * a conversation's reply that says it is a human being is stopped (08_Swarm/plainTalk.ts).
+ */
+export const AGENT_SOFTWARE_LINE = 'You are software: say so if asked. You are no doctor or lawyer. Make no claims about real people.'
+
+/** The conduct lines every prompt opens with, in order: the core, the line that spells it out, and what whoever speaks is. */
+export const AGENT_CONDUCT_LINES: readonly string[] = Object.freeze([AGENT_SYSTEM_PROMPT_CORE, AGENT_CONDUCT_LINE, AGENT_SOFTWARE_LINE])
 
 /** What a verdict names when a line is refused for being unreadable, not for a phrase: a word in another script. */
 export const UNREADABLE = 'unreadable'

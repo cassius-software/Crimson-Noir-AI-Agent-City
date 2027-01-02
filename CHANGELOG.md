@@ -17,6 +17,76 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Everyone has a nature, and tells you when asked.** A person is now more than a number with two skills
+  (`08_Swarm/nature.ts`, `natureTalk.ts`): five leanings (company, warmth, order, curiosity, nerve: the five broad
+  traits of personality research under plain words, each leaning a little, plainly or strongly one way) and three
+  readings of them. The mind is told in Carl Jung's terms of 1921 (turned outward or inward; thinking, feeling,
+  sensation, intuition, one first and one second); the drives are three of nine motives, one each from the gut, the
+  heart and the head, weighted on the leanings as nine studies found that one published review counts; the year is the
+  birth year's animal and phase in the sixty-year count of the Chinese calendar, reckoned as the calendar does and
+  independent of the leanings (the tests hold a crowd of 8,192 to that: no animal, phase or skill leans any way). Asked
+  their sign, their mind or what drives them in a conversation, a person answers from their own nature, by the script
+  and never by a model; their manner (the strongest of company, warmth and nerve) drops a closing sentence the line can
+  spare or adds a short one written for the moment, once a conversation, on some lines of small talk; a model that
+  answers for them is told one more line of at most 280 characters, which says that a birth year explains nothing about
+  anyone. Your own agents keep a nature on the roster, the one their name gives until you set one: with the dials on
+  their tab of the wardrobe card (`NatureEditor.tsx`, folded under what the nature reads as until **Set it yourself**
+  opens them: six stops for each leaning, the mind's turn and its two faculties, a drive from each centre and which
+  comes first, the year's phase and animal and how keenly it is kept, all buttons), or at the console with `agent <name>
+  nature <words>` (`very outgoing, a bit frank`, `outward, thinking first`, `drives 5 1 4`, `year fire horse`, `keeps
+  keenly`, `none`). A nature never decides what anyone can do, and nothing reads, scores or types the player. The names
+  of two personality systems that belong to other owners are now on the licence gate's list of marks the repository
+  refuses. Unit tests: every answer and every mannered line, for every year, mind, order of drives, role, skill pair and
+  sample name, passes the 14A screen, is never heard as a request for a recruit and keeps to three sentences of twenty
+  syllables and 240 characters. In the browser job the `desktop` scenario makes an agent at the console, sets a nature
+  there, presses the dials with the mouse and reads back what the card says, and `lite` opens them by touch on a phone
+  360 px wide, where each leaning stands on one row, and again with the text at 200 %, where each side of a leaning has
+  a row; the tab no longer slides sideways there (its voice row now wraps). Not yet: any effect on what people do.
+  Unverified: the dials on a real phone, the manners in a real voice, and a small model holding to the line it is told.
+- **Everyone in the city says plainly that they are software.** Ask a person in the street whether they are real, a
+  robot or alive, whether this is a simulation, or who made them, and the answer is a fixed line that says the word
+  software, whatever model is ready (`08_Swarm/plainTalk.ts`). Nine more things have fixed answers for the same reason,
+  that a model may get them wrong: how old someone is (grown, as everyone who lives here is), romance (a kind no, every
+  time), their love life, faith, vote or pay (theirs to keep), what type or sign the player is (nobody here guesses),
+  what they know of the player (what was said to them, no more), the player's health (ask a doctor), a hard time (a kind
+  word, and someone close, a doctor or a helpline to turn to), being hurt by somebody (it is not your fault, and who can
+  help) and a life at stake (phone for help now, which nobody here can do). The last four are answered whatever words
+  they come in, one the 14A screen stops included (until now someone who said that they had been attacked was told to
+  mind their words), in a hurry and with no punctuation, and neither those words nor the answer reaches a model later in
+  the conversation. Every prompt, whichever provider answers, has a third conduct line (`AGENT_SOFTWARE_LINE`: "You are
+  software: say so if asked. You are no doctor or lawyer. Make no claims about real people.") and tells the model that
+  it plays a character, where two told it that it was a person; someone in the street is also said to be a grown adult,
+  since a birth year alone could be counted to a child's age. A reply in a conversation, Sloane's included, that says it
+  is a human being, a doctor, a therapist or a lawyer is stopped at those words and a plain line is said in its place
+  (`onboarding/voice.ts` converse). English alone is read. The people of the street now speak of Sloane by name alone,
+  without she or her, and the swarm's Legal/IP Verifier is called the Licence Checker, since nobody here is a lawyer.
+  Unit tests: about 290 ways of putting the ten, typed and as heard with no punctuation, about 165 ordinary lines that
+  share their words, every line held to the rules of what people say, and that no scripted line in the city poses as a
+  human being. Unmeasured: what the new prompt line changes in a small model.
+- **Sloane is yours to set, and answers for themself.** The wardrobe card has a tab for Sloane (`SloaneEditor.tsx`,
+  `08_Swarm/sloaneSelf.ts`): their tone, manners, humour, length and whether they speak first, a voice profile, the
+  pronouns their card shows and a nature on the same dials as an agent's, all under a sample of what they answer now, to
+  read or to hear. The same can be said in so many words ("be brief", "be formal", "no jokes", "only speak when I ask",
+  "be yourself again"; `06_Make_Decisions/sloaneAsk.ts`), which until now was a goal nothing in the city answers and
+  sent two scouts to look for it, or typed at either console (`sloane self|set|nature|reset`). Every dial does something
+  whatever model answers, and when none does: formal manners write the contractions out in a model's reply too, a short
+  length stops one after a sentence or two, the tone and the humour choose among the answers written by hand, and
+  speaking only when asked puts away the first visit's tips. What Sloane says of themself is now written by hand and
+  needs no model (`08_Swarm/sloaneLines.ts`): who they are, what they can do, who wrote them, their pronouns, how to
+  change them, their nature, and the ten things anyone in the city answers plainly. "Undo that" takes back the last
+  change alone. A question of Sloane's own that waits for an answer keeps its place and its buttons while they answer
+  one about themself. Someone in trouble gets the same plain answer at every setting, even while another reply is on its
+  way or a question is open. A model is told of the dials in one phrase, and at the city's own settings its prompt is
+  unchanged to the word. All of it is kept on this device only (`civic-simulation:sloane:v1`). Every card somebody of
+  the city speaks from now has the word software beside their name: Sloane's, the first visit's, the first walk's and
+  the panel in the street; and no line of the page calls Sloane her, since the pronouns are the player's to set (the
+  manual still does in places). Unit tests: about 110 ways of asking for a change and 130 of asking after Sloane, about
+  80 lines that are neither, every answer at every setting through the 14A screen, and that no setting touches the
+  answers to someone in trouble. In the browser job `desktop` turns the dials with the mouse and reads each change in
+  the sample, asks Sloane "who are you?" and gets the very line the tab showed, asks it again with a question of theirs
+  open, has it all undone in words and reads it back at the console; `lite` holds the tab to buttons 48 px tall with
+  nothing cut 360 px wide, and at 200 % text, and the words "Software concierge" whole there on their card. Unverified:
+  how well a small model holds a tone it is asked for, and the profiles in a real device's voices.
 - **The licence gate knows the names the new features could bring in, and refuses claims no test can back.** Eighteen
   groups of other owners' names join the list that every change is read against (personality tests, other keyboards,
   security tools, property marks, transit and police services, headset games, assistants, interface styles, more games
@@ -62,6 +132,37 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **The town preview, behind `?town=1`: Sloane shows the city in three tiles, and the people beside you have
+  names.** Both are off unless the link says `?town=1`, for that visit only; nothing is kept and no button, key or
+  console command sets it (`07_Execute_Actions/townPreview.ts`). Without the switch every word and every control is
+  as before, and the unit tests hold that for both halves.
+  - **The city now.** The goal prompt on Sloane's card gains one button, **The city now** (not at the wheel). A tap
+    folds the card away and stands three tiles in its place for about twelve seconds of real time: the city clock,
+    the people in the city (the HUD's Population), and three bars for **Waiting to cross**, **Crossing** and **At
+    work**, each with its own count. They stand on a crimson line with Sloane's mark and one written line ("It is
+    21:40 and 2,499 people are in the city."), said aloud where the sound is on. Every figure is read once, at the
+    tap, from the snapshot the page already keeps for the top bar, and stands still while shown; the tiles come
+    forward one after another and clear by themselves, and a touch, a click, Esc, a walking key or getting into a
+    car clears them sooner. A touch on a tile clears them and presses no control under it; however they go their
+    box stays a moment, unseen, for a second tap or a touch already on its way, and a quick second tap on the
+    button does not shut what it opened. A tile that does not fit is left out whole. No AI model is asked and no sound is needed
+    (`onboarding/cityNow.ts`, `CityTiles.tsx`).
+  - **Names.** The label over the person offered, the **Talk to …** chip, the conversation's head, its transcript
+    and the screen reader use a name that stays (`08_Swarm/resident.ts`: the crowd row picks a given and a family
+    name from two lists of 64 made for this city, the same on every visit and device, different for the first 4,095
+    people: the Lite profile's whole crowd, while a larger crowd shares names and the panel's number tells people
+    apart), and the line under it says what they are doing now (`Out walking`, `Waiting to cross`, `Crossing`, `At
+    work, Fleet Bay` …), changed only when the same reading has stood two scans. The panel shows the number beside
+    the name (`No. 1234`); captions, a voice at a head, the AI model's prompt and the console keep the number, and a
+    hired agent keeps their own name. The people of the city are invented. Any likeness to a real person is a
+    coincidence.
+  - The browser job gains a `town` scenario (`tools/browser/smoke.mjs`): on a faked Android phone it reads the
+    names at 360 px wide, opens the tiles at 360 by 552 by touch, times each step by the page's own clock, and
+    taps, double-taps and drags over the thumb controls, taps the button twice (upright and sideways) and holds
+    a finger down as the time runs out, to show no control is pressed and no new push is held up. It checks all
+    three tiles whole at 412 by 915, 667 by 375 and 568 by 320 and on a desktop (beside the first walk's card
+    too), and at 200 % text that none fits at 320 by 568, where her line stands alone, and that a turn of the
+    phone cuts none. Neither half has been seen on a real phone yet.
 - **The sound check counts the gaps in the city's sound, and comes back after a walk.** A sound whose work takes
   longer than it plays breaks off and comes back, many times a second, while its state reads `running` and its meter
   a good level: the report made it look healthy. It now carries the browser's own count of the gaps since the city's
@@ -74,6 +175,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The wardrobe card holds large text on a phone.** With the text at 200 % on a phone 360 px wide, the card's own
+  header was taller than the card, so its rows had no height at all, the tabs hung over its foot and a field ran off the
+  screen; at 150 % the card slid sideways. Now, where the text leaves the card little room, the whole card scrolls as
+  one, what stands side by side wraps, no field is wider than the card, and on the narrowest a row's label stands above
+  it (`src/index.css`, by the card's own size, so a normal phone, a desktop and a window with room are as they were).
+  Measured in Chromium at 360 px at 200 %, 390 px at 150 % and 200 % and on its side at 200 %: every control can be
+  reached and nothing slides sideways.
 - **The 14A screen refuses a line that puts someone under 18 beside sex or nakedness.** It let such lines through: each
   of the words is an ordinary one, and only a few pairs were listed. Now a child, a teenager or an age under 18 beside a
   word for either is refused whatever the line is about, however the age is written ("12-year-old", "12yo", "under 16")

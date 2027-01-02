@@ -8,7 +8,7 @@
  * through a gateway on it; the audio is placed at the player's own head by the soundscape, so Sloane is in the
  * earbuds, not on the street), else the browser's own speech synthesis in one of its offline voices only (a voice the
  * browser would fetch from a network service is never used: the page is air-gapped), shaped by Sloane's voice profile
- * (08_Swarm/roster.ts `velvet`). Neither tier is a neural voice bundled with the page: the page carries no model, so
+ * (08_Swarm/roster.ts: `velvet`, until the player picks another, 08_Swarm/sloaneStore.ts). Neither tier is a neural voice bundled with the page: the page carries no model, so
  * the browser tier sounds like the operating system's voices and no better, and says so in the console (`sloane`).
  * Sloane speaks only while the city's sound is on and the switch is on (kept between visits); nothing is said while
  * the sound is off, and a line stops the moment the next one starts or its signal aborts. Pure where it can be: the
@@ -204,8 +204,13 @@ export interface SpeakerOptions {
   sound(): boolean
   /** The operator's voice and the soundscape that places it, once the city is up; null before, or with no engine. */
   source?(): { voice: Voice; out: ConciergeOut } | null
+  /** The voice profile Sloane is heard in now, by name (08_Swarm/sloaneStore.ts), read at every line; `velvet` without one. */
+  profile?(): string
   store?: KeyStore | null
 }
+
+/** The profile the city gave Sloane. */
+const OWN_PROFILE: VoiceProfile = voiceProfile(CONCIERGE_PROFILE)!
 
 /**
  * Sloane's mouth on the page: `speak` says a line in the best tier available, `person` says a line for someone in
@@ -215,6 +220,7 @@ export class ConciergeSpeaker {
   readonly #env: SynthEnv
   readonly #sound: () => boolean
   readonly #source: () => { voice: Voice; out: ConciergeOut } | null
+  readonly #profile: () => string
   readonly #store: KeyStore | null | undefined
   #settings: ConciergeSettings
   /** Cuts the line being said. */
@@ -234,11 +240,14 @@ export class ConciergeSpeaker {
     this.#env = o.env
     this.#sound = o.sound
     this.#source = o.source ?? (() => null)
+    this.#profile = o.profile ?? (() => CONCIERGE_PROFILE)
     this.#store = o.store
     this.#settings = loadConciergeSettings(o.store === undefined ? browserStore() : o.store)
   }
 
   settings(): ConciergeSettings { return this.#settings }
+  /** The voice profile Sloane is heard in now. */
+  profile(): VoiceProfile { return voiceProfile(this.#profile()) ?? OWN_PROFILE }
   get lastTier(): Tier { return this.#last }
   /** Whether a line is being said aloud now (either tier). */
   get speaking(): boolean { return this.#aloud > 0 }
@@ -280,20 +289,24 @@ export class ConciergeSpeaker {
   /** The browser's offline voices, by name. */
   browserVoices(): string[] { return offlineVoices(this.#env.synth?.getVoices() ?? []).map((v) => v.name) }
 
-  /** The tier a line would take now. */
-  tier(): Tier {
+  /** The tier a line would take now; `asked`: the visitor asked to hear it, so Sloane's switch does not apply. */
+  tier(asked = false): Tier {
     const src = this.#source()
     const providerVoice = src?.voice.settings().voice ?? null
-    return tierFor({ sound: this.#sound(), on: this.#settings.on, providerVoice, placed: src !== null, browserVoices: this.browserVoices().length })
+    return tierFor({ sound: this.#sound(), on: asked || this.#settings.on, providerVoice, placed: src !== null, browserVoices: this.browserVoices().length })
   }
 
-  /** Says `text` (cutting any line still being said) and resolves with the tier that said it, when it has ended, was cut, or could not be said. */
-  async speak(text: string, signal?: AbortSignal): Promise<Tier> {
+  /**
+   * Says `text` (cutting any line still being said) and resolves with the tier that said it, when it has ended, was cut,
+   * or could not be said. `asked`: the visitor asked to hear it (the wardrobe card's Hear button on Sloane's tab), so
+   * Sloane's switch does not apply.
+   */
+  async speak(text: string, signal?: AbortSignal, asked = false): Promise<Tier> {
     this.stop()
     const cuts = this.#cuts
     const line = text.replace(/\s+/g, ' ').trim()
     if (!line || signal?.aborted) return 'silent'
-    let tier = this.tier()
+    let tier = this.tier(asked)
     if (tier === 'silent') {
       this.#last = 'silent'
       return 'silent'
@@ -309,7 +322,7 @@ export class ConciergeSpeaker {
           // cut on the way (the next line, an abort) is not said at all, nor one whose sound went off meanwhile (the
           // soundscape refusing to decode is often why the provider failed).
           if (signal?.aborted || cuts !== this.#cuts) return 'silent'
-          tier = this.#sound() && this.#settings.on && this.browserVoices().length ? 'browser' : 'silent'
+          tier = this.#sound() && (asked || this.#settings.on) && this.browserVoices().length ? 'browser' : 'silent'
         }
       }
       if (tier === 'browser') {
@@ -357,7 +370,7 @@ export class ConciergeSpeaker {
    * sound must be on and Sloane's own switch does not apply, because the switch is hers alone. The tiers: a hired
    * agent's own provider voice (`v.provider`) played through `v.out` at their head, when the provider is up; else a
    * browser offline voice of their own (personVoice by `v.pick`, never Sloane's while there is another), shaped by
-   * `v.profile`, at `v.volume`, with `v.caption` told as it starts and ends; else silent, and the text on screen
+   * `v.profile` (or, while Sloane is heard in that one, by the profile the city gave Sloane), at `v.volume`, with `v.caption` told as it starts and ends; else silent, and the text on screen
    * carries everything. A provider that fails hands the line to the browser voice, unless it was cut on the way.
    * Resolves with the tier that said it, when it has ended, was cut, or could not be said.
    */
@@ -389,7 +402,7 @@ export class ConciergeSpeaker {
         caption(true)
       }
       try {
-        await this.#browser(line, signal, v.profile, start, v.pick, v.volume)
+        await this.#browser(line, signal, v.profile.name === this.profile().name ? OWN_PROFILE : v.profile, start, v.pick, v.volume)
       } finally {
         if (shown) caption(false)
       }
@@ -461,7 +474,7 @@ export class ConciergeSpeaker {
    * Says `line` in a browser offline voice: Sloane's (her preference, or the first), or with `pick` a person's own
    * (personVoice, never hers while there is another); `volume` is written only when given.
    */
-  #browser(line: string, signal?: AbortSignal, profile: VoiceProfile | null = voiceProfile(CONCIERGE_PROFILE), onAir: () => void = () => {}, pick?: number, volume?: number): Promise<void> {
+  #browser(line: string, signal?: AbortSignal, profile: VoiceProfile | null = this.profile(), onAir: () => void = () => {}, pick?: number, volume?: number): Promise<void> {
     const { synth, Utterance } = this.#env
     if (!synth || !Utterance) return Promise.resolve()
     return new Promise<void>((resolve) => {
@@ -509,7 +522,7 @@ export function conciergeBridge(speaker: ConciergeSpeaker): ConciergeBridge {
         `switch    ${s.on ? 'on' : 'off'}  (sloane on|off)`,
         `tier      ${tierLine(speaker.tier())}`,
         `voice     ${s.voice ?? 'the first offline voice'}${voices.length ? `  (sloane voice <name>; ${voices.length} offline voice${voices.length === 1 ? '' : 's'}: sloane voices)` : '  (this browser has no offline voice)'}`,
-        `profile   ${CONCIERGE_PROFILE}: ${voiceProfile(CONCIERGE_PROFILE)?.blurb ?? ''}`,
+        `profile   ${speaker.profile().name}: ${speaker.profile().blurb}`,
       ]
     },
     on: (on: boolean): string => (speaker.setOn(on) ? 'on: Sloane speaks while the sound is on' : 'off: Sloane is text on the card'),

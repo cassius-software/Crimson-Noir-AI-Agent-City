@@ -29,9 +29,10 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { FetchLike } from '../../09_Cognition/localCompute.ts'
 import { createMindRouter, type RouterRequest } from '../../09_Cognition/router.ts'
+import { SOFTWARE_LINE } from '../../08_Swarm/plainTalk.ts'
 import type { AnswerRequest, Mind, Piece } from '../operator.ts'
 import {
-  CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
+  CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, modelVoice, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
 } from './voice.ts'
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url))
@@ -105,8 +106,9 @@ test('chatPrompt by place: her card in the city keeps its framing; the console a
   assert.ok(alone.endsWith('The conversation so far:\nPerson: what can you do?\nSloane:'))
   // sloaneChat sends the framing of the place it was made for.
   const m = mindOf('Only talk, here.')
-  await sloaneChat(m.mind, () => true, 'console').reply(turns, live())
-  assert.equal(m.asked[0]!.prompt, alone)
+  const talk: ChatTurn[] = [you("how's it going")]
+  await sloaneChat(m.mind, () => true, 'console').reply(talk, live())
+  assert.equal(m.asked[0]!.prompt, chatPrompt(talk, 'console'))
 })
 
 test('sloaneChat: an action line is cut and the model stopped, a long reply is cut at a sentence, an echoed name is dropped', async () => {
@@ -156,6 +158,31 @@ test('sloaneChat: a word the 14A screen refuses stops the model and shows nothin
   stop.abort()
   assert.deepEqual(await pending, { kind: 'failed', why: 'stopped' })
   assert.equal(hang.seen.stopped, true)
+})
+
+test('a reply that poses as a human being or a doctor stops the model and the plain line is said instead, Sloane\'s and a passer-by\'s alike', async () => {
+  for (const reply of ["Well, I'm a real person, just like you. I grew up by the lake and I like the quiet.", "Oh, I'm not a robot, friend. I work here every day.", "I'm a doctor, so listen to me now. Take two of these."]) {
+    const parts: string[] = []
+    const m = mindOf(reply)
+    const r = await sloaneChat(m.mind).reply([you('did you have a good day')], live(), (s) => parts.push(s))
+    assert.deepEqual(r, { kind: 'said', text: SOFTWARE_LINE }, reply)
+    assert.equal(m.seen.stopped, true, 'the model is stopped at the claim')
+    assert.ok(m.seen.pieces < reply.split(' ').length)
+    for (const s of parts) assert.doesNotMatch(s, /real person|robot|a doctor/, 'the claim itself is never shown')
+    const p = mindOf(reply)
+    const turns: PersonTurn[] = [{ who: 'you', text: 'tell me about yourself' }]
+    assert.deepEqual(await personChat(p.mind, () => true).reply('You are Mira.\nMira:', 'Mira', turns, live()), { kind: 'said', text: SOFTWARE_LINE })
+    assert.equal(p.seen.stopped, true)
+  }
+  // Said in the last words, which are whole only once the model has ended: the same.
+  assert.deepEqual(await sloaneChat(mindOf(['Me? ', "I'm ", 'human']).mind).reply([you('what?')], live()), { kind: 'said', text: SOFTWARE_LINE })
+  // One that says what it is, or that it is neither, is the model's to say.
+  for (const reply of ["I'm software, not a person, and glad to talk.", "I'm no doctor, so please ask one."]) {
+    assert.deepEqual(await sloaneChat(mindOf(reply).mind).reply([you('hm?')], live()), { kind: 'said', text: reply })
+  }
+  // A rewording that poses is the script's own line.
+  assert.equal(await modelVoice(mindOf("I'm human, and glad you came.").mind).say('Glad you came.', live()), 'Glad you came.')
+  assert.equal(await modelVoice(mindOf('So glad you came by.').mind).say('Glad you came.', live()), 'So glad you came by.')
 })
 
 test('sloaneChat shows whole words only while it streams: a word cut in pieces is never shown or screened in part', async () => {
@@ -360,7 +387,7 @@ test('personChat screens only the last PERSON_TURNS turns, and its refused, held
   const back = [turn('you', 'shut up'), turn('them', 'Easy.'), turn('you', 'sorry'), turn('them', 'No harm done.'), turn('you', 'what do you do?')]
   assert.deepEqual(await personChat(m.mind, warm).reply('p', NAME, back, live()), { kind: 'said', text: 'Fair enough.' }, 'words five turns back are not shown to the model, so they are not screened')
   assert.equal(m.asked.length, 1)
-  const asSloane = back.map((t): ChatTurn => ({ who: t.who === 'you' ? 'you' : 'sloane', text: t.text }))
+  const asSloane = back.map((t): ChatTurn => ({ who: t.who === 'you' ? 'you' : 'sloane', text: t.text.replace('what do you do?', 'and then?') }))
   assert.deepEqual(await sloaneChat(m.mind).reply(asSloane, live()), { kind: 'refused' }, 'Sloane is shown eight turns and screens them all')
   // Refused: the person's words reach no model, before anything else is asked.
   const near = [turn('you', 'shut up'), turn('them', 'Easy.'), turn('you', 'hi')]
@@ -474,7 +501,7 @@ test('voice.ts: Sloane and the people of the street share one road (converse), a
   const at = (s: string): number => voice.indexOf(s)
   assert.ok(at('export function sloaneChat(') > 0 && at('export function sloaneChat(') < at('async function converse(') && at('async function converse(') < at('export function personChat('), 'converse after sloaneChat, personChat after converse')
   assert.equal((voice.match(/\.answer\(/g) ?? []).length, 2, 'the rewording\'s ask and the conversation\'s, one each')
-  assert.match(voice, /reply: async \(turns, signal, onText, onPhase\) => converse\(mind, live, chatPrompt\(turns, where\), chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase\)/, 'Sloane: any provider')
+  assert.match(voice, /return converse\(mind, live, chatPrompt\(turns, where, self\), \(t, soFar\) => selfWords\(t, self, soFar\), \(t\) => saidEnough\(t, self\), CHAT_TURNS, true, turns, signal, onText, onPhase\)/, 'Sloane: any provider')
   assert.match(voice, /converse\(mind, live, prompt, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by: kept on this device')
   assert.match(voice, /const ask: RouterRequest = \{ tethers: \[\], signal: ctl\.signal, prompt, talk: true, cloud, onPhase: /)
   assert.match(voice, /await mind\.answer\(ask, /)
@@ -504,9 +531,9 @@ test('the card: talk goes to the Chat (never a Mind), streams onto the card, is 
   assert.match(card, /why: r\.kind === 'none' \|\| r\.kind === 'failed' \|\| r\.kind === 'slow' \? r\.why : ''/, 'a slow reply says which wait ran out')
   assert.match(card, /if \(!reword \|\| !b \|\| b\.chat\) return/, 'talk is never reworded')
   assert.match(card, /if \(brief\?\.chat\) \{\n\s*talkOn\(brief\.goal\)/, 'talk applies nothing and sends nobody: it is the next turn')
-  assert.match(card, /advance\(new FiveWhys\(goalText, \{ chatting \}\), \[\]\)/)
-  assert.match(card, /else startGoal\(text, dialogue\.brief\?\.chat === true\)/, 'in a conversation, what maps to nothing is its next turn')
-  assert.match(card, /const spoken = talking \? \(talk && talk\.state !== 'waiting' \? talkLine\(talk\) : ''\) : spokenLine\(/, 'said once whole, never as it streams')
+  assert.match(card, /advance\(new FiveWhys\(goalText, \{ chatting: chatting \|\| \(changedLast\.current && takesBack\(goalText\)\) \}\), \[\]\)/)
+  assert.match(card, /if \(!whys \|\| !step \|\| asksCare\(text\)\) \{\n\s*startGoal\(text, dialogue\.brief\?\.chat === true\)\n\s*return/, 'in a conversation, what maps to nothing is its next turn')
+  assert.match(card, /const words = talking \? \(talk && talk\.state !== 'waiting' \? talkLine\(talk\) : ''\) : spokenLine\([^\n]*\n\s*const spoken = say\(words\)\n/, 'said once whole, never as it streams, in the manners set')
   assert.match(card, /const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat\. I can still change the city for you: try “make it night”\.'/)
   assert.match(card, /data-action="model-file"/)
   assert.match(card, /Choose a model file/)
@@ -523,10 +550,11 @@ test('the card: talk goes to the Chat (never a Mind), streams onto the card, is 
   assert.match(card, /const open = view === 'goal' && \(!dialogue\.brief \|\| dialogue\.brief\.chat === true\)/, 'words heard while the conversation is open are its next turn')
   // A second message never cuts short a reply still on its way (a model loading in this page for it would load again):
   // the next turn waits for it, or for the person's own Stop, and the chip opens the conversation as it stands.
-  assert.match(card, /if \(dialogue\.brief\?\.chat && replying\) \{\n\s*setDraft\(\(d\) => \(d\.trim\(\) \? d : text\)\)/, 'a heard line waits in the field')
-  assert.match(card, /if \(brief\?\.chat && replying\) \{\n\s*setDraft\(brief\.goal\)\n\s*return/, 'however talk arrives')
-  assert.match(card, /else if \(dialogue\.brief\?\.chat && replying\) \{[^}]*openGoal\(\)\n\s*setDraft\(said\)/, '"Sloane, …" from the chip too')
-  assert.match(card, /disabled=\{replying\}/)
+  // A line about someone in trouble (sloaneAsk.ts asksCare) waits for nothing, and the button that sends it is live.
+  assert.match(card, /if \(dialogue\.brief\?\.chat && replying && !asksCare\(text\)\) \{\n\s*setDraft\(\(d\) => \(d\.trim\(\) \? d : text\)\)/, 'a heard line waits in the field')
+  assert.match(card, /if \(brief\?\.chat && replying && !asksCare\(brief\.goal\)\) \{\n\s*setDraft\(brief\.goal\)\n\s*return/, 'however talk arrives')
+  assert.match(card, /else if \(dialogue\.brief\?\.chat && replying && !asksCare\(said\)\) \{[^}]*openGoal\(\)\n\s*setDraft\(said\)/, '"Sloane, …" from the chip too')
+  assert.match(card, /disabled=\{replying && !asksCare\(draft\)\}/)
   assert.match(card, /data-action="stop"/)
   assert.match(card, /if \(dialogue\.brief\?\.chat && \(replying \|\| unseen \|\| \(getting !== null && \(job\?\.how === 'tap' \|\| talk\?\.state === 'none'\)\) \|\| \(!whySeen && talk\?\.state === 'none'\)\)\) \{\n\s*open\('goal'\)/, 'a reply that came while the card was away is shown when it opens (and a download tapped there or shown in it, or one that ended short meanwhile, keeps the conversation; the page\'s own download alone does not)')
   assert.match(card, /const refocus = \(\) => \{\n\s*focusNext\.current = true/, 'Stop and Ask again hand focus back to the field')
@@ -534,7 +562,7 @@ test('the card: talk goes to the Chat (never a Mind), streams onto the card, is 
 
 test('App: the card gets Sloane\'s conversation, the picker, the browser\'s refusal and why the app\'s model couldn\'t start; the rewording waits for a model file, or the app\'s model, to be loaded', () => {
   const src = read('App.tsx')
-  assert.match(src, /setSloaneTalk\(sloaneChat\(mind, \(\) => local\.settings\(\)\.provider !== 'scripted'\)\)/)
+  assert.match(src, /setSloaneTalk\(sloaneChat\(mind, \(\) => local\.settings\(\)\.provider !== 'scripted', 'city', \{ self: sloaneIs \}\)\)/, 'and reads and changes how Sloane is set')
   assert.match(src, /chat=\{sloaneTalk\}\s*onPickModel=\{onModelFile\}\s*noPageModel=\{PAGE_MODEL_REFUSAL\(\)\}/)
   // Why the app's own model couldn't start, as its mind hears it (09_Cognition/nativeMind.ts onFailed): blamed only
   // while it is what answers, the server line kept where the device is no phone or tablet.

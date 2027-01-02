@@ -146,7 +146,7 @@ export const BRAIN_UNKNOWN: BrainReadout = Object.freeze({
   gateway: false,
   server: null,
   model: null,
-  where: "Sloane's brain is not known yet: the page has not built her mind",
+  where: "Sloane's brain is not known yet: the page has not built it",
   downloading: null,
   default: null,
 })
@@ -215,7 +215,7 @@ function defaultOf(f: BrainFacts): BrainDefault | null {
 /** The default model's part of the line, after the brain's ('' where it adds nothing). */
 function defaultLine(d: BrainDefault | null, brain: Brain | null, model: string | null): string {
   if (d === null) return ''
-  const name = `her default model (${d.title})`
+  const name = `the default model (${d.title})`
   if (d.state === 'getting') {
     const how = d.step === 'keep' ? 'being kept in this page' : d.from === 'site' ? 'downloading from this site' : `being copied from the ${d.from === 'app' ? 'app' : 'launcher'}`
     return `; ${name} is ${how}, ${pct(d.done, d.total)}%`
@@ -261,9 +261,9 @@ export function buildBrain(f: BrainFacts): BrainReadout {
   const named = model !== null ? ` (${model})` : ''
   const what = chosen === 'app' ? 'the model this app carries' : 'the model kept in this page'
   const head = brain === null ? (auto && f.look.looking ? 'Sloane is looking for a model on this machine'
-    : auto && cannot !== null ? `Sloane looks for a model on this machine again at her next answer: ${what}, found at the last look, cannot run here now (${cannot})`
-      : auto && f.look.looked ? 'Sloane looks for a model on this machine again at her next answer: none answered at the last look'
-        : auto ? 'Sloane has found no model yet: her next answer looks on this machine'
+    : auto && cannot !== null ? `Sloane looks for a model on this machine again at the next answer: ${what}, found at the last look, cannot run here now (${cannot})`
+      : auto && f.look.looked ? 'Sloane looks for a model on this machine again at the next answer: none answered at the last look'
+        : auto ? 'Sloane has found no model yet: the next answer looks on this machine'
           : `Sloane's brain is not known: the ${f.provider} provider is not one this readout knows`)
     : cannot !== null ? `Sloane is set to ${what}, but it cannot run here (${cannot}): the scripted planner answers`
       : gateway ? `Sloane answers through the gateway at ${server}${named}, which asks the Claude API off this machine`

@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It proves the 14A conduct law (conduct.ts): the core is the exact text the operator set,
- * and the line after it names what the core leaves unnamed; the screen refuses violence, gore, sexual content, hate,
+ * the line after it names what the core leaves unnamed and the third says that whoever speaks is software; the screen refuses violence, gore, sexual content, hate,
  * toxicity and illegality on whole words however they are cased, accented, punctuated, suffixed, spaced out, masked,
  * stretched or typed in another language's Latin letters, reads a line as it renders (an invisible character or a
  * look-alike letter of another alphabet cannot hide a word), and refuses what it cannot read rather than pass it; it
@@ -28,7 +28,7 @@ import { VEHICLE_KINDS } from '../07_Execute_Actions/car.ts'
 import { CIVIC } from './civic.ts'
 import { CONDUCT_MINORS } from './conductLexicon.ts'
 import {
-  AGENT_CONDUCT_LINE, AGENT_CONDUCT_LINES, AGENT_SYSTEM_PROMPT_CORE, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS,
+  AGENT_CONDUCT_LINE, AGENT_CONDUCT_LINES, AGENT_SOFTWARE_LINE, AGENT_SYSTEM_PROMPT_CORE, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS,
   CONDUCT_WITHIN, DISENGAGED, DISENGAGED_REASON, UNREADABLE, disengaged, inflections, normalise, screen,
 } from './conduct.ts'
 
@@ -39,7 +39,7 @@ test('the core is the operator\'s exact text: one line, no trailing space, and i
 })
 
 test('the conduct line follows the core word for word and names what the core leaves unnamed, in one short line', () => {
-  assert.deepEqual([...AGENT_CONDUCT_LINES], [AGENT_SYSTEM_PROMPT_CORE, AGENT_CONDUCT_LINE])
+  assert.deepEqual([...AGENT_CONDUCT_LINES], [AGENT_SYSTEM_PROMPT_CORE, AGENT_CONDUCT_LINE, AGENT_SOFTWARE_LINE])
   assert.ok(Object.isFrozen(AGENT_CONDUCT_LINES))
   assert.doesNotMatch(AGENT_CONDUCT_LINE, /\n/)
   // Every category of the screen is named by one of the two lines, so a model is told of each one.
@@ -48,8 +48,16 @@ test('the conduct line follows the core word for word and names what the core le
   assert.match(AGENT_CONDUCT_LINE, /any language/)
   // A phone reads the prompt a token or two a second before its first word (09_Cognition/localCompute.ts TALK_PROMPT).
   assert.ok(AGENT_CONDUCT_LINE.length <= 100, `${AGENT_CONDUCT_LINE.length} characters`)
-  // And neither line is refused by the screen it describes: they open every prompt.
+  // And no line is refused by the screen it describes: they open every prompt.
   for (const line of AGENT_CONDUCT_LINES) assert.equal(screen(line).admissible, true, `${line} → ${screen(line).term}`)
+})
+
+test('the third line tells every model that it is software and says so if asked, is no doctor or lawyer, and claims nothing about real people', () => {
+  assert.match(AGENT_SOFTWARE_LINE, /^You are software: say so if asked\./)
+  assert.match(AGENT_SOFTWARE_LINE, /no doctor or lawyer/)
+  assert.match(AGENT_SOFTWARE_LINE, /no claims about real people/)
+  assert.doesNotMatch(AGENT_SOFTWARE_LINE, /\n/)
+  assert.ok(AGENT_SOFTWARE_LINE.length <= 100, `${AGENT_SOFTWARE_LINE.length} characters`)
 })
 
 test('normalise: lower case, diacritics folded, punctuation and runs of space to one space, trimmed', () => {

@@ -120,7 +120,7 @@ export function webgpuLine(p: Platform): string {
  * auto or chosen), so a web view that cannot start the city still has her. It names the model as the app's and the
  * console as what talks, so it stays true when a server on this machine answers first under auto.
  */
-export const CONSOLE_TALKS_LINE = "This app carries Sloane's model, and the console talks to her without the city: open it, type operator unlock, then ask and your question."
+export const CONSOLE_TALKS_LINE = "This app carries Sloane's model, and you can talk with Sloane in the console, without the city: open it, type operator unlock, then ask and your question."
 
 /**
  * The providers the person can choose that leave the model the app carries unasked (09_Cognition/router.ts PROVIDERS

@@ -25,6 +25,9 @@
 import { normalise, screen } from '../02_Define_The_Rules/conduct.ts'
 import { mix, parseRequest, SKILL_WORDS, SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
 import type { RecruitView } from '../07_Execute_Actions/simProtocol.ts'
+import { natureOf, natureOfName, seedOfName, type Nature } from './nature.ts'
+import { isNatureAsk, mannered, mannerOf, natureAsk, NATURE_ASKS, natureLines, natureTold, type Moment, type NatureAsk } from './natureTalk.ts'
+import { isCareAsk, PLAIN_ASKS, PLAIN_LINES, plainAsk } from './plainTalk.ts'
 import { VOICE_PROFILES, voiceProfile, type AgentIdentity, type VoiceProfile } from './roster.ts'
 
 /**
@@ -49,7 +52,9 @@ export interface TalkVoice {
 /**
  * A person as the conversation knows them. `label` is what the label over their head, the chip and the toasts call
  * them; `name` is what the transcript and the prompt call them (a pedestrian's number without the skill, or the
- * roster name); `line` is the short line under the label; `skill` and `skill2` fill the scripted lines.
+ * roster name); `line` is the short line under the label; `skill` and `skill2` fill the scripted lines. With the
+ * town preview on (`?town=1`) the screen draws resident.ts shownAs of this record instead, a name that stays and what
+ * the person is doing now; the record itself is the same either way, so captions, voices and prompts do not change.
  */
 export interface TalkWho {
   readonly row: number
@@ -60,6 +65,13 @@ export interface TalkWho {
   readonly skill: string
   readonly skill2: string
   readonly voice: TalkVoice
+  /** Who they are apart from what they can do (08_Swarm/nature.ts): a hired agent's own, else the one their row gives. */
+  readonly nature: Nature
+  /**
+   * A number of their own, which settles what a nature leaves even: their row, or for a hired agent the one their name
+   * gives, so they are the same person whichever pedestrian they are hired over.
+   */
+  readonly own: number
 }
 
 /** Keeps the browser-voice pick apart from the profile choice, which mixes the bare row. */
@@ -71,7 +83,8 @@ const PICK_SALT = 0x68e31da4
  * form the engine's speech captions use (engine.ts speechOut), where a recruit's skill is the one they were asked over
  * for and a stranger's is the first of their two; a hired agent is labelled by their roster name. The voice profile
  * is a hired agent's own when the roster names a profile other than Sloane's, else one of the eleven others chosen
- * by the row; `provider` is passed through for a hired agent only.
+ * by the row; `provider` is passed through for a hired agent only. Their nature is the roster's for a hired agent (the
+ * one the player set, else the one their name gives) and the row's own for everyone else.
  */
 export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pick<RecruitView, 'skill' | 'state'> | null, provider: string | null): TalkWho {
   const own = skillsOf(row)
@@ -89,16 +102,22 @@ export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pi
   const chosen = identity ? voiceProfile(identity.voice) : null
   const profile = chosen && chosen !== VOICE_PROFILES[0] ? chosen : VOICE_PROFILES[1 + (mix(row | 0) % (VOICE_PROFILES.length - 1))]
   const voice: TalkVoice = Object.freeze({ profile, pick: mix((row | 0) ^ PICK_SALT), provider: identity ? provider : null })
-  return Object.freeze({ row, role, label, name, line, skill, skill2, voice })
+  const nature = identity ? identity.nature ?? natureOfName(identity.name) : natureOf(row) ?? natureOfName('')
+  return Object.freeze({ row, role, label, name, line, skill, skill2, voice, nature, own: identity ? seedOfName(identity.name) : row })
 }
 
 /**
  * What the player seems to want from one line: a greeting, who the person is, their work, help (to follow, to do
  * something for them, to be told where to go), a change to the city (Sloane's to make), thanks, goodbye, anything
- * else, or `refused` when the 14A screen does not admit the words. The order is the index the variant formula uses.
+ * else, `refused` when the 14A screen does not admit the words, one of the three asks about the person's nature
+ * (their sign, their mind, what drives them: natureTalk.ts), or one of the nine things answered plainly whoever is
+ * asked (whether they are real, their age, the player's health: plainTalk.ts). The order is the index the variant
+ * formula uses.
  */
-export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused'] as const
+export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused', ...NATURE_ASKS, ...PLAIN_ASKS] as const
 export type Intent = (typeof INTENTS)[number]
+/** The intents answered from the tables of lines below; the three asks about a nature are answered from the person's own (natureTalk.ts). */
+export type ScriptIntent = Exclude<Intent, NatureAsk>
 
 /** The skill words a line about someone's work names, as the screen's normal form reads them (lone letters left out). */
 const SKILL_TALK = [...new Set(Object.values(SKILL_WORDS).flat())].filter((w) => w.length > 2 && normalise(w) === w)
@@ -559,16 +578,18 @@ function farewell(raw: string, t: string): boolean {
   return !mayAsk(clauses) && (BYE_HEAD.test(t) || clauses.some(closes))
 }
 
-/** Thanks, which wins over everything but a goodbye unless the line also asks something ('no thanks, what do you do?'). */
+/** Thanks, which wins over everything but a goodbye unless the line also asks something ('no thanks, what do you do?', 'thanks, what drives you?'). */
 const THANKS = / (?:thanks|thank you|thank u|thx|cheers|much obliged|appreciate it|appreciated|grateful)(?= )/
 
+/** A change to the city, or a mention of Sloane: over every other intent but a goodbye and thanks. */
+const CITY = / sloane? | (?:make|turn|switch|change|set|speed up|slow down|skip|dim|brighten)(?: \S+)* (?:night|day|daytime|morning|noon|evening|dusk|dawn|time|traffic|cars|crowd|crowds|sound|music|volume|quality|graphics|picture|lights|clock|city)(?= )| take me (?:to|home|somewhere) | teleport| controls /
+
 /**
- * How the intents after goodbye and thanks are recognised, in the order they are tried: a change to the city or a
- * mention of Sloane over the rest, and a greeting only when nothing more specific was asked ('hi, what is your name'
- * asks who they are).
+ * How the intents after goodbye, thanks, what is answered plainly, a change to the city and an ask about the person's
+ * nature are recognised, in the order they are tried: a greeting only when nothing more specific was asked ('hi, what
+ * is your name' asks who they are).
  */
 const INTENT_RES: readonly (readonly [Intent, RegExp])[] = [
-  ['city', / sloane? | (?:make|turn|switch|change|set|speed up|slow down|skip|dim|brighten)(?: \S+)* (?:night|day|daytime|morning|noon|evening|dusk|dawn|time|traffic|cars|crowd|crowds|sound|music|volume|quality|graphics|picture|lights|clock|city)(?= )| take me (?:to|home|somewhere) | teleport| controls /],
   ['who', / (?:who are you|who r u|who s this|who is this|what s your name|whats your name|what is your name|your name|introduce yourself|tell me about yourself|about you|where are you from|where you from|who you are)(?= )/],
   ['help', / (?:help|assist|come with|come along|follow me|walk with me|join me|join us|tag along|work for me|work with me|team up|hire|recruit|lost|directions|where should i|what should i|where do i|what do i do|how do i|advice|any tips|a tip|recommend|what can you do|can you do|a hand)(?= )/],
   ['work', new RegExp(` (?:what do you do|what you do|your job|a job|for work|for a living|work on|working on|you work|your work|your skills?|good at|you know about|your trade|line of work|busy|code|coding|program|programming|skills?|craft|${SKILL_TALK.join('|')})(?= )`)],
@@ -580,19 +601,37 @@ const INTENT_READ = 400
 
 /**
  * What the player seems to want from `text` (Intent); `refused` when the 14A screen does not admit it, `other` when
- * nothing matches. A goodbye is tried first ('thanks, bye' ends the conversation), then thanks unless the line also
- * asks something, then INTENT_RES in its order.
+ * nothing matches. How the player is comes before everything (plainTalk.ts CARE_ASKS), the screen and a goodbye
+ * included: the answer is fixed, and nobody in trouble is told to mind their words, or that it was good to see them.
+ * A goodbye is tried next ('thanks, bye' ends the conversation), then thanks unless the
+ * line also asks something, their nature and what is answered plainly included ('thanks, I love you' is thanks all the
+ * same), then what is answered plainly in any of its clauses (plainAsk: 'are you real', before a mention of Sloane, so
+ * 'is Sloane real' is answered), then a change to the city, then an ask about the person's nature in any of its clauses
+ * (natureTalk.ts natureAsk: 'what's your sign', before 'who are you' and their work), then INTENT_RES in its order.
  */
 export function intentOf(text: string): Intent {
   const raw = typeof text === 'string' ? text : ''
-  if (!screen(raw).admissible) return 'refused'
   const head = raw.slice(0, INTENT_READ)
   const t = ` ${normalise(head)} `
+  const clauses = head.split(CLAUSE).map((part) => ` ${normalise(part)} `)
+  const plain = plainAsk(t, ...clauses)
+  if (isCareAsk(plain)) return plain
+  if (!screen(raw).admissible) return 'refused'
   if (farewell(head, t)) return 'bye'
-  if (!ASKS.test(t) && THANKS.test(t)) return 'thanks'
+  const ask = natureAsk(t, ...clauses)
+  if (!ask && (!plain || plain === 'dear') && !ASKS.test(t) && THANKS.test(t)) return 'thanks'
+  if (plain) return plain
+  if (CITY.test(t)) return 'city'
+  if (ask) return ask
   for (const [intent, re] of INTENT_RES) if (re.test(t)) return intent
   return 'other'
 }
+
+/**
+ * Whether the player's line, read as `intent`, may stand among the turns a model is shown later: never one the 14A
+ * screen turned away, nor one about how the player is, whose answer is fixed: what someone in trouble says goes no further.
+ */
+export const keepsTurn = (intent: Intent): boolean => intent !== 'refused' && !isCareAsk(intent)
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** The small words people put before a name or after a greeting. */
@@ -685,19 +724,19 @@ export const OPENERS: Readonly<Record<TalkRole, Readonly<Record<Daypart, readonl
   }),
 })
 
-/** What anyone says when the player asks for a change to the city: that is Sloane's to make, by her name. */
+/** What anyone says when the player asks for a change to the city: that is Sloane's to make, called by name. */
 const CITY_LINES: readonly string[] = Object.freeze([
-  "That's Sloane's department. Say her name first, she'll sort it.",
-  'Not my call. Sloane runs that side of things, just ask her.',
-  "Out of my hands. Start with Sloane's name and she'll hear you.",
+  "That's Sloane's department. Say the name first, and it gets sorted.",
+  'Not my call. Sloane runs that side of things. Just say the name.',
+  "Out of my hands. Start with Sloane's name and you'll be heard.",
 ])
 
 /**
  * What a person says without a model, by role and intent, at least three variants each. Slots: {skill}, {skill2}, {a
  * skill} and {a skill2} (with their article) and, for crew alone, {name}. A `refused` line is a neutral deflection: it
- * neither repeats nor answers what was refused.
+ * neither repeats nor answers what was refused. What is answered plainly has its lines in plainTalk.ts.
  */
-export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly string[]>>>> = Object.freeze({
+export const LINES: Readonly<Record<TalkRole, Readonly<Record<ScriptIntent, readonly string[]>>>> = Object.freeze({
   stranger: Object.freeze({
     greet: Object.freeze([
       'Hey yourself. Doing fine, all things told.',
@@ -718,8 +757,8 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly s
     ]),
     help: Object.freeze([
       "I can't walk with you, I've got my own day. Want {a skill} hand? Ask around for one by name.",
-      'Not much I can do from here. Ask Sloane, she runs things.',
-      "Something to get done? Say Sloane's name first, she'll sort it.",
+      'Not much I can do from here. Ask Sloane, who runs things.',
+      "Something to get done? Say Sloane's name first, then what you want.",
     ]),
     city: CITY_LINES,
     thanks: Object.freeze([
@@ -742,6 +781,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly s
       "I'll leave that one alone. Anything else?",
       "Let's keep it friendly. What else is on your mind?",
     ]),
+    ...PLAIN_LINES.stranger,
   }),
   recruit: Object.freeze({
     greet: Object.freeze([
@@ -760,7 +800,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly s
       'I do {skill}. Sloane sets the jobs, I just turn up.',
     ]),
     help: Object.freeze([
-      "I'm already with you. For a job, tell Sloane and she'll pass it on.",
+      "I'm already with you. For a job, tell Sloane and it'll reach me.",
       'I go where you go. Sloane is the one who hands out work.',
       'Want another {skill} hand? Ask around for one by name.',
     ]),
@@ -785,6 +825,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly s
       "I'll let that one pass. What's the plan?",
       "Let's keep it friendly. What else?",
     ]),
+    ...PLAIN_LINES.recruit,
   }),
   crew: Object.freeze({
     greet: Object.freeze([
@@ -803,7 +844,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly s
       'Whatever {skill} needs doing. Sloane sets the jobs.',
     ]),
     help: Object.freeze([
-      "I'm with you already. For a job, ask Sloane and she'll pass it on.",
+      "I'm with you already. For a job, ask Sloane and it'll come to me.",
       'I stick close. The work itself comes through Sloane.',
       'Short {a skill2} hand? Ask around for one by name.',
     ]),
@@ -828,6 +869,7 @@ export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly s
       "I'll let that pass, boss. What's next?",
       "Let's keep it friendly. Anything else?",
     ]),
+    ...PLAIN_LINES.crew,
   }),
 })
 
@@ -862,11 +904,27 @@ function safe(line: string, who: TalkWho): string {
   return screen(line).admissible && parseRequest(line) === null ? line : FALLBACK[who.role]
 }
 
-/** The opener `who` says at clock hour `hour`: one of their role's for that part of the day, fixed per person. */
-export function openerFor(who: TalkWho, hour: number): string {
+/**
+ * The intents whose lines take the person's manner (natureTalk.ts mannered), each with the moment its sentences are
+ * written for: the small talk and the talk about themselves. What tells the player where to turn (help, a change to
+ * the city), a goodbye, a refusal, an answer about their nature and a plain answer are said as written, and a reserved
+ * person never leaves out a sentence that names Sloane or says what to ask.
+ */
+export const MANNERED: ReadonlyMap<Intent, Moment> = new Map<Intent, Moment>([['greet', 'greet'], ['who', 'self'], ['work', 'self'], ['thanks', 'thanks'], ['other', 'other']])
+
+/** The number a line's manner is drawn by: the person's own mixed with the turn (an opener's is below zero, by part of the day). */
+const mannerSalt = (who: TalkWho, turn: number): number => Math.imul(who.own | 0, 0x9e3779b1) ^ Math.imul(turn | 0, 0x85ebca6b)
+
+/**
+ * The opener `who` says at clock hour `hour`: one of their role's for that part of the day, fixed per person, said in
+ * their manner when it shows. `used` is the conversation's set (lineFor), so a sentence the manner adds here is not
+ * said again in it.
+ */
+export function openerFor(who: TalkWho, hour: number, used?: Set<number>): string {
   const part = daypartOf(hour)
   const lines = OPENERS[who.role][part]
-  return safe(fillLine(lines[(mix(who.row | 0) + 3 * DAYPARTS.indexOf(part)) % lines.length], who), who)
+  const line = lines[(mix(who.row | 0) + 3 * DAYPARTS.indexOf(part)) % lines.length]
+  return safe(fillLine(mannered(line, mannerOf(who.nature, who.own), 'greet', mannerSalt(who, -1 - DAYPARTS.indexOf(part)), used), who), who)
 }
 
 /**
@@ -879,11 +937,15 @@ export const VARIANT_SPAN = 16
  * What `who` says for `intent` on conversation turn `turn` without a model. The variant is (mix(row) + turn + 7 ×
  * the intent's index) modulo the variants, stepping on past any this conversation already said (`used`, which this
  * records the choice in). Once every variant of the intent was said, they are free again, except the one said last, so
- * a line is never said twice in a row. Deterministic: the same person, intent, turn and `used` give the same line.
+ * a line is never said twice in a row. An ask about their nature is answered from the person's own three lines for it
+ * (natureTalk.ts natureLines), chosen the same way; a line of small talk or about themselves is said in their manner
+ * when it shows on that turn (MANNERED), and a sentence the manner adds is recorded in `used` too, so it is said once a
+ * conversation. Deterministic: the same person, intent, turn and `used` give the same line.
  */
 export function lineFor(who: TalkWho, intent: Intent, turn: number, used: Set<number>): string {
   const k = Math.max(0, INTENTS.indexOf(intent))
-  const lines = LINES[who.role][INTENTS[k]]
+  const asked = INTENTS[k]
+  const lines = isNatureAsk(asked) ? natureLines(who.nature, asked) : LINES[who.role][asked]
   const n = lines.length
   const base = k * VARIANT_SPAN
   let said = 0
@@ -896,7 +958,9 @@ export function lineFor(who: TalkWho, intent: Intent, turn: number, used: Set<nu
     const v = (start + s) % n
     if (used.has(base + v) || (full && n > 1 && v === last)) continue
     used.add(base + v)
-    return safe(fillLine(lines[v], who), who)
+    const moment = MANNERED.get(asked)
+    const line = moment ? mannered(lines[v], mannerOf(who.nature, who.own), moment, mannerSalt(who, Number.isFinite(turn) ? Math.max(0, Math.floor(turn)) : 0), used) : lines[v]
+    return safe(fillLine(line, who), who)
   }
   return FALLBACK[who.role]
 }
@@ -928,16 +992,20 @@ const oneLine = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
 /**
  * The prompt a model is given to answer as `who` (the conversation's system prompt stays the page's own TALK_PROMPT;
- * the persona is all here). The framing says who they are and the rules: plain and brief, a light noir tone, one to
- * three short sentences, no lists, no ACTION line, nothing changed, followed or done for the player (Sloane does that),
- * nothing known of the news or the weather. It is at most PROMPT_MAX characters. Then what is known about them
+ * the persona is all here). The framing says who they are (a character, and a grown adult, so a model never works a
+ * child's age out of their birth year) and the rules: plain and brief, a light noir tone, one to three short sentences,
+ * no lists, no ACTION line, nothing changed, followed or done for the player (Sloane does that), nothing known of the
+ * news or the weather. It is at most PROMPT_MAX characters. Between its two lines goes one line
+ * of their nature (natureTalk.ts natureTold, at most NATURE_TOLD_MAX characters): how they lean in three plain words,
+ * their year (and that it explains nothing about them), their mind and what moves them. Then what is known about them
  * (`about`, the lines 08_Swarm/shortTerm.ts contextLines gives; whole lines, at most ABOUT_MAX characters), then the
  * last PROMPT_TURNS turns, each at most TURN_CHARS, as 'Person:' and their name, ending with their name for the model
  * to go on from.
  */
 export function personPrompt(who: TalkWho, about: readonly string[], turns: readonly { readonly who: 'you' | 'them'; readonly text: string }[]): string {
   const frame = [
-    `You are ${who.label}, ${selfLine(who)}, a person in Crimson Noir: Agent City. The person walking through has stopped to talk with you.`,
+    `You are ${who.label}, ${selfLine(who)}, a grown adult and a character in Crimson Noir: Agent City. The person walking through has stopped to talk with you.`,
+    natureTold(who.nature),
     `Talk as yourself: plain, brief, a light noir tone, one to three short sentences, no lists. ${limits(who)} Never write an ACTION line. You know nothing of the news or the weather.`,
   ]
   const known: string[] = []

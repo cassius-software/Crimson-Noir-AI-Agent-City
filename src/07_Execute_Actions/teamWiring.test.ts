@@ -64,7 +64,7 @@ test('App: the team runner over the page\'s own parts, ticked from the frame loo
   assert.match(src, /if \(step\.control === 'dispatch' && step\.team && b\.lanes\) \{ b\.lanes\.dispatch\(step\.team\); return true \}/, 'the card dispatches through the bridge')
   assert.match(src, /else if \(step\.control === 'dispatch' && step\.team && b\.lanes\) \{\n\s*const d = b\.lanes\.dispatch\(step\.team\)/, 'and so does goal')
   assert.match(src, /crew\?\.dispose\(\)/)
-  assert.match(src, /setSloane\(sloaneVoice\(mind, SLOANE_REWORD_MS, \(\) => local\.settings\(\)\.provider !== 'scripted' && !pageCold\(\)\)\)/, 'Sloane\'s words through the router\'s order, never with the scripted provider or a model file still to be loaded, asked at every sentence')
+  assert.match(src, /setSloane\(sloaneVoice\(mind, SLOANE_REWORD_MS, \(\) => local\.settings\(\)\.provider !== 'scripted' && !pageCold\(\), sloaneIs\.now\)\)/, 'Sloane\'s words through the router\'s order, never with the scripted provider or a model file still to be loaded, asked at every sentence')
   assert.match(src, /reword=\{sloane\}\s*lanes=\{hud\.supplier\.lanes \?\? null\}/)
   // The runner is never given the engine itself, the simulation or a mind.
   const start = src.indexOf('new TeamRunner(')
@@ -74,8 +74,8 @@ test('App: the team runner over the page\'s own parts, ticked from the frame loo
 
 test('the Concierge rewords through a Voice and shows the team: no Mind, no .answer( of a model, the planner\'s sentence until the words arrive', () => {
   const card = read('07_Execute_Actions/Concierge.tsx')
-  // Types only from Sloane's voice, and the phase line's wording (a pure function): nothing that reaches a model.
-  assert.match(card, /import \{ phaseLine, type Chat, type ChatTurn, type Voice \} from '\.\/onboarding\/voice\.ts'/)
+  // Types only from Sloane's voice, the phase line's wording and whether a turn was a change (pure functions): nothing that reaches a model.
+  assert.match(card, /import \{ justChanged, phaseLine, type Chat, type ChatTurn, type Voice \} from '\.\/onboarding\/voice\.ts'/)
   assert.doesNotMatch(card, /\bMind\b/)
   assert.equal((card.match(/\.answer\(/g) ?? []).length, 2, 'whys.answer(text) and resume\'s whys.answer(a): the person\'s own answers, no model')
   assert.match(card, /reword\.say\(root, ctl\.signal\)\.then\(\(text\) => \{ if \(!ctl\.signal\.aborted && text && text !== root\) setWorded\(\{ brief: b, text \}\) \}, \(\) => \{\}\)/)
@@ -84,7 +84,7 @@ test('the Concierge rewords through a Voice and shows the team: no Mind, no .ans
   assert.match(card, /data-team aria-label="The team at work"/)
   assert.match(card, /lanes\.slice\(0, TEAM_ROWS\)/)
   // What is spoken stays the planner's sentence (spokenLine reads brief.root, never the rewording).
-  assert.match(card, /case 'goal': return dialogue\.step \? dialogue\.step\.question : dialogue\.brief \? dialogue\.brief\.root/)
+  assert.match(card, /case 'goal': return dialogue\.step \? \(dialogue\.aside \? `\$\{dialogue\.aside\} \$\{dialogue\.step\.question\}` : dialogue\.step\.question\) : dialogue\.brief \? dialogue\.brief\.root/)
 })
 
 test('the engine hands the team runner its rooms with their door fronts on this map\'s lane, and the realm\'s standing; the runner imports no engine, renderer or React', () => {
