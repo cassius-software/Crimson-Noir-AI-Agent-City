@@ -17,6 +17,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **3D sound: the city is heard overhead as well as all round, and a Sound card sets it.** Everything the city played
+  stood in a ring round the listener's shoulders, and what flies or runs over the street went by in silence.
+  - *Overhead.* The trains on the elevated loop and their wheels in its corners, the drones, the air taxis, the planes,
+    the lake's ferries and their horn, and birds in some of the street's trees each have a sound now, which comes from
+    where the thing is and is worked out by the page from published measurements of the real thing (`skySound.ts`
+    names them); nothing is recorded. The six that stand clearest of the street are heard at once, two on a phone, and
+    what is near has a caption (`[train overhead]`).
+  - *Height and distance.* What flies is heard twice, straight and off the pavement a moment later; a far sound loses
+    its highs to the air and is heard where it was when it left; a room's tail differs between the ears as a street's
+    does, so the street stands outside the head; six speakers, which have no height to give, get the band that says
+    "above" (`dome.ts`).
+  - *The Sound card.* The city's volume could only be set by typing `audio 40` or by telling Sloane. The Menu has a
+    Sound item now, and a wide screen a pill beside the microphone's: the volume, kept for the next visit whoever sets
+    it, a mute, the choice between headphones and this device's speaker, and *Hear it move*, a drone that flies once
+    round your head and then over it with a picture of where it is.
+  - *Headphones on a phone* are played for as headphones: they had the sound made for the phone's own speaker, left
+    against right and its lows cut. Once the microphone is allowed the page finds them by the name the browser gives
+    them, and notices them come and go; the card's choice goes before the names.
+  - *Under a headset* the ears are the wearer's, tilt and all, aimed where the head will be when the sound gets there,
+    and Sloane's voice stands a step ahead instead of in the middle of the head (`Soundscape.setWorn`).
+  Rendered offline in Chrome from frames logged on the running page, a quiet street comes to -29 LUFS with something
+  overhead in it (-31 without) and to -27 on a phone (-28), a train right over the head to -21 and -18 at its loudest,
+  and the drone of *Hear it move* to about -20. The sound's work grows by a fifth, from 4.0 to 4.8 % of a server's
+  core, and at a phone's lighter grade by a sixth, from 1.9 to 2.2. The browser job opens the card on its Android phone,
+  turns the city down, mutes it, chooses headphones and follows the drone from in front to the right (`lite`,
+  `soundCard`). What was not: whether it sounds overhead to anybody. That takes ears, and headphones.
 - **The licence gate knows the names the new features could bring in, and refuses claims no test can back.** Eighteen
   groups of other owners' names join the list that every change is read against (personality tests, other keyboards,
   security tools, property marks, transit and police services, headset games, assistants, interface styles, more games

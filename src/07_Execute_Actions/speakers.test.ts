@@ -175,7 +175,8 @@ test('wiring: two channels can be asked for in the address, and the ask reaches 
   const audio = read('./audio.ts')
   // The one decision is speakers.ts's, taken on the output's own word, and never for a host's own output node.
   assert.ok(audio.includes('const six = this.wantsSix(ctx) && surroundOutput(ctx)'))
-  assert.ok(audio.includes('return !this.output && !this.worn && surrounds(ctx, this.want)'), 'nor for a headset, which has two ears')
+  assert.ok(audio.includes('return !this.output && !this.atEars && surrounds(ctx, this.want)'), 'nor at the ears: a headset has two, and so has whoever wears headphones')
+  assert.ok(audio.includes('return this.worn || this.phones'))
   assert.ok(audio.includes('speakerCount(out.maxChannelCount, want) === SPEAKERS.channels'))
   // A place has two ends (audio.ts Spatial): a source joins `node`, and whatever a place sounds through takes `out`.
   // On two channels they are one node, so a slip would show on six speakers alone, as a sound from no direction: no

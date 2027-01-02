@@ -188,7 +188,7 @@ test('the engine: the proposer\'s name, the two city knobs and the air-gap vouch
   assert.match(knobs, /audio: \(level: 'on' \| 'off' \| number\): void => \{ this\.setAudio\(level\) \}/)
   assert.match(knobs, /return Object\.freeze\(\{/)
   // The sound: one loop, lifted out of the bridge's audio arrow, which now calls it (splitWiring.test.ts's pin still finds the loop in the bridge region).
-  assert.match(ENGINE, /^ {2}setAudio\(arg: 'on' \| 'off' \| number\): void \{\n\s+for \(const v of this\.views\) \{\n\s+if \(arg === 'on'\) \{ v\.audio\.unlock\(\); v\.audio\.setEnabled\(true\) \}\n\s+else if \(arg === 'off'\) v\.audio\.setEnabled\(false\)\n\s+else if \(typeof arg === 'number'\) v\.audio\.setVolume\(arg \/ 100\)\n\s+\}\n\s+\}/m)
+  assert.match(ENGINE, /^ {2}setAudio\(arg: 'on' \| 'off' \| number\): void \{\n\s+for \(const v of this\.views\) \{\n\s+if \(arg === 'on'\) \{ v\.audio\.unlock\(\); v\.audio\.setEnabled\(true\) \}\n\s+else if \(arg === 'off'\) v\.audio\.setEnabled\(false\)\n\s+else if \(typeof arg === 'number'\) v\.audio\.setVolume\(arg \/ 100\)\n\s+\}\n\s+if \(typeof arg === 'number'\) this\.onVolume\?\.\(Math\.round\(this\.audio\.status\(\)\.volume \* 100\)\)\n\s+\}/m, 'and the volume, whoever set it, is told to the host once')
   assert.equal(ENGINE.match(/v\.audio\.setVolume\(arg \/ 100\)/g)?.length, 1, 'the loop lives once')
   const bridge = between(ENGINE, '  terminalBridge(gate: SkillGate', '  /** Control glyphs')
   assert.match(bridge, /audio: \(arg\?: 'on' \| 'off' \| number\) => \{\n\s+\/\/[^\n]*\n\s+if \(arg !== undefined\) this\.setAudio\(arg\)\n\s+const st = audio\.status\(\)/)

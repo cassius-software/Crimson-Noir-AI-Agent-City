@@ -41,7 +41,7 @@ import {
   renderDoor, squealHz, squealLevel, starterAt, starterWave, wheelRadiusOf, whineOf, whineWave,
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
-import { DOME, aboveGain, airCut, dopplerRatio, earsParts, groundLate, groundShare, headTurn, heightOf } from './dome.ts'
+import { DOME, LAP_SECONDS, aboveGain, airCut, dopplerRatio, earsParts, groundLate, groundShare, headTurn, heightOf, lapAt } from './dome.ts'
 import { FLIGHT, SKY, SKY_KINDS, skyLength, skyParts, type SkySample } from './skySound.ts'
 import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind, type SoundGrade } from './speakers.ts'
 import { BEEP, beepSamples, gapsOf, type CityFacts } from './soundCheck.ts'
@@ -587,10 +587,22 @@ export const ASIDE = { street: 0.355, cabin: 0.25, down: 0.06, back: 0.3, hold: 
 /**
  * The voices of the sky (AudioFrame.sky): one comes up over `rise` s and is let go over `fall` s (time constants),
  * and follows its place and its level over `follow` s in between. Nothing that would be heard under `least` gets one
- * (the city's air is some twenty times that). The sounds themselves are rendered as the page goes along, each when the first of its kind comes within earshot, in
- * `work` s of a control pass.
+ * (the city's air is some twenty times that). The sounds themselves are rendered as the page goes along, each when the
+ * first of its kind comes within earshot, in `work` s of a control pass.
  */
 export const OVERHEAD = { rise: 0.35, fall: 0.25, follow: 0.08, least: 1.5e-4, work: 0.0012 } as const
+
+/**
+ * The flight that shows what the sound can do (Soundscape.fly; dome.ts lapAt says where it goes): what flies (skySound.ts
+ * SKY), at `level`, straight to the ear and not through the city's leveller: about as loud as the inside of a car at
+ * speed, clear of a street that has stepped back and no louder than the city ever is. If its sound is not worked out
+ * yet, that is done ahead of everything else, in `rush` s of a control pass. `step` s before and after a moment say how
+ * fast it moves.
+ */
+export const LAP = { kind: 'drone', level: 0.03, rush: 0.008, step: 0.02 } as const
+const LAP_KIND = SKY_KINDS.indexOf(LAP.kind)
+/** Who the city makes room for while it flies (makeRoom). */
+const LAP_WHO = 'flight'
 
 /**
  * The page worn on the listener's head (Soundscape.setWorn). As it is put on or taken off the listener is somewhere else
@@ -600,10 +612,11 @@ export const OVERHEAD = { rise: 0.35, fall: 0.25, follow: 0.08, least: 1.5e-4, w
  *
  * A head that turns must find the street where it left it. Listeners make more errors in saying where a sound is from
  * 73 ms of delay on, and hardly anybody notices less than 30 (Brungart, Kordik and Simpson, J. Audio Eng. Soc. 54,
- * 2006); in a room with an echo the average listener notices 108 ms, the keenest 52 (Lindau, NAG/DAGA 2009). The
- * browser's own crossfade between two directions takes some 40 of them. So every frame is heard, and the head is aimed
- * where it will be when the line a pass draws arrives there, if it goes on turning as it did since the last frame:
- * no further than `ahead` s on, and not at all over a gap of `lapse` s or more, or half a turn, which are no turning.
+ * 2006); over every setting another test tried, the average listener noticed 108 ms and the keenest 52 (Lindau, NAG/DAGA
+ * 2009). The browser's own crossfade between two directions takes some 40 of them. So every frame is heard, and the head
+ * is aimed where it will be when the line a pass draws arrives there, if it goes on turning as it did since the last
+ * frame: no further than `ahead` s on, and not at all over a gap of `lapse` s or more, or half a turn, which are no
+ * turning.
  */
 export const WORN = { hush: 0.03, still: 0.2, wake: 0.8, least: 0.1, ahead: 0.05, lapse: 0.1 } as const
 
@@ -1689,6 +1702,14 @@ interface SkyVoice {
   plugged: boolean
 }
 
+/** The flight under way (LAP): its voice (null until its sound is worked out, and between two graphs), when it took off (NaN: not yet), and which way the head faced then. */
+interface Lap {
+  voice: SkyVoice | null
+  began: number
+  yaw: number
+  sample: SkySample
+}
+
 /** One bed of the city's air (AIR): its loop, playing from the moment the graph is built, its level and its place. */
 interface Air {
   pan: Spatial
@@ -1893,6 +1914,10 @@ export class Soundscape {
   private wakingUntil = -Infinity
   private readonly faced = new Float32Array(6)
   private facedAt = Number.NaN
+  /** The visitor wears headphones (setHeadphones). */
+  private phones = false
+  /** What flies round the listener's head to show what the sound can do (fly()), or null. */
+  private lap: Lap | null = null
   /** Who the city makes room for (makeRoom), and until when it does so after the last of them. */
   private readonly talkers = new Set<string>()
   private hushedUntil = -Infinity
@@ -2064,9 +2089,14 @@ export class Soundscape {
     return this.grade === GRADES.length - 1 || (this.grade > 0 && this.tiny)
   }
 
-  /** Whether the sound is voiced for a small speaker: not while the page is worn, whose sound plays at the ears. */
+  /** Whether the sound is voiced for a small speaker: not while it plays at the listener's ears. */
   private get tiny(): boolean {
-    return this.small && !this.worn
+    return this.small && !this.atEars
+  }
+
+  /** Whether the sound plays at the listener's own ears, whatever else this device and its output are: a headset worn, or headphones. */
+  private get atEars(): boolean {
+    return this.worn || this.phones
   }
 
   /** Whether nobody is there to hear the page: hidden, and not on somebody's head (a headset may call the page behind it hidden). */
@@ -2326,6 +2356,7 @@ export class Soundscape {
     }
 
     this.overhead(g, ctx, f, interior, outside, wet, lvx, lvz, now)
+    if (this.lap) this.flyOn(this.lap, g, ctx, f, lvx, lvz, now)
 
     if (Number.isFinite(f.intersection.x + f.intersection.z)) {
       g.tonePan.place(f.intersection.x, APS.height, f.intersection.z, now, 0.05)
@@ -2485,13 +2516,16 @@ export class Soundscape {
   /**
    * What is worked out as the page goes along: a little of it each pass (OVERHEAD.work), so nothing is held up by it.
    * First the noise of a room for two ears, then what the sky sounds with, as the first of each kind comes along; a sky
-   * with anything in it but birds will have the rest of it before long.
+   * with anything in it but birds will have the rest of it before long. What somebody is waiting to hear (fly()) comes
+   * before all of that.
    */
   private prepare(g: Graph, ctx: AudioContext, sky: readonly SkySample[]): void {
     const w = g.works
+    const rush = this.lap !== null && !w.loops[LAP_KIND]
     if (!w.job) {
       const rv = g.reverb
-      if (rv && !w.ears && !rv.refused && GRADES[this.grade].channels === 2) w.job = roomNoise(w, ctx.sampleRate)
+      if (rush) w.job = skyLoop(w, ctx, LAP_KIND)
+      else if (rv && !w.ears && !rv.refused && GRADES[this.grade].channels === 2) w.job = roomNoise(w, ctx.sampleRate)
       else {
         let want = -1, busy = false
         for (const s of sky) if (s.kind >= 0) {
@@ -2503,7 +2537,7 @@ export class Soundscape {
         w.job = skyLoop(w, ctx, want)
       }
     }
-    const until = performance.now() + OVERHEAD.work * 1000
+    const until = performance.now() + (rush ? LAP.rush : OVERHEAD.work) * 1000
     do {
       if (w.job.next().done) { w.job = null; return }
     } while (performance.now() < until)
@@ -2557,18 +2591,23 @@ export class Soundscape {
       CHOSEN[i] = null
       const v = s && buffer ? g.sky.find((w) => w.id < 0) : undefined
       if (!s || !buffer || !v) continue
-      v.id = s.id; v.kind = s.kind; v.since = now
-      v.source = ctx.createBufferSource()
-      v.source.buffer = buffer
-      v.source.loop = SKY[SKY_KINDS[s.kind]].loops
-      v.rate = new Knob(kRate(v.source.playbackRate), 0, 0.0005)
-      v.source.connect(v.input)
+      this.take(v, s, buffer, ctx, now)
       this.carry(v, s, f, inside, outside, wet, lvx, lvz, now)
       this.plug(v, true)
-      // A stretch that goes round is taken up anywhere in it, so two of a kind are never in step; a call where it has got to.
-      v.source.start(now, v.source.loop ? ((s.id * 0.618034) % 1) * SKY[SKY_KINDS[s.kind]].seconds : s.since)
     }
     this.captionSky(sky, f.listener, now)
+  }
+
+  /** A sky voice given something to sound with, from now on: a stretch that goes round is taken up anywhere in it, so two of a kind are never in step; a call where it has got to. */
+  private take(v: SkyVoice, s: SkySample, buffer: AudioBuffer, ctx: AudioContext, now: number): void {
+    const { loops, seconds } = SKY[SKY_KINDS[s.kind]]
+    v.id = s.id; v.kind = s.kind; v.since = now
+    v.source = ctx.createBufferSource()
+    v.source.buffer = buffer
+    v.source.loop = loops
+    v.rate = new Knob(kRate(v.source.playbackRate), 0, 0.0005)
+    v.source.connect(v.input)
+    v.source.start(now, loops ? ((s.id * 0.618034) % 1) * seconds : s.since)
   }
 
   /** A sky voice set where its sound is now, and for what lies between; one just taken is there at once and comes up from nothing. */
@@ -2749,8 +2788,7 @@ export class Soundscape {
     const ctx = this.ctx, g = this.graph
     if (!ctx || !g || ctx.state === 'closed') return
     const now = ctx.currentTime
-    this.misfit = g.six !== this.wantsSix(ctx) || g.small !== this.tiny
-    this.remakeAt = Infinity
+    this.refit(ctx, g)
     this.given = WORN.least
     g.aside.fade(0, now, WORN.hush)
     this.hushedUntil = Math.max(this.hushedUntil, now + WORN.still)
@@ -2759,22 +2797,46 @@ export class Soundscape {
     else if (this.enabled && ctx.state !== 'running') void ctx.resume().catch(noop)
   }
 
+  /**
+   * The visitor wears headphones, or has taken them off, as they or their device say (listening.ts): with them
+   * on the city is played for two ears, filtered as a head filters it, where it would be voiced for this device's own
+   * small speaker or played round a room. While it plays, its graph is made anew for them (remake()).
+   */
+  setHeadphones(on: boolean): void {
+    if (on === this.phones) return
+    this.phones = on
+    if (this.ctx && this.graph && this.ctx.state !== 'closed') this.refit(this.ctx, this.graph)
+  }
+
+  /** What headphones change here (setHeadphones): the voicing of a small speaker, six speakers, or nothing at all. */
+  get heardOn(): 'small' | 'six' | 'ears' {
+    return this.small ? 'small' : !this.output && this.ctx && surrounds(this.ctx, this.want) ? 'six' : 'ears'
+  }
+
+  /** Whether the graph is made for ears it has not got any more, asked anew as what it plays to changes. */
+  private refit(ctx: AudioContext, g: Graph): void {
+    this.misfit = g.six !== this.wantsSix(ctx) || g.small !== this.tiny
+    this.remakeAt = Infinity
+  }
+
   /** Whether this output is one the city should be played through as six speakers, as things stand. */
   private wantsSix(ctx: AudioContext): boolean {
-    return !this.output && !this.worn && surrounds(ctx, this.want)
+    return !this.output && !this.atEars && surrounds(ctx, this.want)
   }
 
   /**
    * The graph made anew on the output it has, for ears it was not made for: once nobody is being heard (a sentence, a
    * cue or a chime would break off) and the city has fallen silent. What was worked out for the sky and the rooms is the
-   * output's and stays (Works), and so do the peers' streams, each on a way of its own through the new graph. Returns
-   * whether it did: the pass that does goes no further.
+   * output's and stays (Works), and so do the peers' streams, each on a way of its own through the new graph. A flight
+   * goes on: out of this graph with the city, and into the next where it has got to by then (flyOn()), so that whoever
+   * says headphones while it flies hears what they change. Returns whether it did: the pass that does goes no further.
    */
   private remake(ctx: AudioContext, g: Graph, now: number): boolean {
     if (g.speech.source || g.chime.until > now || g.cues.some((c) => c.source !== null && c.until > now)) return false
     if (this.remakeAt === Infinity) {
       g.aside.fade(0, now, WORN.hush)
       this.remakeAt = now + WORN.still
+      if (this.lap) this.grounded(this.lap)
     }
     this.hushedUntil = Math.max(this.hushedUntil, this.remakeAt)
     this.wakingUntil = this.hushedUntil + 4 * WORN.wake
@@ -3223,6 +3285,79 @@ export class Soundscape {
   }
 
   /**
+   * Shows what the sound can do: a drone flies once round the listener's head and then over it (LAP), and the city steps
+   * back for it as it does for a voice. It takes off once its sound is worked out, which the first time takes a moment.
+   * False where nothing can sound, as beep(). Asked again while it flies, it flies on.
+   */
+  fly(): boolean {
+    const ctx = this.ctx, g = this.graph
+    if (!ctx || !g || !this.enabled || ctx.state !== 'running') return false
+    this.lap ??= { voice: null, began: Number.NaN, yaw: 0, sample: { kind: LAP_KIND, id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rate: 1, power: 0, shade: 0, score: 0, since: 0 } }
+    this.makeRoom(LAP_WHO, true)
+    return true
+  }
+
+  /** The flight ended where it is, if one is under way. */
+  land(): void {
+    if (this.lap) this.grounded(this.lap)
+    this.lap = null
+    this.makeRoom(LAP_WHO, false)
+  }
+
+  /** What `lap` sounds through, let go of: it fades and leaves the graph. */
+  private grounded(lap: Lap): void {
+    const v = lap.voice, ctx = this.ctx
+    lap.voice = null
+    if (!v?.source) return
+    v.source.onended = () => this.plug(v, false)
+    if (!ctx) { stopQuietly(v.source); return }
+    v.gain.fade(0, ctx.currentTime, VOICE.fade)
+    stopQuietly(v.source, ctx.currentTime + VOICE.fade * 8)
+  }
+
+  /**
+   * Where the flight is now as it is heard (what the output still holds back allowed for), written into `out` as metres
+   * from the head it took off round: x to its right, y up, z behind it. 'off' where none is under way, 'soon' before it
+   * has taken off.
+   */
+  flight(out: { x: number; y: number; z: number }): 'off' | 'soon' | 'flying' {
+    const lap = this.lap, ctx = this.ctx
+    if (!lap || !ctx) return 'off'
+    lapAt(ctx.currentTime - this.latency - lap.began, out)
+    return Number.isFinite(lap.began) ? 'flying' : 'soon'
+  }
+
+  /** The flight a pass further on: placed from the listener, who takes it along, as the head faced when it took off. */
+  private flyOn(lap: Lap, g: Graph, ctx: AudioContext, f: AudioFrame, lvx: number, lvz: number, now: number): void {
+    const L = f.listener, s = lap.sample, buffer = g.works.loops[LAP_KIND]
+    if (now - lap.began > LAP_SECONDS) { this.land(); return }
+    // Without its sound yet, or in a graph about to give way to another (remake()): the next pass, or that graph.
+    if (!buffer || (this.misfit && lap.voice === null)) return
+    const fresh = lap.voice === null
+    if (Number.isNaN(lap.began)) {
+      // Which way the head faces, from the two directions listen() has just found for it; one that looks straight up or down faces north.
+      const fx = this.basis[0], fz = this.basis[2]
+      lap.yaw = Math.hypot(fx, fz) > 1e-3 ? Math.atan2(-fx, -fz) : 0
+      lap.began = now
+    }
+    const v = lap.voice ??= this.skyVoice(ctx, g.six, GRADES[this.grade].echoes, [g.near], null), t = now - lap.began
+    const cos = Math.cos(lap.yaw), sin = Math.sin(lap.yaw)
+    lapAt(t + LAP.step, SPOT)
+    const tx = SPOT.x, ty = SPOT.y, tz = SPOT.z
+    s.power = (LAP.level / SKY[LAP.kind].level) * lapAt(t, SPOT)
+    const rate = 1 / LAP.step, dx = (tx - SPOT.x) * rate, dz = (tz - SPOT.z) * rate
+    s.x = L.x + cos * SPOT.x + sin * SPOT.z
+    s.y = L.y + SPOT.y
+    s.z = L.z - sin * SPOT.x + cos * SPOT.z
+    s.vx = lvx + cos * dx + sin * dz
+    s.vy = (ty - SPOT.y) * rate
+    s.vz = lvz - sin * dx + cos * dz
+    if (fresh) this.take(v, s, buffer, ctx, now)
+    this.carry(v, s, f, false, 1, 0, lvx, lvz, now)
+    if (fresh) this.plug(v, true)
+  }
+
+  /**
    * The same meter read in the band a phone's own loudspeaker plays (bandLevelOf over the same last METER samples,
    * above `lowHz`): what a microphone beside that speaker hears of the city, where the leveller's lifted lows that fill
    * level() are not. Null as level() is. Read-only: the graph is not touched (cityCover.ts reads it on Android).
@@ -3271,6 +3406,7 @@ export class Soundscape {
     const g = this.graph, ctx = this.ctx
     this.graph = null
     this.ctx = null
+    this.land()
     if (g) this.strip(g)
     if (this.held && this.share) {
       this.held = false
@@ -3599,44 +3735,9 @@ export class Soundscape {
     // loud a thing is up there is worked out for its kind.
     const sky: SkyVoice[] = []
     for (let j = 0; j < Math.min(this.skyCount, grade.sky); j++) {
-      const pan = new Spatial(ctx, 1, 0, this.head, model)
-      hrtf &&= pan.hrtf
-      const input = filterOn(ctx)
-      input.type = 'lowpass'
-      input.frequency.value = DOME.air.open
-      input.Q.value = 0.707
-      const level = ctx.createGain()
-      level.gain.value = 0
-      input.connect(level)
-      const high = six ? filterOn(ctx) : null
-      if (high) {
-        high.type = 'peaking'
-        high.frequency.value = DOME.above.hz
-        high.Q.value = DOME.above.q
-        high.gain.value = 0
-        high.connect(pan.node)
-      }
-      const into = high ?? pan.node
-      level.connect(into)
-      // Off the pavement: the same again, a few milliseconds late.
-      const line = grade.echoes && typeof ctx.createDelay === 'function' ? ctx.createDelay(DOME.groundMost) : null
-      const share = line ? ctx.createGain() : null
-      if (line && share) {
-        share.gain.value = 0
-        level.connect(line)
-        line.connect(share)
-        share.connect(into)
-      }
-      const out = ctx.createGain()
-      pan.out.connect(out)
-      const wet = convolver ? sendInto(ctx, convolver) : null
-      sky.push({
-        pan, input, cut: new Knob(kRate(input.frequency), 0, 0.01), gain: new Knob(level.gain, 1e-5, 0.01),
-        late: line ? new Knob(kRate(line.delayTime), 1e-5, 0, true) : null, ground: share ? new Knob(share.gain, 0.002) : null,
-        above: high ? new Knob(kRate(high.gain), 0.05) : null, send: wet ? new Knob(wet.gain, 0.002) : null,
-        source: null, rate: null, id: -1, kind: -1, since: 0, fading: false, switchAt: 0,
-        out, joins: wet ? [bus, wet] : [bus], plugged: false,
-      })
+      const v = this.skyVoice(ctx, six, grade.echoes, [bus], convolver ? sendInto(ctx, convolver) : null)
+      hrtf &&= v.pan.hrtf
+      sky.push(v)
     }
 
     const tonePan = new Spatial(ctx, APS.refDistance, APS.rolloff, this.head, model)
@@ -3703,6 +3804,46 @@ export class Soundscape {
       master: new Knob(master.gain, 0.0005), aside: new Knob(aside.gain, 0.002), ride, cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, small, meter, air, sky, works: worksOf(ctx), voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
       near,
+    }
+  }
+
+  /** One voice of the sky (SkyVoice), joined to `joins` and to the room's send `wet` once something takes it. */
+  private skyVoice(ctx: AudioContext, six: boolean, echoes: boolean, joins: readonly AudioNode[], wet: GainNode | null): SkyVoice {
+    const pan = new Spatial(ctx, 1, 0, this.head, this.flat ? 'equalpower' : 'HRTF')
+    const input = filterOn(ctx)
+    input.type = 'lowpass'
+    input.frequency.value = DOME.air.open
+    input.Q.value = 0.707
+    const level = ctx.createGain()
+    level.gain.value = 0
+    input.connect(level)
+    const high = six ? filterOn(ctx) : null
+    if (high) {
+      high.type = 'peaking'
+      high.frequency.value = DOME.above.hz
+      high.Q.value = DOME.above.q
+      high.gain.value = 0
+      high.connect(pan.node)
+    }
+    const into = high ?? pan.node
+    level.connect(into)
+    // Off the pavement: the same again, a few milliseconds late.
+    const line = echoes && typeof ctx.createDelay === 'function' ? ctx.createDelay(DOME.groundMost) : null
+    const share = line ? ctx.createGain() : null
+    if (line && share) {
+      share.gain.value = 0
+      level.connect(line)
+      line.connect(share)
+      share.connect(into)
+    }
+    const out = ctx.createGain()
+    pan.out.connect(out)
+    return {
+      pan, input, cut: new Knob(kRate(input.frequency), 0, 0.01), gain: new Knob(level.gain, 1e-5, 0.01),
+      late: line ? new Knob(kRate(line.delayTime), 1e-5, 0, true) : null, ground: share ? new Knob(share.gain, 0.002) : null,
+      above: high ? new Knob(kRate(high.gain), 0.05) : null, send: wet ? new Knob(wet.gain, 0.002) : null,
+      source: null, rate: null, id: -1, kind: -1, since: 0, fading: false, switchAt: 0,
+      out, joins: wet ? [...joins, wet] : joins, plugged: false,
     }
   }
 
@@ -4177,6 +4318,8 @@ function setParam(p: AudioParam, v: number, now: number): void {
 const EMPTY_SKY: readonly SkySample[] = Object.freeze([])
 const CHOSEN: (SkySample | null)[] = new Array<SkySample | null>(GRADES[0].sky).fill(null)
 const RANKS = new Float64Array(GRADES[0].sky)
+/** Where the flight is, from the head (flyOn's scratch). */
+const SPOT = { x: 0, y: 0, z: 0 }
 const EMIT = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
 const WHINE = { hz: 0, level: 0 }
 /** Scratch for a car's mirror image in a facade (acoustics.ts imageOf). */

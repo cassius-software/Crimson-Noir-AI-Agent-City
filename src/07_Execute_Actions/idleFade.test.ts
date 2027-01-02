@@ -249,8 +249,8 @@ const fades = (src: string): string[] => [...src.matchAll(/data-fade=(?:"([a-z]+
 test('every resting piece carries its group, and what must never rest carries none', () => {
   assert.deepEqual(fades(HUD).sort(), [
     "driving ? 'speed' : 'status'", "open ? undefined : 'status'", "open || head ? undefined : 'map'", "p.cue ? undefined : 'status'",
-    'map', 'speed', 'status', 'status', 'status', 'status', 'status',
-  ].sort(), 'the HUD: both headers, both readouts, the capture hint, the minimap, both speedometers, a shut microphone, the standing with no fresh check')
+    'map', 'speed', 'status', 'status', 'status', 'status', 'status', 'status',
+  ].sort(), 'the HUD: both headers, both readouts, the capture hint, the sound, the minimap, both speedometers, a shut microphone, the standing with no fresh check')
   assert.deepEqual(fades(TOUCH), ['controls', 'controls', 'controls', 'controls', 'controls'], "the stick's base and knob, the Menu, a tap button, a hold button")
   assert.deepEqual(fades(CONCIERGE), ['guide', 'guide'], "Sloane's chip in both its forms; never her card")
   // An open microphone's light, a fresh check, the recording, ghost view, render off, captions, prompts and toasts stay.
@@ -277,7 +277,7 @@ test('every resting piece carries its group, and what must never rest carries no
     }
     visit(file)
   }
-  assert.equal(glass, 10 + 5, 'every piece but the minimap was read')
+  assert.equal(glass, 11 + 5, 'every piece but the minimap was read')
   assert.match(HUD, /className=\{`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 \$\{mapRing\}`\}/, "the minimap's canvas is its own glass ring")
 })
 

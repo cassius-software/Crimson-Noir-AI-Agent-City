@@ -250,6 +250,8 @@ export interface SipocSnapshot {
     robots?: { count: number; armed: number; detail: string }
     /** The .agv recorder (recorder.ts): local-only capture of the canvas or the camera with per-frame telemetry. */
     recording: RecordingState
+    /** The city's sound: switched on or off, and its volume in percent (the HUD's pill, which opens the Sound card). */
+    sound?: { on: boolean; volume: number }
     /** The operator's progression (progress.ts hudProgress), added by the host. */
     progress?: HudProgress
     /**

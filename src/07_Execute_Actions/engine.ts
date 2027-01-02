@@ -199,6 +199,10 @@ export interface EngineOptions {
    * everywhere else; ?sound=full, ?sound=light or ?sound=least). It makes itself lighter if the device loses sound.
    */
   soundGrade?: SoundGrade
+  /** The volume the city starts at, percent: the one the visitor left (listening.ts keptSound). Absent: the soundscape's own. */
+  volume?: number
+  /** The visitor listens with headphones, as the address or their kept choice has it (listening.ts); setHeadphones() says so at run time. */
+  headphones?: boolean
   /**
    * Closed captions of every spatial sound (captions.ts; default on, ?captions=0 off): each sound's start, change and
    * stop as a HUD line with its bearing and distance, speech with its words. setCaptions() turns them at run time.
@@ -1134,7 +1138,12 @@ export class Engine {
     const players = p.options.players
     const share = players > 1 ? sharedAudioContext() : null
     const small = p.options.smallSpeaker === true
-    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, sky: SPLIT.sky, small }) : new Soundscape({ small }))
+    const soundscape = () => {
+      const sound = share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, sky: SPLIT.sky, small }) : new Soundscape({ small })
+      if (p.options.volume !== undefined) sound.setVolume(p.options.volume / 100)
+      if (p.options.headphones === true) sound.setHeadphones(true)
+      return sound
+    }
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
@@ -4124,12 +4133,14 @@ export class Engine {
       const q = i * POSE.stride
       map.push({ x: p[q + POSE.x], z: p[q + POSE.z], heading: p[q + POSE.heading], player: i === st.driving, parked: p[q + POSE.mode] === PARKED })
     }
+    const sound = this.audio.status()
     const snap: SipocSnapshot = {
       supplier: {
         device: this.input.device, pointerLocked: this.input.locked, engaged: this.input.engaged, touch: this.input.touch,
         triggerResistance: this.trigger.level, hal: this.input.hal.summary(),
         glyphs: this.glyphs,
         recording: this.recorder.state,
+        sound: { on: sound.state !== 'off' && sound.state !== 'unsupported', volume: Math.round(sound.volume * 100) },
         xr: { state: this.xr.state, detail: this.xrLine() },
         robots: this.robots.summary(),
       },
@@ -4329,6 +4340,15 @@ export class Engine {
       else if (arg === 'off') v.audio.setEnabled(false)
       else if (typeof arg === 'number') v.audio.setVolume(arg / 100)
     }
+    if (typeof arg === 'number') this.onVolume?.(Math.round(this.audio.status().volume * 100))
+  }
+
+  /** Called with the volume, percent, whoever sets it (the console, Sloane, the Sound card): the host keeps it for the next visit. */
+  onVolume: ((percent: number) => void) | null = null
+
+  /** The visitor wears headphones, or not (listening.ts; Soundscape.setHeadphones): said to every player's sound. */
+  setHeadphones(on: boolean): void {
+    for (const v of this.views) v.audio.setHeadphones(on)
   }
 
   /** An open microphone hears the city from this device's loudspeaker, or no longer does (Soundscape.setOverheard): said to every player's sound. */

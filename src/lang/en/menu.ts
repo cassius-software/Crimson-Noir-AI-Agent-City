@@ -24,6 +24,8 @@ export const menu = {
   rain: 'Rain mode',
   /** Opens or closes the microphone. */
   mic: 'Microphone',
+  /** Opens the card with the volume of the city's sound, and headphones or a loudspeaker. */
+  sound: 'Sound',
   /** Enters or leaves a VR or AR headset session. */
   headset: 'Headset',
   /** High contrast for every card (flat black and white, thick focus rings). */

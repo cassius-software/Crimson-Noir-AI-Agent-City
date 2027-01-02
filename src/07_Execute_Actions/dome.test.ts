@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { dopplerFactor, listenerBasis } from './audio.ts'
-import { aboveGain, airCut, Company, DOME, dopplerRatio, earsParts, groundLate, groundShare, headTurn, heightOf, renderEars, twoEars } from './dome.ts'
+import { Company, DOME, LAP_SECONDS, aboveGain, airCut, dopplerRatio, earsParts, groundLate, groundShare, headTurn, heightOf, lapAt, renderEars, sideOf, twoEars } from './dome.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} ≉ ${b} (±${tol})`)
 const BAD = [Number.NaN, Infinity, -Infinity]
@@ -228,4 +228,37 @@ test('company under a headset: a step ahead at the height of the ears, put where
   assert.deepEqual(out, was)
   assert.ok(friend.place(ear, [0, 0, 0, 0], Number.NaN, t + step, out)); assert.deepEqual(out, was)
   assert.ok(new Company().place(ear, [Number.NaN, 0, 0, 1], Number.NaN, 0, out) && Number.isFinite(out.x + out.z), 'nor does the first of all')
+})
+
+test('the flight that shows what the sound can do: ahead, once round by the right, and over the head to behind it, at one distance and without a jump', () => {
+  const { far, up, still, round, over, edge } = DOME.lap, at = { x: 0, y: 0, z: 0 }, was = { x: 0, y: 0, z: 0 }
+  assert.equal(LAP_SECONDS, 2 * still + round + over)
+  const sides: string[] = []
+  let heard = 0
+  for (let i = 0; i <= LAP_SECONDS * 100; i++) {
+    const h = lapAt(i / 100, at)
+    near(Math.hypot(at.x, at.y, at.z), far, 1e-9, 'as far all the way')
+    if (i > 0) {
+      assert.ok(Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z) < 0.025, `no jump at ${i / 100} s`)
+      assert.ok(Math.abs(h - heard) < 0.03, `nor in how loud it is, at ${i / 100} s`)
+    }
+    heard = h
+    Object.assign(was, at)
+    const side = sideOf(at.x, at.y, at.z)
+    if (side !== sides.at(-1)) sides.push(side)
+    if (i / 100 >= edge && i / 100 <= LAP_SECONDS - edge) assert.equal(h, 1)
+  }
+  assert.deepEqual(sides, ['ahead', 'right', 'behind', 'left', 'ahead', 'over', 'behind'])
+  // On its way round it keeps a little over the ears; at the top it is straight overhead.
+  lapAt(still + round / 2, at)
+  near(at.y, up, 1e-9); near(at.x, 0, 1e-9); assert.ok(at.z > 0)
+  lapAt(still + round + over / 2, at)
+  near(at.y, far, 1e-9); near(at.z, 0, 1e-9)
+  // Before it, after it, and at a time that is none, nothing is heard.
+  for (const t of [-1, 0, LAP_SECONDS, LAP_SECONDS + 5, ...BAD]) { assert.equal(lapAt(t, at), 0, `${t}`); assert.ok(Number.isFinite(at.x + at.y + at.z)) }
+})
+
+test('where a sound stands, in a word', () => {
+  assert.deepEqual([[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], [0.5, 0.8, 0.5], [0.8, 0.5, 0.1], [0, -1, 0.1]].map(([x, y, z]) => sideOf(x, y, z)),
+    ['ahead', 'right', 'behind', 'left', 'over', 'over', 'right', 'behind'])
 })

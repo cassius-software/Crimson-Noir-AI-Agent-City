@@ -104,7 +104,7 @@ test('the Menu\'s items keep their ids in every language, and their words follow
   const items = [...list.matchAll(/\{ id: '([^']+)', label: tr\('(menu\.[A-Za-z]+)'/g)].map((m) => [m[1], m[2]])
   assert.deepEqual(items, [
     ['console', 'menu.console'], ['garage', 'menu.garage'], ['model-file', 'menu.modelFile'], ['clock-back', 'menu.clockBack'], ['clock-forward', 'menu.clockForward'],
-    ['ghost', 'menu.ghost'], ['rain', 'menu.rain'], ['mic', 'menu.mic'], ['headset', 'menu.headset'], ['contrast', 'menu.contrast'],
+    ['ghost', 'menu.ghost'], ['rain', 'menu.rain'], ['mic', 'menu.mic'], ['sound', 'menu.sound'], ['headset', 'menu.headset'], ['contrast', 'menu.contrast'],
     ['solid-glass', 'menu.solidGlass'], ['text-size', 'menu.textSize'], ['auto-fade', 'menu.autoFade'], ['language', 'menu.language'], ['hud', 'menu.hud'],
   ])
   assert.match(list, /\.\.\.\(host\.onLanguage \? \[\{ id: 'language', label: tr\('menu\.language', \{ name: languageName\(\) \}\), run: host\.onLanguage, keep: true, icon: 'language' as const \}\] : \[\]\),/, 'no step, no item; open while it steps')

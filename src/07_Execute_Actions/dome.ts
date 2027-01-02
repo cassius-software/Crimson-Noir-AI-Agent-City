@@ -26,6 +26,7 @@
  * - Whoever talks to a wearer without being in the street: a place for that voice a step ahead of the head and out in
  *   the world, since a sound that stays put as the head moves is heard outside it (Brimijoin, Boyd and Akeroyd 2013,
  *   as read in Best et al. 2020).
+ * - A way to hear all of that at once: something that flies round the listener's head and over it when asked.
  *
  * No I/O, no clock, no Web Audio: every function here runs in Node and is unit-tested.
  * What breaks if it is removed? The sky is silent and the room is inside the listener's head: everything the city
@@ -63,6 +64,12 @@ export const DOME = {
    * it has, a third of what is left every `after` s or so. After `lost` s unheard it begins in front again.
    */
   company: { ahead: 1.1, slack: [12, 40], after: 0.45, lost: 3 },
+  /**
+   * The flight that shows what the sound can do (lapAt), `far` m from the head all the way: `still` s ahead, `up` m over
+   * the ears; once round, clockwise, in `round` s; then from the front over the head and down behind it in `over` s, and
+   * `still` s there. It comes up and dies away in `edge` s.
+   */
+  lap: { far: 3, up: 0.4, still: 1, round: 9, over: 6, edge: 0.7 },
 } as const
 
 const finite = (v: number): boolean => v - v === 0
@@ -261,4 +268,33 @@ export class Company {
     out.z = ear.z - ahead * Math.cos(this.bearing)
     return true
   }
+}
+
+/** How long the flight takes from end to end, s. */
+export const LAP_SECONDS = DOME.lap.still * 2 + DOME.lap.round + DOME.lap.over
+
+/**
+ * Where the flight (DOME.lap) is `t` s after it began, into `out` as metres from a head that looks along −z: x to its
+ * right, y up, z behind it. Returns how much of it is heard there, 0 to 1: it comes up at the start and dies away at
+ * the end, and is nothing before and after, where it stands at the end it is nearer to.
+ */
+export function lapAt(t: number, out: { x: number; y: number; z: number }): number {
+  const { far, up, still, round, over, edge } = DOME.lap
+  const at = t > 0 ? Math.min(t, LAP_SECONDS) : 0
+  // Round the head at one height, then up over it and down to the same height behind.
+  const low = Math.asin(up / far)
+  const about = 2 * Math.PI * Math.min(1, Math.max(0, (at - still) / round))
+  const climb = low + (Math.PI - 2 * low) * Math.min(1, Math.max(0, (at - still - round) / over))
+  out.x = far * Math.cos(low) * Math.sin(about)
+  out.y = far * Math.sin(climb)
+  out.z = at > still + round ? -far * Math.cos(climb) : -far * Math.cos(low) * Math.cos(about)
+  const heard = Math.min(1, at / edge, (LAP_SECONDS - at) / edge)
+  return heard > 0 ? heard * heard * (3 - 2 * heard) : 0
+}
+
+/** Where a sound stands for a listener, in one word: over the head from 45 degrees up, else the quarter of the ring it is in. */
+export type Side = 'over' | 'ahead' | 'right' | 'behind' | 'left'
+export function sideOf(x: number, y: number, z: number): Side {
+  if (y > Math.hypot(x, z)) return 'over'
+  return Math.abs(x) > Math.abs(z) ? (x > 0 ? 'right' : 'left') : z > 0 ? 'behind' : 'ahead'
 }

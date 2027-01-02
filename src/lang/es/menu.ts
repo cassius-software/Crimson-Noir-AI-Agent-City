@@ -19,6 +19,7 @@ export const menu = {
   ghost: ['Vista fantasma', '1k6oupt'],
   rain: ['Modo lluvia', '05np9za'],
   mic: ['Micrófono', '1jha2qx'],
+  sound: ['Sonido', '1dvvwok'],
   headset: ['Visor', '1327pb5'],
   contrast: ['Alto contraste', '1p36jm9'],
   solidGlass: ['Vidrio opaco', '17bov68'],

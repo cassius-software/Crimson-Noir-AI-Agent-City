@@ -108,6 +108,8 @@ export interface TouchMenuHost {
   headset?: boolean
   /** The microphone (microphone.ts) as the last snapshot reported it: open (true) or not, so its item reads On or Off. */
   mic?: boolean
+  /** Opens the Sound card (07_Execute_Actions/SoundCard.tsx); without it there is no item. */
+  onSound?: () => void
   /** High contrast (07_Execute_Actions/access.ts) in force now, and its switch; without the switch there is no item. */
   contrast?: boolean
   onContrast?: () => void

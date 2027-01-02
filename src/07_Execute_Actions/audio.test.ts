@@ -31,7 +31,7 @@ import { ACOUSTICS, eavesdrop, impulseLength, renderEarsImpulse, renderImpulse, 
 import { CAR, KIND } from './car.ts'
 import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
-import { airCut, DOME, dopplerRatio, groundLate, headTurn } from './dome.ts'
+import { airCut, DOME, dopplerRatio, groundLate, headTurn, LAP_SECONDS, lapAt, sideOf } from './dome.ts'
 import { SPEAKERS, ringGains } from './speakers.ts'
 import { renderSky, SKY, SKY_KINDS, skyLength, type SkyKind, type SkySample } from './skySound.ts'
 import { BEEP } from './soundCheck.ts'
@@ -3951,6 +3951,175 @@ test('worn on a head: a phone in a viewer plays for the ears, not for its own li
   assert.equal(g.graph, first)
   assert.equal(ctx.state, 'running')
   s.dispose(); before.dispose()
+}))
+
+test('headphones on a phone, and off again: the city is made anew for two ears, once, and while it plays', withFakes(() => {
+  const s = new Soundscape({ small: true })
+  assert.equal(s.heardOn, 'small', 'so the choice means something here')
+  s.setGrade('light')
+  s.unlock()
+  const g = s as unknown as { graph: { voices: { pan: { node: FakePanner } }[] } }, run = (n: number) => { for (let i = 0; i < n; i++) tick(s, frame()) }
+  const now = () => [nearOf(s).gain.value, g.graph.voices[0].pan.node.panningModel]
+  run(30)
+  assert.deepEqual(now(), [LEVEL.small.near, 'equalpower'])
+  s.setHeadphones(true)
+  run(30)
+  assert.deepEqual(now(), [1, 'HRTF'])
+  const made = g.graph
+  s.setHeadphones(true)
+  run(30)
+  assert.equal(g.graph, made, 'said twice, done once')
+  // A headset put on over them, and taken off, changes nothing about whose ears these are.
+  s.setWorn(true); run(30); s.setWorn(false); run(60)
+  assert.equal(g.graph, made)
+  s.setHeadphones(false)
+  run(30)
+  assert.deepEqual(now(), [LEVEL.small.near, 'equalpower'])
+  assert.equal(s.probe().failure, '')
+  s.dispose()
+  // Said before the first press it is right from the start; on a computer with two channels it changes nothing at all.
+  const first = new Soundscape({ small: true })
+  first.setHeadphones(true)
+  first.unlock()
+  assert.equal(nearOf(first).gain.value, 1)
+  first.dispose()
+  const desk = new Soundscape()
+  desk.unlock()
+  assert.equal(desk.heardOn, 'ears')
+  const as = (desk as unknown as { graph: unknown }).graph
+  desk.setHeadphones(true)
+  for (let i = 0; i < 60; i++) tick(desk, frame())
+  assert.equal((desk as unknown as { graph: unknown }).graph, as)
+  desk.dispose()
+}))
+
+test('headphones where the output has six speakers: two ears, filtered as a head filters', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  const s = new Soundscape()
+  s.unlock()
+  assert.equal(s.speakers, 6)
+  assert.equal(s.heardOn, 'six')
+  for (let i = 0; i < 30; i++) tick(s, frame())
+  s.setHeadphones(true)
+  for (let i = 0; i < 30; i++) tick(s, frame())
+  assert.equal(s.speakers, 2)
+  assert.equal(s.status().hrtf, true)
+  assert.equal(s.heardOn, 'six', 'the choice is still there to be taken back')
+  s.setHeadphones(false)
+  for (let i = 0; i < 30; i++) tick(s, frame())
+  assert.equal(s.speakers, 6)
+  assert.equal(s.probe().failure, '')
+  s.dispose()
+}))
+
+// ---------------------------------------------------------------------------- hear it move
+
+interface LapView { voice: { pan: { node: FakePanner }; out: FakeNode; source: FakeSource | null; gain: { param: FakeParam }; plugged: boolean } | null; began: number }
+const lapOf = (s: Soundscape) => (s as unknown as { lap: LapView | null }).lap
+
+test('hear it move: a drone goes once round the head and over it, straight to the ear, while the city steps back; then all is as it was', withFakes(() => {
+  const s = new Soundscape(), spot = { x: 0, y: 0, z: 0 }
+  assert.equal(s.fly(), false, 'nothing before the first press')
+  assert.equal(s.flight(spot), 'off')
+  s.unlock()
+  const g = s as unknown as { graph: { aside: { param: FakeParam } } }
+  // Looking east (a quarter turn to the right of north is a yaw of minus a quarter), and walking.
+  let x = 200
+  const step = () => { x += 0.02; tick(s, frame({ listener: { x, y: 1.7, z: 205, yaw: -Math.PI / 2, pitch: 0 } })) }
+  for (let i = 0; i < 20; i++) step()
+  assert.equal(g.graph.aside.param.target, 1)
+  assert.equal(s.fly(), true)
+  assert.equal(s.flight(spot), 'soon', 'its sound is still being worked out')
+  let waited = 0
+  while (s.flight(spot) !== 'flying') { step(); assert.ok(++waited < 2000) }
+  assert.deepEqual(worksOf(s).loops.flatMap((l, k) => (l ? [SKY_KINDS[k]] : [])), ['drone'], 'that sound and no other')
+  const lap = lapOf(s)!, v = lap.voice!, began = lap.began
+  assert.equal(v.plugged, true)
+  assert.deepEqual(outs(v.out), [nearOf(s)], 'past the leveller and the stepping aside, as a voice is')
+  assert.equal(g.graph.aside.param.target, ASIDE.street)
+  // Where it is, from a head that looks east: ahead is east, its right is south, behind is west; and as high as it is.
+  const seen: string[] = []
+  for (let i = 0; i < 60 * (LAP_SECONDS + 1) && s.flight(spot) !== 'off'; i++) {
+    assert.equal(s.fly(), true, 'asked again, it flies on')
+    assert.equal(lapOf(s), lap)
+    step()
+    if (s.flight(spot) !== 'flying') break
+    const at = ctxOf().currentTime - began, p = v.pan.node, want = { x: 0, y: 0, z: 0 }
+    lapAt(at, want)
+    near(p.positionX.target - x, -want.z, 0.12, `ahead at ${at.toFixed(2)} s`)
+    near(p.positionZ.target - 205, want.x, 0.12, `to the right at ${at.toFixed(2)} s`)
+    near(p.positionY.target - 1.7, want.y, 0.12, `up at ${at.toFixed(2)} s`)
+    near(spot.x, want.x, 0.05); near(spot.y, want.y, 0.05); near(spot.z, want.z, 0.05)
+    const side = sideOf(spot.x, spot.y, spot.z)
+    if (side !== seen.at(-1)) seen.push(side)
+  }
+  assert.deepEqual(seen, ['ahead', 'right', 'behind', 'left', 'ahead', 'over', 'behind'])
+  assert.equal(s.flight(spot), 'off')
+  assert.equal(lapOf(s), null)
+  assert.ok(v.source!.stopped >= 0)
+  v.source!.onended?.()
+  assert.equal(v.plugged, false, 'and out of the graph')
+  for (let i = 0; i < 60; i++) step()
+  assert.equal(g.graph.aside.param.target, 1, 'the city is back')
+  assert.equal(s.probe().failure, '')
+  // Switched off there is nothing to hear.
+  s.setEnabled(false)
+  assert.equal(s.fly(), false)
+  s.dispose()
+}))
+
+test('hear it move: ended half way it fades, and it ends with the sound it was made for', withFakes(() => {
+  const spot = { x: 0, y: 0, z: 0 }
+  const up = (s: Soundscape): LapView => {
+    skied(s)
+    assert.equal(s.fly(), true)
+    for (let i = 0; i < 90; i++) tick(s, frame())
+    assert.equal(s.flight(spot), 'flying')
+    return lapOf(s)!
+  }
+  const s = new Soundscape({ small: true })
+  s.setGrade('light')
+  s.unlock()
+  tick(s, frame())
+  let v = up(s).voice!
+  s.land()
+  assert.equal(s.flight(spot), 'off')
+  assert.equal(v.gain.param.target, 0)
+  assert.ok(v.source!.stopped > ctxOf().currentTime, 'once it has faded')
+  s.land()
+  // Headphones said while it flies: it goes out with the graph it was heard in and on in the next, where it has got to by
+  // then, now placed as two ears are told where a thing is.
+  const lap = up(s), began = lap.began, graph = (s as unknown as { graph: unknown }).graph
+  v = lap.voice!
+  assert.equal(v.pan.node.panningModel, 'equalpower')
+  s.setHeadphones(true)
+  for (let i = 0; i < 60; i++) { tick(s, frame()); assert.equal(s.flight(spot), 'flying') }
+  assert.notEqual((s as unknown as { graph: unknown }).graph, graph)
+  assert.ok(v.source!.stopped >= 0 && v.gain.param.target === 0, 'faded, not cut')
+  assert.equal(lapOf(s), lap); assert.equal(lap.began, began)
+  assert.notEqual(lap.voice, v)
+  assert.equal(lap.voice!.pan.node.panningModel, 'HRTF')
+  assert.deepEqual(outs(lap.voice!.out), [nearOf(s)])
+  assert.equal(s.flight(spot), 'flying')
+  s.land()
+  // Said just before: it waits for the graph it will be heard in, and takes off there.
+  s.setHeadphones(false)
+  assert.equal(s.fly(), true)
+  tick(s, frame())
+  assert.equal(s.flight(spot), 'soon')
+  for (let i = 0; i < 60; i++) { tick(s, frame()); assert.notEqual(s.flight(spot), 'off') }
+  assert.equal(s.flight(spot), 'flying')
+  assert.equal(lapOf(s)!.voice!.pan.node.panningModel, 'equalpower')
+  // Its time runs out though its sound was between two graphs.
+  s.setHeadphones(true)
+  for (let i = 0; i < 60 * LAP_SECONDS; i++) tick(s, frame())
+  assert.equal(s.flight(spot), 'off')
+  assert.equal(s.probe().failure, '')
+  up(s)
+  s.dispose()
+  assert.equal(s.flight(spot), 'off')
+  assert.equal(s.fly(), false)
 }))
 
 // ---------------------------------------------------------------------------- six speakers
