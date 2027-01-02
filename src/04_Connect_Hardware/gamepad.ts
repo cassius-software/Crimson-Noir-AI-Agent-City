@@ -88,6 +88,41 @@ export const PAD_UI = { menu: 1, keys: 2 } as const
 export const STICK_REST = 0.3
 
 /**
+ * What was held as the menu a headset's wearer has in the city closed (xrInput.ts) does nothing there until it has been
+ * let go once: the stick that was moving the highlight, a thumb resting on a touchpad, a trigger lying on a pedal. One for
+ * each controller, and one for a pad held inside a headset (input.ts). Let go is within STICK_REST of rest, as for a pad
+ * handed back from the page's menu, so that a worn stick or trigger that never quite rests is not held back for good.
+ */
+export class LetGo {
+  private stick = false
+  private gas = false
+  private pedal = false
+
+  /** The menu is up: what is held now is its own, or nobody's. */
+  hold(): void {
+    this.stick = true; this.gas = true; this.pedal = true
+  }
+
+  /** Whether a stick (or a thumb on a touchpad) this far out, past its dead zone, may walk and steer. */
+  moves(push: number): boolean {
+    if (push < STICK_REST) this.stick = false
+    return !this.stick
+  }
+
+  /** Whether a throttle pulled this far may drive. */
+  drives(pull: number): boolean {
+    if (pull < STICK_REST) this.gas = false
+    return !this.gas
+  }
+
+  /** Whether a brake pulled this far may brake: at speed always (the car goes on braking), at a stand it would be the reverse gear. */
+  brakes(pull: number, standing: boolean): boolean {
+    if (pull < STICK_REST || !standing) this.pedal = false
+    return !this.pedal
+  }
+}
+
+/**
  * Where a pad's `paddles` bits (web-hardware.d.ts GamepadLike; a DualSense Edge's Fn keys and back paddles) sit in
  * the mapper's button word, above any button index it reads: the left paddle is a second L3 (the run latch), the
  * right paddle a second R1 (a ping), so the sticks' thumbs never leave them.

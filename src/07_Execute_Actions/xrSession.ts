@@ -22,12 +22,17 @@ import { Matrix4, WebGPUCoordinateSystem, type PerspectiveCamera } from 'three/w
 import type { XrFrameLike, XrInputSourceEventLike, XrInputSourceLike, XrReferenceSpaceLike, XrSessionLike, XrSessionMode, XrSystemLike } from '../04_Connect_Hardware/web-hardware.d.ts'
 import { isPointerOnly, neckOf, pinchKindOf, type XrMapper, type XrPoint } from '../04_Connect_Hardware/xrInput.ts'
 import { hasWebGpuBinding, sessionModes, type XrState } from '../04_Connect_Hardware/xrSystem.ts'
-import type { HeadCompose } from './head.ts'
+import type { AimRay, HeadCompose } from './head.ts'
 
-/** The session's features: `webgpu` is what three's WebGPU path needs; the rest are optional comforts. */
+/**
+ * The session's features: `webgpu` is what three's WebGPU path needs; the floor is optional, for the wearer's own
+ * height. Nothing is asked for that the city does not use: a browser may ask the wearer about each one, and a hand's
+ * joints or a room's outline are data about a person. (The city once asked for both and read neither. A hand without
+ * its joints still arrives as a pointer that pinches, which is all the mapper reads: xrInput.ts.)
+ */
 export const XR_FEATURES = Object.freeze({
   required: Object.freeze(['webgpu']),
-  optional: Object.freeze(['local-floor', 'bounded-floor', 'hand-tracking']),
+  optional: Object.freeze(['local-floor']),
 })
 
 /** The cull's union frustum is this much wider than the eyes on every side, rad (the eyes sit a few cm apart). */
@@ -73,10 +78,24 @@ export interface XrHost {
   frame(nowMs: number): void
   /** The session's sources came or went (plugged, pinched): the HAL's headset rows; null when the session ends. */
   sources(list: ArrayLike<XrInputSourceLike> | null): void
-  /** A tap from a source with no usable gamepad: a quick pinch on a gaze-and-pinch headset or of a hand, a screen tap. */
-  select(source: XrInputSourceLike): void
+  /**
+   * A tap from a source with no usable gamepad: a quick pinch on a gaze-and-pinch headset or of a hand, a screen tap.
+   * `ray` is the way a transient pointer pointed as it began (where the wearer looked, on a gaze-and-pinch headset),
+   * in the headset's own space: used at once to find the row of a menu, never kept. Null for every other source.
+   */
+  select(source: XrInputSourceLike, ray: Readonly<AimRay> | null): void
+  /** A pinch held still for a while and let go: the wearer's menu (xrInput.ts XR_MENU_HOLD_MS). `began`: when it was made, ms. */
+  menu?(source: XrInputSourceLike, began: number): void
   /** Presenting: `blend` is the session's environmentBlendMode ('opaque', 'alpha-blend' or 'additive'). */
   started(mode: XrSessionMode, blend: string): void
+  /**
+   * Whether the wearer sees the city and their controllers are its own: false while the headset's own menu or a
+   * prompt lies over it, or the headset is off the head. The engine stops the walk and holds the car meanwhile. Told
+   * right after started(), and whenever it changes.
+   */
+  looking?(on: boolean): void
+  /** The wearer recentred from the headset's own menu: its space has a new origin, so the body is captured under them again. */
+  recentred?(): void
   ended(): void
 }
 
@@ -146,7 +165,8 @@ export function unionProjection(camera: PerspectiveCamera, eyes: readonly EyeCam
  * user camera and on three's own XR camera. three culls and sorts with that XR camera while presenting, with a
  * union it takes from the eyes' depth rows as WebGL's (nonsense over reversed ones) and a depth it never marks
  * reversed inside a session (its fix-up runs only outside one), so the XR camera is given the same union, marked;
- * the fov three set on the user camera from its own union is set from this one.
+ * the fov three set on the user camera from its own union is set from this one. It answers whether the frame held a
+ * pose of the head.
  */
 export function composerFor(renderer: XrRendererLike): HeadCompose {
   return (camera) => {
@@ -154,14 +174,28 @@ export function composerFor(renderer: XrRendererLike): HeadCompose {
     const eyes = xrCamera.cameras
     for (let i = 0; i < eyes.length; i++) reversedEyeProjection(eyes[i], camera.near, camera.far)
     renderer.xr.updateCamera(camera)
-    if (!unionProjection(camera, eyes)) return
+    const posed = viewerPosed(renderer.xr)
+    if (!unionProjection(camera, eyes)) return posed
     xrCamera.projectionMatrix.copy(camera.projectionMatrix)
     xrCamera.projectionMatrixInverse.copy(camera.projectionMatrixInverse)
     xrCamera.coordinateSystem = WebGPUCoordinateSystem
     ;(xrCamera as { _reversedDepth?: boolean })._reversedDepth = true
     camera.fov = (180 / Math.PI) * 2 * Math.atan(1 / camera.projectionMatrix.elements[5])
     camera.zoom = 1
+    return posed
   }
+}
+
+/**
+ * This frame holds a pose of the head. A browser gives none while tracking is lost or has not begun, and three then
+ * keeps the eyes where they were (an earlier session's place included): the view may stand on that, a recentre must
+ * not (head.ts). True where nothing can be asked (a renderer without the frame or the space), as it was before.
+ */
+function viewerPosed(xr: XrManagerLike): boolean {
+  const frame = xr.getFrame() as XrFrameLike | null
+  const space = xr.getReferenceSpace?.() as XrReferenceSpaceLike | null | undefined
+  if (!frame || typeof frame.getViewerPose !== 'function' || !space) return true
+  try { return !!frame.getViewerPose(space) } catch { return false }
 }
 
 /** The session: asked for inside a user gesture, driven until the headset or the page ends it. */
@@ -196,31 +230,46 @@ export class XrPresence {
     for (const id of gone) this.mapper.pinches.cancel(id)
     this.host.sources(s.inputSources)
   }
-  /** A pointer's pinch (or a screen's touch, a gaze button's press) begins: where its hand is now. */
+  /** Where a transient pointer pointed as its pinch began, while it is held (rayIn). */
+  private readonly rays = new WeakMap<object, AimRay>()
+  /** A pointer's pinch (or a screen's touch, a gaze button's press) begins: where its hand is now, and where it points. */
   private readonly onSelectStart = (e: XrInputSourceEventLike): void => {
     const src = e.inputSource
     if (!this.session || !isPointerOnly(src)) return
     const kind = pinchKindOf(src)
+    const ray = src.targetRayMode === 'transient-pointer' ? this.rayIn(e.frame, src) : null
+    if (ray) this.rays.set(src, ray)
+    else this.rays.delete(src)
     this.mapper.pinches.start(src, kind, src.targetRayMode === 'transient-pointer', this.clock(), kind === 'tap' ? null : this.handIn(e.frame, src))
   }
-  /** It is let go: a tap when it was quick and still, which the engine acts on; nothing after a drag. */
+  /** It is let go: a tap when it was quick and still, the wearer's menu when it was held still; nothing after a drag. */
   private readonly onSelect = (e: XrInputSourceEventLike): void => {
     const src = e.inputSource
     if (!this.session || !isPointerOnly(src)) return
-    const kind = pinchKindOf(src)
-    if (this.mapper.pinches.end(src, this.clock(), kind === 'tap' ? null : this.handIn(e.frame, src)) === 'tap') this.host.select(src)
+    const kind = pinchKindOf(src), { pinches } = this.mapper, began = pinches.since(src)
+    const was = pinches.end(src, this.clock(), kind === 'tap' ? null : this.handIn(e.frame, src))
+    if (was === 'tap') this.host.select(src, this.rays.get(src) ?? null)
+    else if (was === 'hold') this.host.menu?.(src, began)
+    this.rays.delete(src)
   }
   /** It ended (after its select, or cancelled without one): forgotten. */
   private readonly onSelectEnd = (e: XrInputSourceEventLike): void => {
+    this.rays.delete(e.inputSource)
     if (isPointerOnly(e.inputSource)) this.mapper.pinches.cancel(e.inputSource)
   }
-  /** The session's menu or a system prompt over the city: every pinch is dropped, so none walks on behind it. */
+  /**
+   * The session's menu or a system prompt over the city, or the headset off the head: every pinch is dropped, so none
+   * walks on behind it, and the engine is told, so nothing else does either.
+   */
   private readonly onVisibility = (): void => {
     const s = this.session
-    if (s && s.visibilityState !== undefined && s.visibilityState !== 'visible') this.mapper.pinches.clear()
+    if (!s || s.visibilityState === undefined) return
+    const on = s.visibilityState === 'visible'
+    if (!on) this.mapper.pinches.clear()
+    this.host.looking?.(on)
   }
-  /** A recentre moves the space's origin: a held drag would jump, so it is dropped. */
-  private readonly onRecentre = (): void => { this.mapper.pinches.clear() }
+  /** A recentre moves the space's origin: a held drag would jump, so it is dropped, and the head rig measures afresh. */
+  private readonly onRecentre = (): void => { this.mapper.pinches.clear(); this.host.recentred?.() }
   private readonly onEnd = (): void => { this.ended() }
 
   constructor(xr: XrSystemLike | null, renderer: XrRendererLike, host: XrHost, mapper: XrMapper, binding: () => boolean = () => hasWebGpuBinding(), clock: () => number = () => performance.now()) {
@@ -244,6 +293,20 @@ export class XrPresence {
     const space = pinchKindOf(src) === 'grip' ? src.gripSpace : src.targetRaySpace
     if (space === undefined || space === null) return null
     try { return frame.getPose(space, ref)?.transform.position ?? null } catch { return null }
+  }
+
+  /** The way a pointer points in a frame (its target ray, along its space's −z), in the headset's own space; null untracked. */
+  private rayIn(frame: XrFrameLike | undefined, src: XrInputSourceLike): AimRay | null {
+    const ref = this.reference()
+    if (!frame || !ref) return null
+    let at: { position: XrPoint; orientation?: { x: number; y: number; z: number; w: number } } | undefined
+    try { at = frame.getPose(src.targetRaySpace, ref)?.transform } catch { return null }
+    const q = at?.orientation
+    if (!at || !q) return null
+    // −z turned by the orientation.
+    const dx = -2 * (q.x * q.z + q.w * q.y), dy = -2 * (q.y * q.z - q.w * q.x), dz = -(1 - 2 * (q.x * q.x + q.y * q.y))
+    if (!(Math.hypot(dx, dy, dz) > 0.5)) return null
+    return { ox: at.position.x, oy: at.position.y, oz: at.position.z, dx, dy, dz }
   }
 
   /** Each headset frame, before the engine's: every held pinch's hand, and the head, for the drag. */
@@ -292,19 +355,25 @@ export class XrPresence {
     return xr && this.binding() ? sessionModes(xr) : Promise.resolve({ vr: false, ar: false })
   }
 
+  /** Why no session can be asked for now, in words, or null: asked before anybody is shown a safety notice for one. */
+  get refusal(): string | null {
+    if (!this.xr) return 'no headset: this browser has no WebXR'
+    if (!this.binding()) return 'no headset: this browser does not bind WebXR to WebGPU (XRGPUBinding)'
+    if (this.session) return `${this.state}: already on`
+    return this.wanted ? 'entering' : null
+  }
+
   /**
    * Asks for the session. Synchronous up to the browser's request, so call it inside a tap or a key press (the
    * user activation). Resolves to a status line: the mode on, or why not.
    */
   enter(mode: XrSessionMode): Promise<string> {
-    if (!this.xr) return Promise.resolve('no headset: this browser has no WebXR')
-    if (!this.binding()) return Promise.resolve('no headset: this browser does not bind WebXR to WebGPU (XRGPUBinding)')
-    if (this.session) return Promise.resolve(`${this.state}: already on`)
-    if (this.wanted) return Promise.resolve('entering')
+    const xr = this.xr, refusal = this.refusal
+    if (!xr || refusal !== null) return Promise.resolve(refusal ?? '')
     this.wanted = true
     let request: Promise<XrSessionLike>
     try {
-      request = this.xr.requestSession(mode, { requiredFeatures: [...XR_FEATURES.required], optionalFeatures: [...XR_FEATURES.optional] })
+      request = xr.requestSession(mode, { requiredFeatures: [...XR_FEATURES.required], optionalFeatures: [...XR_FEATURES.optional] })
     } catch (e) {
       this.wanted = false
       return Promise.resolve(`headset refused: ${errorText(e)}`)
@@ -361,6 +430,8 @@ export class XrPresence {
     const space = this.reference() as XrReferenceSpaceLike | null
     if (space && typeof space.addEventListener === 'function') { space.addEventListener('reset', this.onRecentre); this.space = space }
     this.host.started(mode, this.blend)
+    // It may have begun under a prompt of the headset's own, or beside the wearer: no event says so.
+    this.onVisibility()
     return `${mode === 'immersive-ar' ? 'ar' : 'vr'}: on`
   }
 

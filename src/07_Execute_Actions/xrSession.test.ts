@@ -7,9 +7,10 @@
  * eye projections rewritten as the page's own (WebGPU clip space, reversed depth, the camera's near and far), the
  * cull's union on the user camera and on three's XR camera, and the session's life: asked for synchronously inside
  * the gesture with the webgpu feature, the loop registered before setSession and the end listener after, sources to
- * the host and the mapper, a pinch to select, every refusal (no WebXR, no binding, the browser throwing or
- * rejecting, a session without the feature, setSession failing, a cancel while entering), the exit and a headset's
- * own end. No headset has run it: UNCONFIRMED on real hardware.
+ * the host and the mapper, a pinch to select (with the way a gaze-and-pinch headset's eyes pointed) and a held one to
+ * the wearer's menu, whether the wearer sees the city, a recentre, whether a frame held the head's pose, every refusal
+ * (no WebXR, no binding, the browser throwing or rejecting, a session without the feature, setSession failing, a cancel
+ * while entering), the exit and a headset's own end. No headset has run it: UNCONFIRMED on real hardware.
  * What breaks if it is removed? A regression could hand three the browser's depth rows under a reversed-depth
  * renderer (nothing drawn, or everything culled), or leave the page's loop running against the headset's.
  */
@@ -19,6 +20,7 @@ import { Matrix4, PerspectiveCamera, Vector4, WebGLCoordinateSystem, WebGPUCoord
 import { XrMapper } from '../04_Connect_Hardware/xrInput.ts'
 import { hasWebGpuBinding, headsetPossible, immersiveModes, sessionModes, xrSystemOf } from '../04_Connect_Hardware/xrSystem.ts'
 import type { XrInputSourceLike, XrSessionLike, XrSessionMode, XrSystemLike } from '../04_Connect_Hardware/web-hardware.d.ts'
+import type { AimRay } from './head.ts'
 import { composerFor, frustumTangents, reversedEyeProjection, UNION_MARGIN, unionProjection, XR_FEATURES, XrPresence, type EyeCameraLike, type XrHost, type XrRendererLike } from './xrSession.ts'
 
 const close = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps
@@ -109,11 +111,14 @@ function fakeRenderer() {
 }
 
 function fakeHost() {
-  const h = { events: [] as string[], frames: [] as number[], host: null as unknown as XrHost }
+  const h = { events: [] as string[], frames: [] as number[], rays: [] as (Readonly<AimRay> | null)[], host: null as unknown as XrHost }
   h.host = {
     frame: (t) => { h.frames.push(t) },
     sources: (list) => { h.events.push(`sources ${list ? list.length : 'null'}`) },
-    select: (s) => { h.events.push(`select ${s.targetRayMode}`) },
+    select: (s, ray) => { h.events.push(`select ${s.targetRayMode}`); h.rays.push(ray) },
+    menu: (s, began) => { h.events.push(`menu ${s.targetRayMode} ${began}`) },
+    looking: (on) => { h.events.push(`looking ${on}`) },
+    recentred: () => { h.events.push('recentred') },
     started: (mode, blend) => { h.events.push(`started ${mode} ${blend}`) },
     ended: () => { h.events.push('ended') },
   }
@@ -565,9 +570,14 @@ test('a phone screen and a gaze button tap on any press; the floor: local-floor 
   t.session.fire('selectstart', { inputSource: screen })
   t.at(5000)
   t.session.fire('select', { inputSource: screen })
+  assert.equal(t.selects(), 0, 'a long press of the screen is the menu, not a tap')
+  assert.deepEqual(t.h.events.filter((e) => e.startsWith('menu')).map((e) => e.slice(0, 11)), ['menu screen'])
+  t.session.fire('selectstart', { inputSource: screen })
+  t.at(5300)
+  t.session.fire('select', { inputSource: screen })
   t.session.fire('selectstart', { inputSource: gaze })
   t.session.fire('select', { inputSource: gaze })
-  assert.equal(t.selects(), 2, 'a long press of the screen still taps')
+  assert.equal(t.selects(), 2)
   assert.equal(t.p.describe(), 'vr: 2 pinches')
   const u = await presenting([handSource('left'), handSource('right'), controller('right')], ['webgpu'])
   assert.deepEqual(u.s.types, ['local'], 'the floor withheld: a plain local space, never a refusal')
@@ -588,4 +598,152 @@ test('a phone screen and a gaze button tap on any press; the floor: local-floor 
   await v.p.exit()
   await settle()
   assert.equal(REF.listeners.size, 0)
+})
+
+// ── What a wearer needs beside the tap ────────────────────────────────────────────────────────────────────────────
+
+/** A frame that poses one pointer's ray: its place and its turn. */
+const rayFrame = (space: unknown, at: { position: P3; orientation?: { x: number; y: number; z: number; w: number } } | null) => ({
+  getPose: (s: unknown, base: unknown) => { assert.equal(base, REF, 'in the headset\'s own space'); return s === space && at ? { transform: at } : null },
+  getViewerPose: () => { throw new Error('InvalidStateError') },
+})
+
+test('a pinch held still asks for the wearer\'s menu and never taps; one held and moved does neither', async () => {
+  const hand = handSource('right'), pinch = transient()
+  const t = await presenting([hand, pinch])
+  const held = (src: XrInputSourceLike, ms: number, from: P3, to: P3) => {
+    const at = (p: P3) => poseFrame(new Map([[src.gripSpace, p]]), HEADP)
+    t.at(1000)
+    t.session.fire('selectstart', { inputSource: src, frame: at(from) })
+    t.s.tick(1000 + ms / 2, at(to))
+    t.at(1000 + ms)
+    t.session.fire('select', { inputSource: src, frame: at(to) })
+    t.session.fire('selectend', { inputSource: src })
+    return t.h.events.splice(0).filter((e) => !e.startsWith('sources') && !e.startsWith('started'))
+  }
+  const here = { x: 0.2, y: 1.1, z: -0.3 }
+  assert.deepEqual(held(hand, 200, here, here), ['select tracked-pointer'])
+  assert.deepEqual(held(hand, 900, here, here), ['menu tracked-pointer 1000'], 'held still, since then')
+  assert.deepEqual(held(pinch, 900, here, here), ['menu transient-pointer 1000'])
+  assert.deepEqual(held(hand, 900, here, { x: 0.2, y: 1.1, z: -0.5 }), [], 'it walked')
+  assert.equal(t.m.pinches.size, 0)
+  await t.p.exit()
+  await settle()
+})
+
+test('a gaze-and-pinch tap says where the eyes were as it began, in the headset\'s own space; a hand, a lost pose and a cancelled pinch say nothing', async () => {
+  const pinch = transient(), hand = handSource('left')
+  const t = await presenting([pinch, hand])
+  const s = Math.SQRT1_2
+  // A quarter turn to the left about the vertical: the ray runs along -x. It is read at the start: by the release the
+  // eyes may be anywhere, and the pointer's space then follows the hand.
+  t.session.fire('selectstart', { inputSource: pinch, frame: rayFrame(pinch.targetRaySpace, { position: { x: 0.1, y: 1.6, z: 0.2 }, orientation: { x: 0, y: s, z: 0, w: s } }) })
+  t.session.fire('select', { inputSource: pinch, frame: rayFrame(pinch.targetRaySpace, { position: { x: 9, y: 9, z: 9 }, orientation: { x: 0, y: 0, z: 0, w: 1 } }) })
+  t.session.fire('selectend', { inputSource: pinch })
+  const ray = t.h.rays[0]
+  assert.ok(ray)
+  assert.deepEqual([ray.ox, ray.oy, ray.oz], [0.1, 1.6, 0.2])
+  assert.ok(close(ray.dx, -1, 1e-12) && close(ray.dy, 0, 1e-12) && close(ray.dz, 0, 1e-12), JSON.stringify(ray))
+  // Looking up by a quarter turn: the ray runs up.
+  t.session.fire('selectstart', { inputSource: pinch, frame: rayFrame(pinch.targetRaySpace, { position: { x: 0, y: 1.6, z: 0 }, orientation: { x: s, y: 0, z: 0, w: s } }) })
+  t.session.fire('select', { inputSource: pinch })
+  t.session.fire('selectend', { inputSource: pinch })
+  assert.ok(close(t.h.rays[1]!.dy, 1, 1e-12))
+  // No pose of the pointer, a pose with no turn, a turn that is no turn: no ray, and the tap still counts.
+  for (const at of [null, { position: { x: 0, y: 1.6, z: 0 } }, { position: { x: 0, y: 1.6, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: Number.NaN } }]) {
+    t.session.fire('selectstart', { inputSource: pinch, frame: rayFrame(pinch.targetRaySpace, at) })
+    t.session.fire('select', { inputSource: pinch })
+    t.session.fire('selectend', { inputSource: pinch })
+  }
+  // One cancelled leaves nothing for the next to find.
+  t.session.fire('selectstart', { inputSource: pinch, frame: rayFrame(pinch.targetRaySpace, { position: { x: 0, y: 1.6, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } }) })
+  t.session.fire('selectend', { inputSource: pinch })
+  t.session.fire('selectstart', { inputSource: pinch })
+  t.session.fire('select', { inputSource: pinch })
+  t.session.fire('selectend', { inputSource: pinch })
+  // A hand's ray follows its fingers, not the eyes: the head points for it (xrWearer.ts tap).
+  t.session.fire('selectstart', { inputSource: hand, frame: poseFrame(new Map([[hand.gripSpace, HEADP]]), 'throws') })
+  t.session.fire('select', { inputSource: hand, frame: poseFrame(new Map([[hand.gripSpace, HEADP]]), 'throws') })
+  assert.deepEqual(t.h.rays.slice(2), [null, null, null, null, null])
+  await t.p.exit()
+  await settle()
+})
+
+test('the host hears when the wearer cannot see the city, and of a recentre; a host that does not ask is not told', async () => {
+  const t = await presenting([])
+  const state = (v: string) => { (t.session as { visibilityState?: string }).visibilityState = v; t.session.fire('visibilitychange', {}) }
+  t.h.events.length = 0
+  state('visible-blurred')
+  state('hidden')
+  state('visible')
+  for (const l of REF.listeners) l()
+  assert.deepEqual(t.h.events, ['looking false', 'looking false', 'looking true', 'recentred'])
+  await t.p.exit()
+  await settle()
+  // One that begins beside the wearer, or under a prompt of the headset's own: no event says so, so the host is told
+  // as it starts.
+  for (const [state, told] of [['hidden', ['looking false']], ['visible-blurred', ['looking false']], ['visible', ['looking true']], [undefined, []]] as const) {
+    const early = Object.assign(new FakeSession(), { visibilityState: state }), { xr } = fakeXr({ session: () => Promise.resolve(early) }), h = fakeHost()
+    const p = new XrPresence(xr, spaceRenderer().r, h.host, new XrMapper(), () => true)
+    assert.equal(await p.enter('immersive-vr'), 'vr: on')
+    assert.deepEqual(h.events.slice(h.events.findIndex((e) => e.startsWith('started')) + 1), told, String(state))
+    await p.exit()
+    await settle()
+  }
+  // A bare host (a harness's): the session works without the three it may leave out.
+  const session = new FakeSession()
+  const { xr } = fakeXr({ session: () => Promise.resolve(session) })
+  const s = spaceRenderer(), h = fakeHost(), m = new XrMapper(), hand = handSource('left')
+  const bare: XrHost = { frame: h.host.frame, sources: h.host.sources, select: h.host.select, started: h.host.started, ended: h.host.ended }
+  let now = 0
+  const p = new XrPresence(xr, s.r, bare, m, () => true, () => now)
+  assert.equal(await p.enter('immersive-vr'), 'vr: on')
+  ;(session as { visibilityState?: string }).visibilityState = 'hidden'
+  session.fire('visibilitychange', {})
+  for (const l of REF.listeners) l()
+  session.fire('selectstart', { inputSource: hand, frame: poseFrame(new Map([[hand.gripSpace, HEADP]]), 'throws') })
+  now = 2000
+  session.fire('select', { inputSource: hand, frame: poseFrame(new Map([[hand.gripSpace, HEADP]]), 'throws') })
+  assert.equal(h.events.filter((e) => e.startsWith('select')).length, 0)
+  await p.exit()
+  await settle()
+})
+
+test('why no session can be asked for is said before anybody is shown a notice for one, and enter() says the same', async () => {
+  const session = new FakeSession()
+  let give: (s: XrSessionLike) => void = () => {}
+  const { xr } = fakeXr({ session: () => new Promise((res) => { give = res }) })
+  const p = new XrPresence(xr, spaceRenderer().r, fakeHost().host, new XrMapper(), () => true)
+  assert.equal(p.refusal, null)
+  const asked = p.enter('immersive-ar')
+  assert.equal(p.refusal, 'entering')
+  give(session)
+  assert.equal(await asked, 'ar: on')
+  assert.equal(p.refusal, 'ar: already on')
+  assert.equal(await p.enter('immersive-vr'), 'ar: already on')
+  await p.exit()
+  await settle()
+  assert.equal(p.refusal, null)
+  const none = new XrPresence(null, spaceRenderer().r, fakeHost().host, new XrMapper(), () => true)
+  assert.equal(none.refusal, 'no headset: this browser has no WebXR')
+  const unbound = new XrPresence(xr, spaceRenderer().r, fakeHost().host, new XrMapper(), () => false)
+  assert.equal(unbound.refusal, 'no headset: this browser does not bind WebXR to WebGPU (XRGPUBinding)')
+  assert.equal(await unbound.enter('immersive-vr'), unbound.refusal)
+})
+
+test('a composition says whether the frame held a pose of the head: nothing is measured from one that did not', () => {
+  const r = fakeRenderer()
+  const xr = r.xr as unknown as { getFrame: () => unknown; getReferenceSpace?: () => unknown }
+  const compose = composerFor(r)
+  const camera = new PerspectiveCamera()
+  // Nothing to ask (a renderer without a frame, or without the space): as before, the view is taken for posed.
+  assert.equal(compose(camera), true)
+  xr.getFrame = () => ({ getViewerPose: () => null })
+  assert.equal(compose(camera), true, 'no space to ask in')
+  xr.getReferenceSpace = () => REF
+  assert.equal(compose(camera), false, 'tracking lost, or not begun')
+  xr.getFrame = () => ({ getViewerPose: () => { throw new Error('InvalidStateError') } })
+  assert.equal(compose(camera), false)
+  xr.getFrame = () => ({ getViewerPose: (ref: unknown) => (ref === REF ? { transform: {} } : null) })
+  assert.equal(compose(camera), true)
 })

@@ -5,15 +5,18 @@
  * Why does this file exist? It pins the frame loop's control maths before and after it became a function: for a
  * table of intents the pure mapping gives exactly what the engine's inline block gave (walk, run, stand, the
  * normalised diagonal, the half-pushed stick; steer, throttle, brake, handbrake and the max() merge of keys,
- * triggers and stick), every output is finite whatever the intent holds, and the body heading wraps to [−π, π].
+ * triggers and stick), every output is finite whatever the intent holds, and the body heading wraps to [−π, π]. And
+ * what a headset adds: a gentler pace on foot, and both sets at rest for a player whose hands are off them, which
+ * brings a real car to a stand and keeps it there.
  * What breaks if it is removed? A speed, a sign or a merge rule could drift from what the README promises, or
  * a NaN from a broken axis could reach the physics realm, and nothing would notice.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createAnalog, type Analog } from '../04_Connect_Hardware/gamepad.ts'
-import { CONTROL_ALT_KEYS, CONTROL_KEYS, readControls, type ControlSource } from './controls.ts'
-import { RUN, WALK, type DriveControls, type FootControls } from './simProtocol.ts'
+import { CONTROL_ALT_KEYS, CONTROL_KEYS, readControls, REST_BRAKE, restControls, type ControlSource } from './controls.ts'
+import { SimCore } from './simCore.ts'
+import { POSE, RUN, WALK, type DriveControls, type FootControls, type SimCommand } from './simProtocol.ts'
 
 /** A stand-in for one player's intent: held keys in a Set, a hand-built Analog. */
 function intent(opts: { yaw?: number; keys?: string[]; analog?: Partial<Analog> } = {}): ControlSource {
@@ -276,4 +279,59 @@ test('allocation-free and idempotent: the same intent fills the same objects wit
   readControls(it, false, f, d)
   assert.deepEqual({ ...f, ...d }, a)
   assert.ok(close(Math.hypot(f.x, f.z), RUN), 'running on the normalised diagonal')
+})
+
+test('a pace of the player\'s own: the walk and the run take its speeds, a half-pushed stick half of them, and driving knows nothing of it', () => {
+  const pace = { walk: 1.4, run: 2.8 }
+  const f = foot(), d = drive()
+  const speed = (keys: string[], analog: Partial<Analog>, p?: typeof pace): number => {
+    readControls(intent({ yaw: 0.7, keys, analog }), false, f, d, p)
+    return Math.hypot(f.x, f.z)
+  }
+  assert.ok(close(speed(['KeyW'], {}, pace), 1.4) && close(speed(['KeyW'], {}), WALK))
+  assert.ok(close(speed(['KeyW', 'KeyD'], { run: true }, pace), 2.8) && close(speed(['KeyW', 'KeyD'], { run: true }), RUN))
+  assert.ok(close(speed([], { moveY: 0.5 }, pace), 0.7))
+  const e = drive()
+  readControls(intent({ keys: ['KeyW'], analog: { steer: 0.3 } }), true, f, d, pace)
+  readControls(intent({ keys: ['KeyW'], analog: { steer: 0.3 } }), true, f, e)
+  assert.deepEqual(d, e)
+})
+
+test('hands off: nobody walks, and a rolling car is braked whichever way it rolls; standing, it is held by the handbrake, never by the pedal that would back it up', () => {
+  const f = foot(), d = drive()
+  for (const [speed, fwd, back, handbrake] of [[12, 0, REST_BRAKE, false], [1.01, 0, REST_BRAKE, false], [1, 0, 0, true], [0, 0, 0, true], [-1, 0, 0, true], [-3, REST_BRAKE, 0, false], [Number.NaN, 0, 0, true]] as const) {
+    Object.assign(f, { x: 1, z: 1, heading: 0.4 }); Object.assign(d, { steer: 1, fwd: 1, back: 1, handbrake: false })
+    restControls(f, d, speed)
+    assert.deepEqual(d, { steer: 0, fwd, back, handbrake }, `${speed} m/s`)
+    assert.deepEqual(f, { x: 0, z: 0, heading: 0.4 }, 'and the body faces as it did')
+  }
+  assert.ok(REST_BRAKE > 0 && REST_BRAKE < 1)
+})
+
+test('hands off a real car at speed, forward or backing up: it comes to a stand, never sets off the other way, and stays', async () => {
+  const sim = await SimCore.create({ seed: 11, cars: 1, agents: 256, boxes: [], furniture: { lamps: [], trees: [], signals: [] }, spawn: { x: -600, z: 0 }, debug: true }, null)
+  const poses = new Float32Array(sim.meta.count * POSE.stride)
+  const f: FootControls = { x: 0, z: 0, heading: 0 }, d: DriveControls = { steer: 0, fwd: 0, back: 0, handbrake: false }
+  const step = (cmds: SimCommand[] = []) => sim.step({ dt: 1 / 60, foot: f, drive: d, cmds }, poses)
+  step([{ c: 'dbgMode', i: 0, mode: 'parked' }, { c: 'recover', i: 0, x: -596.5, z: 0, heading: 0 }])
+  for (let i = 0; i < 60; i++) step()
+  assert.equal(step([{ c: 'interact' }]).driving, 0, 'at the wheel')
+  for (const way of [1, -1]) {
+    Object.assign(d, { steer: 0, fwd: way > 0 ? 1 : 0, back: way > 0 ? 0 : 1, handbrake: false })
+    for (let i = 0; i < 300; i++) step()
+    const began = poses[POSE.speed]
+    assert.ok(began * way > 3, `under way at ${began.toFixed(1)} m/s`)
+    let still = 0, frames = 0, least = began * way
+    for (; frames < 1200 && still < 180; frames++) {
+      restControls(f, d, poses[POSE.speed])
+      step()
+      const v = poses[POSE.speed] * way
+      least = Math.min(least, v)
+      still = Math.abs(v) < 0.05 ? still + 1 : 0
+    }
+    assert.ok(still >= 180, `standing for three seconds after ${(frames / 60).toFixed(1)} s, now ${poses[POSE.speed].toFixed(3)} m/s`)
+    assert.ok((frames - still) / 60 < 8, `stopped from ${began.toFixed(1)} m/s in ${((frames - still) / 60).toFixed(1)} s`)
+    assert.ok(least > -0.35, `never sent the other way: ${least.toFixed(2)} m/s`)
+  }
+  assert.equal(sim.halted, false)
 })

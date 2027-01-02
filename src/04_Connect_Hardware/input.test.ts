@@ -965,6 +965,42 @@ test('the seating plan reaches the HAL: a seat changing hands and setPlayers tel
   assert.equal(told, 4, 'one seat: the table is not dealt')
 })
 
+test('a mouse turns whoever wears a headset in snaps too, one for every whole step it has come, and never tilts them', () => {
+  const m = new XrMapper()
+  input.setXr(m)
+  m.sources = []
+  const yaw = input.yaw, pitch = input.pitch, step = XR_TURN.step / LOOK.mouse
+  canvas.dispatchEvent(mouse('pointerdown', 0, 0))
+  canvas.dispatchEvent(mouse('pointermove', 0.7 * step, 50))
+  input.poll(1 / 60)
+  assert.deepEqual([input.yaw, input.pitch], [yaw, pitch], 'not a whole step yet')
+  canvas.dispatchEvent(mouse('pointermove', 1.4 * step, 80))
+  assert.equal(input.yaw, yaw, 'nor between two frames')
+  input.poll(1 / 60)
+  assert.ok(close(input.yaw, yaw - XR_TURN.step))
+  canvas.dispatchEvent(mouse('pointermove', -0.7 * step, 80))
+  input.poll(1 / 60)
+  assert.ok(close(input.yaw, yaw), 'and back')
+  // At the wheel, and behind the menu, it turns nothing, then or later.
+  for (const over of ['driving', 'menuUp'] as const) {
+    m[over] = true
+    canvas.dispatchEvent(mouse('pointermove', 5 * step, 80))
+    m[over] = false
+    canvas.dispatchEvent(mouse('pointermove', 5.1 * step, 80))
+    input.poll(1 / 60)
+    assert.ok(close(input.yaw, yaw), over)
+    canvas.dispatchEvent(mouse('pointermove', -0.7 * step, 80))
+    input.poll(1 / 60)
+    input.yaw = yaw
+  }
+  assert.equal(input.pitch, pitch)
+  // Off again, it looks round as it always has.
+  m.sources = null
+  canvas.dispatchEvent(mouse('pointermove', -0.6 * step, 80))
+  assert.ok(input.yaw < yaw)
+  canvas.dispatchEvent(mouse('pointerup', 0, 0))
+})
+
 /** A headset's tracked controller with the xr-standard mapping (live arrays). */
 function xrPad(handedness: 'left' | 'right', axes = [0, 0, 0, 0]) {
   const buttons = Array.from({ length: 7 }, () => ({ pressed: false, value: 0 }))
@@ -1020,4 +1056,107 @@ test('a headset mapper under the pad: its stick walks and engages, its snap turn
   m.sources = [left]
   input.poll(1 / 60)
   assert.equal(input.analog.moveY, 0, 'unset: the mapper is no longer read')
+})
+
+test('a pad and the keys under the menu a headset\'s wearer has in the city: they steer it, and what they still hold as it closes does nothing until it has been let go once; a brake held at speed goes on braking', () => {
+  const m = new XrMapper()
+  input.setXr(m)
+  m.sources = []
+  const p = pad()
+  pads = [p]
+  const axes = p.axes as number[], b = p.buttons as { pressed: boolean; value: number }[]
+  const set = (i: number, v: number) => { b[i].value = v; b[i].pressed = v > 0.5 }
+  const poll = () => { (p as { timestamp: number }).timestamp++; input.poll(1 / 72); return input.analog }
+  const key = (type: 'keydown' | 'keyup', code: string, repeat = false) => doc.dispatchEvent(ev(type, { code, repeat }))
+  poll()
+  m.menuUp = true
+  axes[1] = 1; axes[0] = 0.4; axes[2] = 1; set(PAD.r2, 1); set(PAD.l2, 1)
+  key('keydown', 'KeyS'); key('keydown', 'ShiftLeft')
+  assert.ok(poll().moveY < -0.9, 'the highlight is the pad\'s to move')
+  assert.equal(input.down('KeyS'), true, 'and the keys\'')
+  const yaw = input.yaw
+  // It closes with all of that still held, the car standing.
+  Object.assign(m, { menuUp: false, driving: true, stopped: true })
+  for (let i = 0; i < 30; i++) {
+    const a = poll()
+    assert.deepEqual([a.moveX, a.moveY, a.steer, a.throttle, a.brake], [0, 0, 0, 0, 0], `poll ${i}`)
+    key('keydown', 'KeyS', true)
+    assert.deepEqual([input.down('KeyS'), input.down('ShiftLeft')], [false, false], 'a held key that repeats is still held')
+  }
+  assert.equal(input.yaw, yaw, 'nor does the right stick turn anybody')
+  // Each on its own, once it has been let go.
+  set(PAD.r2, 0); poll(); set(PAD.r2, 1)
+  assert.deepEqual([poll().throttle, input.analog.brake, input.analog.moveY], [1, 0, 0], 'the throttle')
+  axes[0] = 0; axes[1] = 0.1; poll(); axes[1] = -1
+  assert.ok(poll().moveY > 0.9, 'the stick')
+  set(PAD.l2, 0); poll(); set(PAD.l2, 1)
+  assert.equal(poll().brake, 1, 'the brake')
+  key('keyup', 'KeyS'); key('keydown', 'KeyS')
+  assert.deepEqual([input.down('KeyS'), input.down('ShiftLeft')], [true, false], 'a key')
+  // A key whose release went unheard (Command swallows it) is live again at its next press.
+  key('keydown', 'ShiftLeft')
+  assert.equal(input.down('ShiftLeft'), true)
+  // Rolling: the brake held through it goes on braking.
+  m.menuUp = true; poll()
+  Object.assign(m, { menuUp: false, stopped: false })
+  assert.equal(poll().brake, 1)
+  // The session ends under the menu: the same on the flat page.
+  m.menuUp = true; axes[1] = 1; poll()
+  m.menuUp = false; m.sources = null; m.driving = false
+  assert.equal(poll().moveY, 0)
+  axes[1] = 0; poll(); axes[1] = 1
+  assert.ok(poll().moveY < -0.9)
+  // The harness's own holds are presses, whatever was held before.
+  input.hold('KeyS', true)
+  assert.equal(input.down('KeyS'), true)
+})
+
+test('whose words a headset\'s wearer is told: a pad\'s once they have pressed it, the headset\'s own once they have used those; before either, the pad they used on the page unless they hold the controllers, or one that is all there is', () => {
+  const m = new XrMapper(), p = pad(), b = p.buttons as { pressed: boolean; value: number }[], axes = p.axes as number[]
+  const poll = () => { (p as { timestamp: number }).timestamp++; input.poll(1 / 72); return input.onPad }
+  const tap = (i: number) => { b[i].pressed = true; b[i].value = 1; const on = poll(); b[i].pressed = false; b[i].value = 0; poll(); return on }
+  const hand = { handedness: 'right' as const, targetRayMode: 'tracked-pointer', profiles: ['generic-hand'] }
+  input.setHand('left')
+  assert.equal(input.hand, 'left')
+  input.setHand('both')
+  pads = [p]
+  assert.equal(poll(), false, 'no headset')
+  input.setXr(m)
+  assert.equal(poll(), false, 'none worn')
+  // A pad nobody has touched: named only where there is nothing else to press.
+  m.sources = []
+  assert.equal(poll(), true, 'all there is')
+  m.sources = [hand as never]
+  assert.equal(poll(), false, 'bare hands, and a pad on the table')
+  // Used on the page before the headset went on: it is the pad's, but for whoever holds the headset's own controllers.
+  m.sources = null
+  tap(PAD.south)
+  m.sources = [hand as never]
+  assert.equal(poll(), true)
+  const left = xrPad('left'), right = xrPad('right')
+  m.sources = [left, right]
+  assert.equal(poll(), false, 'they hold the controllers')
+  // In the session: what was used last.
+  assert.equal(tap(PAD.south), true, 'the pad taken up')
+  assert.equal(poll(), true, 'and still in the hands')
+  right.axes[2] = 1; poll(); right.axes[2] = 0
+  assert.equal(poll(), false, 'the controllers again')
+  axes[0] = 0.4
+  assert.equal(poll(), false, 'a stick that drifts on the table is no hand')
+  axes[0] = 0
+  assert.equal(tap(PAD.west), true)
+  m.sources = [hand as never]
+  m.pinches.start(hand, 'grip', false, 0, null)
+  assert.equal(poll(), false, 'a pinch, however short, is the hand\'s')
+  m.pinches.clear()
+  assert.equal(poll(), false)
+  assert.equal(tap(PAD.south), true)
+  pads = []
+  assert.equal(poll(), false, 'switched off')
+  // The next session begins anew.
+  pads = [p]
+  assert.equal(poll(), true)
+  m.sources = null; poll()
+  m.sources = [left, right]
+  assert.equal(poll(), false)
 })

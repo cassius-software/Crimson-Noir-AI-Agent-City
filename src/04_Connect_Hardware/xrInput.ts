@@ -5,7 +5,10 @@
  * Why does this file exist? It is the headset's input driver: an XR session's input sources (immersive-web.github.io/
  * webxr) read into the same Analog frame and action edges the pads produce (gamepad.ts), so walking, turning, driving,
  * pinging and entering a car work with whatever a headset holds. It is pure (no DOM, no three), so every mapping is
- * unit-tested in Node against fake sources.
+ * unit-tested in Node against fake sources. UNCONFIRMED on a physical headset: the layouts are the registry's and the
+ * module's, read here from fakes.
+ * What breaks if it is removed? A headset's controllers move nothing; the hands pinch at a city that cannot hear.
+ *
  * Every source is read by its shape, never by its name, so no maker's product is named here and a headset nobody has
  * listed still works. A controller is a tracked pointer (not a hand) whose gamepad carries the `xr-standard` mapping
  * (the WebXR Gamepads Module) and at least one pair of axes: buttons 0 trigger, 1 squeeze, 2 touchpad press, 3
@@ -32,22 +35,31 @@
  * on the controller that asked, where its browser has an actuator. A trigger held into the wheel (the press that
  * opened the door, a resting finger, a worn trigger) gives no throttle where it is, only past where it eases back to.
  * Walking is head-relative on foot: the stick's forward is where the headset looks (headOffset), while the body turns
- * only in snaps, so the view never swings under a thumb. A pinch's drag moves the body the way the hand moved, measured
- * from the neck (a lean, a nod or a look around does not walk) and judged, walk or snap, against the way the head faced
- * when it began (a glance aside changes nothing). A blink of tracking stands it still; a longer loss spends it.
- * UNCONFIRMED on a physical headset: the layouts are the registry's and the module's, read here from fakes.
- * What breaks if it is removed? A headset's controllers move nothing; the hands pinch at a city that cannot hear.
+ * only in snaps, so the view never swings under a thumb. A pinch's drag moves the body the way the hand moved, wherever
+ * in their room the wearer faces (room), measured from the neck (a lean, a nod or a look around does not walk) and
+ * judged, walk or snap, against the way the head faced when it began (a glance aside changes nothing). A blink of
+ * tracking stands it still; a longer loss spends it.
+ * The wearer's own menu (drawn in the city, 07_Execute_Actions/xrMenu.ts) is asked for here too: the left hand's lower
+ * face button, or, where there is none, a press held for XR_MENU_HOLD_MS (a lone controller's lower face button, else
+ * the squeeze on foot, where it does nothing else), or a pinch held as long and kept still. While it is up (menuUp) the
+ * controllers are its own: a stick moves the highlight, a trigger picks, an upper face button closes it, and nothing
+ * walks, turns, drives or opens a door; only the microphone's mute, a privacy switch, works as ever. What is held as it
+ * closes does nothing until it has been let go once (gamepad.ts LetGo).
  */
 
-import { createAnalog, PAD_EDGE, PAD_TUNING, radialDeadzone, triggerValue, zeroAnalog, type Analog } from './gamepad.ts'
+import { createAnalog, LetGo, PAD_EDGE, PAD_TUNING, radialDeadzone, triggerValue, zeroAnalog, type Analog } from './gamepad.ts'
 import type { XrInputSourceLike } from './web-hardware.d.ts'
+import { XrHaptics } from './xrHaptics.ts'
 
 /** The xr-standard mapping's button indices (4 and 5 are device-specific face buttons, in decreasing importance). */
 export const XR_BUTTON = { trigger: 0, squeeze: 1, touchpad: 2, thumbstick: 3, primary: 4, secondary: 5 } as const
 /** The xr-standard mapping's axes. */
 export const XR_AXIS = { touchpadX: 0, touchpadY: 1, thumbX: 2, thumbY: 3 } as const
 
-/** Snap turning: a flick past `on` turns the body by `step`; the stick must come back under `off` before the next. */
+/**
+ * Snap turning: a flick past `on` turns the body by `step` (the wearer may choose another: XrMapper.snapTo); the stick
+ * must come back under `off` before the next.
+ */
 export const XR_TURN = Object.freeze({ step: Math.PI / 6, on: 0.6, off: 0.3 })
 /** The stick's radial dead zone (a tracked controller's thumbstick rests less true than a pad's). */
 export const XR_DEADZONE = 0.15
@@ -63,6 +75,10 @@ export const XR_SECTOR = Object.freeze({ snap: (35 * Math.PI) / 180, walk: (55 *
 export const XR_HOLD_OUT_MS = 1000
 /** A car slower than this, m/s, has stopped enough to step out of, by any door (engine.ts tells the mapper). */
 export const XR_STEP_OUT_SPEED = 1.5
+/** The wearer's menu, where no button is free for it: a button or a still pinch held this long. Past a tap and a walk's reach. */
+export const XR_MENU_HOLD_MS = 700
+/** What the controllers asked of the wearer's menu (XrMapper.takeMenu): to open or close it, to take the highlighted row. */
+export const XR_MENU_EDGE = Object.freeze({ toggle: 1, pick: 2 })
 /**
  * A trigger held into the wheel (XrMapper.read): while it is still rising its counting point follows it up (a door
  * press still travelling to the stop): until it falls XR_TRIGGER_FALL below its peak, goes XR_TRIGGER_TAKE_MS without
@@ -127,6 +143,45 @@ export function shapeOf(s: XrInputSourceLike): XrShape {
   return { stick, padWalks: !stick && axes > XR_AXIS.touchpadY, pad: buttons > XR_BUTTON.touchpad, faces: buttons > XR_BUTTON.secondary ? 2 : buttons > XR_BUTTON.primary ? 1 : 0 }
 }
 
+/** What the wearer's hands press for each thing, in words: by place and use, never by a maker's letters or marks. */
+export interface XrWords {
+  /** On foot beside a car: into it. */
+  readonly enter: string
+  /** At the wheel of a car that has stopped: out of it. */
+  readonly leave: string
+  /** The wearer's menu; '' where nothing opens it (at the wheel, a hand whose only free press is the brake or the handbrake). */
+  readonly menu: string
+  /** The car's throttle and its brake; '' for what cannot drive (a screen's tap, a gaze's button). */
+  readonly drive: string
+  readonly brake: string
+}
+
+const TAP: XrWords = Object.freeze({ enter: 'tap', leave: 'tap', menu: 'long tap', drive: '', brake: '' })
+const GAZE_WORDS: XrWords = Object.freeze({ enter: 'press', leave: 'press', menu: 'long press', drive: '', brake: '' })
+const PINCH_WORDS: XrWords = Object.freeze({ enter: 'pinch', leave: 'pinch', menu: 'a still pinch, held', drive: 'pinch and push', brake: 'pinch and pull' })
+
+/** The words for one controller alone, by what it has (the header's list, and XrMapper.menuAsked for the menu). */
+function aloneWords(s: XrShape, driving: boolean): XrWords {
+  return {
+    enter: 'trigger',
+    leave: s.faces >= 2 ? 'upper button' : s.pad ? 'touchpad click' : 'stick click, held',
+    menu: s.faces >= 1 ? 'lower button, held' : driving ? '' : 'squeeze, held',
+    drive: 'trigger',
+    brake: 'squeeze',
+  }
+}
+
+/** The words for a pair: the right hand's door, pedals; the left hand's menu. */
+function pairWords(left: XrShape, right: XrShape, driving: boolean): XrWords {
+  return {
+    enter: right.faces >= 2 ? 'upper right button' : 'right trigger',
+    leave: right.faces >= 2 ? 'upper right button' : right.pad ? 'right touchpad click' : 'left stick click, held',
+    menu: left.faces >= 1 ? 'lower left button' : driving ? '' : 'left squeeze, held',
+    drive: 'right trigger',
+    brake: 'right squeeze',
+  }
+}
+
 const pressed = (s: XrInputSourceLike, i: number): boolean => {
   const b = s.gamepad?.buttons[i]
   return !!b && (b.pressed || b.value > 0.5)
@@ -136,10 +191,6 @@ const padTouched = (s: XrInputSourceLike): boolean => {
   const b = s.gamepad?.buttons[XR_BUTTON.touchpad] as { touched?: boolean; pressed: boolean; value: number } | undefined
   if (!b) return true
   return b.touched === undefined ? true : b.touched || b.pressed
-}
-/** A short pulse on a controller's first actuator, where its browser has one; nothing otherwise, never a throw. */
-export const buzz = (s: XrInputSourceLike | undefined): void => {
-  try { void s?.gamepad?.hapticActuators?.[0]?.pulse?.(0.6, 60)?.catch?.(() => {}) } catch { /* no actuator */ }
 }
 const axis = (s: XrInputSourceLike, i: number): number => {
   const v = s.gamepad?.axes[i]
@@ -237,7 +288,7 @@ export class PinchDrag {
   /** Pinches dropped by `clear` (a recentre, the session's menu): their own select is never a tap. */
   private readonly dropped = new WeakSet<object>()
   private walker: object | null = null
-  /** The walker's displacement from where its drag began, in the body's frame (metres, +x right, +z back). */
+  /** The walker's displacement from where its drag began, along the axes of the headset's own space (metres): `read` turns it into the body's. */
   dx = 0
   dz = 0
   /** The smoothed unit direction of the drag and its stepped speed (0, 0.5 or 1). */
@@ -247,6 +298,8 @@ export class PinchDrag {
   private lastT = -1
   /** Snap steps the drag has asked for and the mapper has not yet taken (rad, + to the right). */
   turn = 0
+  /** One snap step, rad (XrMapper.snapTo). */
+  stepRad: number = XR_TURN.step
   private turnArmed = true
   /** The side of the snap that disarmed it (1 right, -1 left, 0 none): a hand seen on the other side has passed the middle. */
   private turnSide = 0
@@ -263,6 +316,11 @@ export class PinchDrag {
   /** How many pinches are held. */
   get size(): number {
     return this.held.size
+  }
+
+  /** When the pinch this source holds began, ms; NaN where none is known. */
+  since(id: object): number {
+    return this.held.get(id)?.t0 ?? Number.NaN
   }
 
   start(id: object, kind: PinchKind, transient: boolean, t: number, hand: XrPoint | null): void {
@@ -309,22 +367,26 @@ export class PinchDrag {
     this.step(t, back, crossed)
   }
 
-  /** The pinch was let go (its select): 'tap' when it was one, else 'none'. Forgets it. */
-  end(id: object, t: number, hand: XrPoint | null): 'tap' | 'none' {
+  /**
+   * The pinch was let go (its select): 'tap' when it was quick, 'hold' when it was held XR_MENU_HOLD_MS or longer (the
+   * wearer's menu), either only when the hand kept still; else 'none'. Forgets it.
+   */
+  end(id: object, t: number, hand: XrPoint | null): 'tap' | 'hold' | 'none' {
     if (this.dropped.has(id)) { this.dropped.delete(id); return 'none' }
     const p = this.held.get(id)
     this.forget(id)
     // A select with no pinch seen to begin (a source the session gave no selectstart for) keeps the old behaviour.
     if (!p) return 'tap'
-    if (p.kind === 'tap') return 'tap'
+    const long = t - p.t0 >= XR_MENU_HOLD_MS
+    if (p.kind === 'tap') return long ? 'hold' : 'tap'
     // The release itself moves a transient pointer's grip (the fingers part): its last sample is not counted.
     if (hand === null) p.lostAt = t
     else if (!p.transient && p.start !== null) p.peak = Math.max(p.peak, Math.hypot(hand.x - p.start.x, hand.y - p.start.y, hand.z - p.start.z))
-    if (p.engaged || t - p.t0 > PINCH.tapMs || p.peak >= PINCH.tapM) return 'none'
+    if (p.engaged || p.peak >= PINCH.tapM || (t - p.t0 > PINCH.tapMs && !long)) return 'none'
     // A hand's pose lost a moment ago may be the hand leaving view (tracking can see a false pinch as it goes). A
     // transient pointer is the system's own pinch and lives only while held, so its tap never waits on a pose.
     if (!p.transient && t - p.lostAt < PINCH.lostMs) return 'none'
-    return 'tap'
+    return long ? 'hold' : 'tap'
   }
 
   /** The pinch ended without a select (cancelled), or its source left: forgotten, no tap. */
@@ -415,15 +477,21 @@ export class PinchDrag {
   }
 
   /**
-   * Writes the drag into `out` (zeroed by the caller) and takes any snap it earned. On foot the drag is judged as the
-   * head faced when it began (`headOffset`, the head's yaw less the body's): within walkSector of that forward or back it walks,
-   * in the direction the hand moved; further round and past turnM sideways it snap-turns once; drawn past runM it runs.
-   * At the wheel x steers and z drives. False when it gives nothing.
+   * Writes the drag into `out` (zeroed by the caller) and takes any snap it earned. `room` is the way in the headset's
+   * own space that is the body's forward (head.ts roomYaw): the hand is measured along that space's axes, and a wearer
+   * who faced any other way there when the city last put them in place would else be walked, steered or snapped by as
+   * much aside. On foot the drag is judged as the head faced when it began (`headOffset`, the head's yaw less the
+   * body's): within walkSector of that forward or back it walks, in the direction the hand moved; further round and past
+   * turnM sideways it snap-turns once; drawn past runM it runs. At the wheel x steers and z drives. False when it gives
+   * nothing.
    */
-  read(out: Analog, driving: boolean, headOffset = 0): boolean {
+  read(out: Analog, driving: boolean, headOffset = 0, room = 0): boolean {
     if (this.walker === null || this.blindNow) return false
-    const dx = this.dx, dz = this.dz
+    const cr = Number.isFinite(room) ? Math.cos(room) : 1, sr = Number.isFinite(room) ? Math.sin(room) : 0
+    const dx = this.dx * cr - this.dz * sr, dz = this.dz * cr + this.dx * sr
+    const wx = this.ux * cr - this.uz * sr, wz = this.uz * cr + this.ux * sr
     if (driving) {
+      this.facing = null // out of the car again, the head's way is taken afresh
       const steer = Math.max(-1, Math.min(1, dx / PINCH.fullM))
       const fwd = Math.max(-1, Math.min(1, -dz / PINCH.fullM))
       const live = Math.hypot(dx, dz) > PINCH.deadM
@@ -438,16 +506,16 @@ export class PinchDrag {
     const o = this.facing
     const c = Math.cos(o), sn = Math.sin(o)
     const hx = dx * c - dz * sn, hy = -dz * c - dx * sn
-    const ux = this.ux * c - this.uz * sn, uy = -this.uz * c - this.ux * sn
+    const ux = wx * c - wz * sn, uy = -wz * c - wx * sn
     const side = Math.abs(hx)
     if (this.turnArmed && side > PINCH.turnM && Math.atan2(side, Math.abs(hy)) > PINCH.walkSector) {
-      this.turn += hx > 0 ? XR_TURN.step : -XR_TURN.step
+      this.turn += hx > 0 ? this.stepRad : -this.stepRad
       this.turnArmed = false
       this.turnSide = hx > 0 ? 1 : -1
     } else if (!this.turnArmed && (side < PINCH.turnOffM || hx * this.turnSide < 0)) this.turnArmed = true
     if (this.level === 0 || Math.atan2(Math.abs(ux), Math.abs(uy)) > PINCH.walkSector) return false
-    out.moveX = this.ux * this.level
-    out.moveY = -this.uz * this.level || 0
+    out.moveX = wx * this.level
+    out.moveY = -wz * this.level || 0
     out.run = Math.hypot(dx, dz) > PINCH.runM
     return true
   }
@@ -464,7 +532,7 @@ export class PinchDrag {
  * Reads the session's live input sources once per frame into an Analog and the frame's action edges. The head
  * offset (the posed head's yaw minus the body's) turns the stick into the head's frame on foot, so forward is where
  * the headset looks; `turn` is the body yaw to subtract this frame (snap turns), cleared by the reader. The engine sets
- * the context (`driving`, `nearCar`, `stopped`) before each poll, so "what is at hand" can be resolved here.
+ * the context (`driving`, `nearCar`, `stopped`, `room`) before each poll, so "what is at hand" can be resolved here.
  */
 export class XrMapper {
   /** The session's live source list; null outside a session. */
@@ -476,6 +544,8 @@ export class XrMapper {
   turn = 0
   /** The head's yaw minus the body's, rad: the engine sets it from the posed head before each poll (0 at the wheel). */
   headOffset = 0
+  /** The way in the headset's own space that is the body's forward, rad, on foot and at the wheel (the engine's word: head.ts roomYaw). */
+  room = 0
   /** At the wheel this frame (the engine's word). */
   driving = false
   /** On foot beside a parked car this frame: what is at hand is its door. */
@@ -486,6 +556,35 @@ export class XrMapper {
   used = false
   /** A controller moved or pressed this frame. */
   active = false
+  /** A controller with a stick or a touchpad is held: it steers the menu's highlight, so the wearer's gaze does not. */
+  steers = false
+  /** The wearer's menu is up (the engine's word, before each poll): the controllers are its own, and the body stands. */
+  menuUp = false
+  /**
+   * The city may turn round the wearer this frame (the engine's word, before each poll: xrWearer.ts mayTurn). Every snap
+   * is another picture at every point of the view, so of flicks that come faster than the flash rule allows the first
+   * turns at once and the rest are owed: made together, in one turn, as soon as they may be.
+   */
+  mayTurn = true
+  private owedTurn = 0
+  /** How far a mouse has turned the wearer since its last whole snap, rad. */
+  private dragged = 0
+  /** The stick that moves the menu's highlight while it is up, -1..1, +y down: the one pushed furthest. */
+  menuY = 0
+  /** When the press that last asked for the menu, or asked it away, began, ms: for one that has to be held, well before it asked. */
+  menuFrom = 0
+  /** XR_MENU_EDGE bits asked since they were last taken. */
+  private menuEdges = 0
+  /** The wearer's menu was up at the last read. */
+  private wasMenu = false
+  /** What each controller held as that menu closed. */
+  private readonly letGo = new WeakMap<object, LetGo>()
+  /** A menu button held down: since when, and whether it has already asked. */
+  private readonly menuHold = new WeakMap<object, { at: number; done: boolean }>()
+  /** The controllers' pulses, under the wearer's own level (a refused door is felt on the hand that asked). */
+  readonly haptics: XrHaptics
+  /** One snap step, rad (snapTo). */
+  private stepRad: number = XR_TURN.step
   /** The run latch (the walking hand's stick or touchpad click toggles it). */
   private run = false
   private readonly bits = new WeakMap<object, number>()
@@ -510,14 +609,35 @@ export class XrMapper {
 
   constructor(now: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
     this.now = now
+    this.haptics = new XrHaptics(now)
+  }
+
+  /** The wearer's snap angle, rad, for the sticks, the touchpads, a pad and a pinch alike; a broken one is the usual step. */
+  snapTo(rad: number): void {
+    this.stepRad = Number.isFinite(rad) && rad > 0 ? rad : XR_TURN.step
+    this.pinches.stepRad = this.stepRad
+  }
+
+  /** What the controllers asked of the wearer's menu since the last call (XR_MENU_EDGE), once. */
+  takeMenu(): number {
+    const e = this.menuEdges
+    this.menuEdges = 0
+    return e
+  }
+
+  /** The door a source asked for is refused: said by the engine (takeRefused), felt on that hand. */
+  private refuse(s: XrInputSourceLike | undefined): void {
+    this.refusedFlag = true
+    this.haptics.fireOn('refused', s)
   }
 
   /**
-   * A move in the body's frame turned into the head's, on foot (at the wheel, or with the head the body's way, as it
-   * was): the sticks' forward is where the headset looks. A pad held inside a headset is turned by it too (input.ts).
+   * A move in the body's frame turned into the head's, on foot (at the wheel, under the wearer's menu, or with the head
+   * the body's way, as it was): the sticks' forward is where the headset looks. A pad held inside a headset is turned by
+   * it too (input.ts).
    */
   toHead(a: { moveX: number; moveY: number }): void {
-    const o = this.driving ? 0 : this.headOffset
+    const o = this.driving || this.menuUp ? 0 : this.headOffset
     if (o === 0 || !Number.isFinite(o) || (a.moveX === 0 && a.moveY === 0)) return
     const c = Math.cos(o), sn = Math.sin(o)
     const x = a.moveX * c - a.moveY * sn, y = a.moveY * c + a.moveX * sn
@@ -549,8 +669,7 @@ export class XrMapper {
    */
   leave(s?: XrInputSourceLike): number {
     if (!this.driving || this.stopped) return PAD_EDGE.interact
-    this.refusedFlag = true
-    buzz(s)
+    this.refuse(s)
     return 0
   }
 
@@ -563,6 +682,8 @@ export class XrMapper {
     const list = this.sources
     zeroAnalog(out)
     this.active = false
+    this.steers = false
+    this.menuY = 0
     if (!list) { this.turn = 0; out.run = this.run; this.wasDriving = this.driving; return 0 }
     let edges = 0
     let mx = 0, my = 0, steer = 0, turn = 0, latchable = 0
@@ -572,6 +693,7 @@ export class XrMapper {
       const s = list[i]
       const role = roles[i]
       if (role === null) continue
+      this.steers = true
       const g = s.gamepad!
       const shape = shapeOf(s)
       // A controller that can toggle the run latch in its present duty (the walking hand's click, a lone stick's).
@@ -630,6 +752,24 @@ export class XrMapper {
         sx = d.x; sy = d.y
         rim = Math.hypot(px, py) > XR_PAD_RUN
       }
+      this.menuAsked(s, role, shape, press, holding, now)
+      let after = this.letGo.get(s)
+      if (!after) { after = new LetGo(); this.letGo.set(s, after) }
+      if (this.menuUp) {
+        // The menu's: the highlight, the pick, the way out. A touchpad moves the highlight as a stick does. The mute is
+        // nobody's to take: an open microphone can be shut while a question waits.
+        if (Math.abs(sy) > Math.abs(this.menuY)) this.menuY = sy
+        if (press(XR_BUTTON.trigger)) this.menuEdges |= XR_MENU_EDGE.pick
+        if (shape.faces >= 2 && press(XR_BUTTON.secondary)) this.askMenu(now)
+        if (role === 'right' && shape.stick && press(XR_BUTTON.thumbstick)) edges |= PAD_EDGE.mute
+        if (bits !== 0 || sx !== 0 || sy !== 0) { this.used = true; this.active = true }
+        this.hold.delete(s)
+        after.hold()
+        continue
+      }
+      if (!after.moves(Math.hypot(sx, sy))) { sx = 0; sy = 0; rim = false }
+      const grip = triggerValue(g.buttons[XR_BUTTON.squeeze])
+      const brake = after.brakes(grip, this.driving && this.stopped) ? grip : 0
       const padX = axis(s, XR_AXIS.touchpadX)
       // The walking hand's click (the stick's, else the touchpad's on a pad that walks): the run latch on foot; at the
       // wheel, held for XR_HOLD_OUT_MS while the car stays stopped, it steps out (the left hand's, and a lone stick
@@ -645,7 +785,7 @@ export class XrMapper {
           if (!this.stopped) {
             h.still = -1
             // Held a second while the car rolls: refused like any door (said, buzzed), once; it then waits for a stop.
-            if (!h.refused && now - h.at >= XR_HOLD_OUT_MS) { h.refused = true; this.refusedFlag = true; buzz(s) }
+            if (!h.refused && now - h.at >= XR_HOLD_OUT_MS) { h.refused = true; this.refuse(s) }
           } else {
             if (h.still < 0) h.still = now
             if (now - h.still >= XR_HOLD_OUT_MS) { edges |= PAD_EDGE.interact; h.at = Infinity }
@@ -670,7 +810,7 @@ export class XrMapper {
           if (clickBtn === XR_BUTTON.thumbstick && press(XR_BUTTON.thumbstick)) this.run = !this.run
         }
         out.throttle = Math.max(out.throttle, throttle)
-        out.brake = Math.max(out.brake, triggerValue(g.buttons[XR_BUTTON.squeeze]))
+        out.brake = Math.max(out.brake, brake)
         if (!this.driving && press(XR_BUTTON.trigger)) edges |= this.use(s)
         if (shape.faces >= 1 && press(XR_BUTTON.primary)) edges |= PAD_EDGE.ping
         if (shape.faces >= 2 && press(XR_BUTTON.secondary)) edges |= this.leave(s)
@@ -692,7 +832,7 @@ export class XrMapper {
       if (role === 'right') {
         if (shape.stick) turn = axis(s, XR_AXIS.thumbX)
         out.throttle = Math.max(out.throttle, throttle)
-        out.brake = Math.max(out.brake, triggerValue(g.buttons[XR_BUTTON.squeeze]))
+        out.brake = Math.max(out.brake, brake)
         if (shape.faces >= 1 && press(XR_BUTTON.primary)) edges |= PAD_EDGE.ping
         if (shape.faces >= 2 && press(XR_BUTTON.secondary)) edges |= this.leave(s)
         if (shape.stick && press(XR_BUTTON.thumbstick)) edges |= PAD_EDGE.mute
@@ -709,6 +849,21 @@ export class XrMapper {
     }
     // No controller that can toggle the run latch is left (put down for hands, or a lone touchpad): the latch goes.
     if (latchable === 0) this.run = false
+    if (this.menuUp) {
+      // The body stands and faces as it did. What is held as the menu closes does nothing until it has been let go
+      // (LetGo): a trigger that picked is taken as one held into the wheel, a stick pushed aside turns only once it has
+      // come back, and a pinch drawn meanwhile is dropped below.
+      this.pinches.takeTurn()
+      this.pendingPad = 0
+      this.owedTurn = this.dragged = 0
+      this.turn = 0
+      this.armed = false
+      this.wasDriving = false
+      this.wasMenu = true
+      return edges
+    }
+    // Once, as the menu has closed and never while it is up: the pinch that takes a row is one of these.
+    if (this.wasMenu) { this.wasMenu = false; this.pinches.clear() }
     this.wasDriving = this.driving
     out.run = out.run || this.run
     // On foot, the stick in the head's frame: forward is where the headset looks, not where the body stands.
@@ -716,10 +871,10 @@ export class XrMapper {
     v.moveX = mx; v.moveY = my
     this.toHead(v)
     mx = v.moveX; my = v.moveY
-    // A pinch's drag, already in the body's frame: the larger of it and the sticks moves.
+    // A pinch's drag, in the body's frame: the larger of it and the sticks moves.
     const p = this.pinchOut
     zeroAnalog(p)
-    if (this.pinches.read(p, this.driving, this.driving ? 0 : this.headOffset)) {
+    if (this.pinches.read(p, this.driving, this.driving ? 0 : this.headOffset, this.room)) {
       if (p.moveX * p.moveX + p.moveY * p.moveY > mx * mx + my * my) { mx = p.moveX; my = p.moveY; steer = p.steer }
       if (p.run) out.run = true
       this.active = true
@@ -731,12 +886,55 @@ export class XrMapper {
     // Snap turns, on foot only (at the wheel the body faces the car's way): one step per flick, re-armed once back.
     let step = 0
     if (!this.driving) {
-      if (this.armed && Math.abs(turn) >= XR_TURN.on) { step = turn > 0 ? XR_TURN.step : -XR_TURN.step; this.armed = false }
+      if (this.armed && Math.abs(turn) >= XR_TURN.on) { step = turn > 0 ? this.stepRad : -this.stepRad; this.armed = false }
       else if (!this.armed && Math.abs(turn) < XR_TURN.off) this.armed = true
-    } else this.armed = true
-    this.turn = step + this.pendingPad + this.pinches.takeTurn()
+    } else { this.armed = true; this.owedTurn = this.dragged = 0 }
+    this.owedTurn += step + this.pendingPad + this.pinches.takeTurn()
     this.pendingPad = 0
+    this.turn = this.mayTurn ? this.owedTurn : 0
+    if (this.mayTurn) this.owedTurn = 0
     return edges
+  }
+
+  /**
+   * The wearer's menu asked for: the left hand's lower face button at once; where that hand has none, or there is one
+   * controller, a press held XR_MENU_HOLD_MS (the lower face button, which pings as it goes down, else the squeeze on
+   * foot: at the wheel the squeeze brakes). A button already down as the controller woke never counts.
+   */
+  private menuAsked(s: XrInputSourceLike, role: XrRole, shape: XrShape, press: (b: number) => boolean, holding: (b: number) => boolean, now: number): void {
+    if (role === 'left' && shape.faces >= 1) {
+      if (press(XR_BUTTON.primary)) this.askMenu(now)
+      return
+    }
+    if (role === 'right') return
+    const b = shape.faces >= 1 ? XR_BUTTON.primary : this.driving ? -1 : XR_BUTTON.squeeze
+    if (b < 0 || !holding(b)) { this.menuHold.delete(s); return }
+    let h = this.menuHold.get(s)
+    if (!h) { h = { at: press(b) ? now : Infinity, done: false }; this.menuHold.set(s, h) }
+    if (!h.done && now - h.at >= XR_MENU_HOLD_MS) { h.done = true; this.askMenu(h.at) }
+  }
+
+  private askMenu(from: number): void {
+    this.menuEdges |= XR_MENU_EDGE.toggle
+    this.menuFrom = from
+  }
+
+  /** What to press, in words, for what the hands hold now, at the wheel or on foot (XrWords): asked a few times a second at most. */
+  words(): XrWords {
+    const list = this.sources
+    if (!list) return PINCH_WORDS
+    const roles = this.rolesOf(list)
+    let left: XrShape | null = null, right: XrShape | null = null, screen = false, gaze = false
+    for (let i = 0; i < list.length; i++) {
+      const role = roles[i]
+      if (list[i].targetRayMode === 'screen') screen = true
+      if (list[i].targetRayMode === 'gaze') gaze = true
+      if (role === 'both') return aloneWords(shapeOf(list[i]), this.driving)
+      if (role === 'left') left ??= shapeOf(list[i])
+      if (role === 'right') right ??= shapeOf(list[i])
+    }
+    if (left && right) return pairWords(left, right, this.driving)
+    return screen ? TAP : gaze ? GAZE_WORDS : PINCH_WORDS
   }
 
   private readonly roleList: (XrRole | null)[] = []
@@ -767,7 +965,7 @@ export class XrMapper {
 
   private pendingPad = 0
   private padSnapStep(x: number): void {
-    this.pendingPad += x > 0 ? XR_TURN.step : -XR_TURN.step
+    this.pendingPad += x > 0 ? this.stepRad : -this.stepRad
   }
 
   /**
@@ -775,9 +973,26 @@ export class XrMapper {
    * the eyes do not make is what makes a headset sick. Returns the yaw to subtract this read (rad).
    */
   padSnap(lookX: number): number {
-    if (this.padArmed && Math.abs(lookX) >= XR_TURN.on) { this.padArmed = false; return lookX > 0 ? XR_TURN.step : -XR_TURN.step }
-    if (!this.padArmed && Math.abs(lookX) < XR_TURN.off) this.padArmed = true
+    if (this.menuUp) { this.padArmed = false; return 0 }
+    if (this.padArmed && Math.abs(lookX) >= XR_TURN.on) {
+      this.padArmed = false
+      const step = lookX > 0 ? this.stepRad : -this.stepRad
+      if (this.mayTurn) return step
+      this.owedTurn += step // the next read that may turn makes it
+    } else if (!this.padArmed && Math.abs(lookX) < XR_TURN.off) this.padArmed = true
     return 0
+  }
+
+  /**
+   * A mouse at the page (or a finger on it) has asked for a turn of `rad`, + to the right: a snap for every whole step it
+   * comes to, made at the next read. On foot, and never behind the menu.
+   */
+  drag(rad: number): void {
+    if (this.menuUp || this.driving) return
+    this.dragged += rad
+    const steps = Math.trunc(this.dragged / this.stepRad)
+    this.dragged -= steps * this.stepRad
+    this.owedTurn += steps * this.stepRad
   }
 
   /** The session ended, or the page suspended input: everything idle, the run latch off, every pinch dropped. */
@@ -788,9 +1003,13 @@ export class XrMapper {
     this.armed = true
     this.padArmed = true
     this.pendingPad = 0
+    this.owedTurn = this.dragged = 0
     this.active = false
     this.refusedFlag = false
     this.wasDriving = false
+    this.wasMenu = false
+    this.menuEdges = 0
+    this.menuY = 0
     this.pinches.clear()
   }
 }

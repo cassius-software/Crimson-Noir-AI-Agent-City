@@ -13,8 +13,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  padMenuWord, controlHints, familyOf, glyph, glyphKind, isPadFamily, modeGlyph, PAD_BUTTON_NAMES, padButtonName, spokenGlyph, type ControlAction, type GlyphFamily,
+  padMenuWord, padWords, controlHints, familyOf, glyph, glyphKind, isPadFamily, modeGlyph, PAD_BUTTON_NAMES, padButtonName, spokenGlyph, type ControlAction, type GlyphFamily,
 } from './glyphs.ts'
+import { createAnalog, PAD_EDGE, PAD_UI, PadMapper } from '../04_Connect_Hardware/gamepad.ts'
 
 const ACTIONS: readonly ControlAction[] = ['move', 'look', 'run', 'interact', 'handbrake', 'reset', 'throttle', 'brake', 'clock', 'console', 'hud', 'ghost', 'ping', 'mic', 'talk']
 const FAMILIES: readonly GlyphFamily[] = ['keyboard', 'abxy', 'bayx', 'numbered', 'generic', 'touch']
@@ -264,4 +265,32 @@ test('the pad\'s menu is named for the player\'s hand: start with both, select w
   const one = controlHints('abxy', false, 'all', 'left').find((h) => h.action === 'console')
   assert.equal(one?.glyph, 'View with LB held')
   assert.equal(controlHints('abxy', false, 'all').find((h) => h.action === 'console')?.glyph, 'Menu')
+})
+
+test('a pad held inside a headset has its own words: what its printed buttons do for each hand, read back through the mapper that plays them', () => {
+  assert.deepEqual(padWords('abxy', 'both'), { enter: 'A', leave: 'A', menu: 'the Menu button', drive: 'RT', brake: 'LT' })
+  assert.deepEqual(padWords('bayx', 'both'), { enter: 'B', leave: 'B', menu: 'the + button', drive: 'ZR', brake: 'ZL' })
+  assert.deepEqual(padWords('numbered', 'left'), { enter: 'D-pad Down', leave: 'D-pad Down', menu: 'Select with L1 held', drive: 'D-pad Up', brake: 'L2' })
+  assert.deepEqual(padWords('generic', 'right'), { enter: 'South', leave: 'South', menu: 'Select with RB held', drive: 'RT', brake: 'West' })
+  for (const family of ['abxy', 'bayx', 'numbered', 'generic'] as const) {
+    for (const hand of ['both', 'left', 'right'] as const) {
+      const words = padWords(family, hand), names = PAD_BUTTON_NAMES[family]
+      const press = (...said: string[]) => {
+        const m = new PadMapper()
+        m.hand = hand
+        const down = new Set(said.map((w) => names.indexOf(w.replace(/^D-pad |^the | button$/g, ''))))
+        assert.ok(!down.has(-1), `${family}, ${hand}: ${said.join(' and ')} is on the pad`)
+        const pad = (on: boolean) => ({ index: 0, id: 'pad', mapping: 'standard', connected: true, timestamp: 1, axes: [0, 0, 0, 0], buttons: names.map((_, i) => ({ pressed: on && down.has(i), value: on && down.has(i) ? 1 : 0 })) })
+        const out = createAnalog()
+        m.read([pad(false)] as never, out)
+        return { edges: m.read([pad(true)] as never, out), ui: m.ui, out }
+      }
+      assert.ok(press(words.enter).edges & PAD_EDGE.interact, `${family}, ${hand}: ${words.enter} is the door`)
+      assert.ok(press(words.leave).edges & PAD_EDGE.interact)
+      assert.equal(press(words.drive).out.throttle, 1, `${family}, ${hand}: ${words.drive} drives`)
+      assert.equal(press(words.brake).out.brake, 1, `${family}, ${hand}: ${words.brake} brakes`)
+      const held = /^(.+) with (.+) held$/.exec(words.menu)
+      assert.ok(press(...(held ? [held[1], held[2]] : [words.menu])).ui & PAD_UI.menu, `${family}, ${hand}: ${words.menu} opens the menu`)
+    }
+  }
 })

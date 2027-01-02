@@ -6,18 +6,20 @@
  * WebXR input profiles registry describes (MIT; its 46 profiles reduce to the anonymous shapes below, named here by what
  * they hold, never by maker): which sources are controllers and which are pointers, each controller pair and each
  * controller alone (of any hand) able to walk, turn, enter and leave a car, ping and drive; the sticks in the head's
- * frame on foot only; snap turns by flick, by touchpad click and by sector; the run latch and when it goes; the step out
- * of a car held or refused; a pad's right stick snapping inside a headset; and the pinch's drag and tap (PinchDrag).
- * No headset here: UNCONFIRMED on real hardware.
+ * frame on foot only; snap turns by flick, by touchpad click and by sector, at the wearer's own angle; the run latch and
+ * when it goes; the step out of a car held or refused; a pad's right stick snapping inside a headset; the pinch's drag,
+ * tap and hold (PinchDrag), the way the hand goes wherever in their room the wearer faces; the wearer's menu, asked for
+ * and steered, and what was held as it closed doing nothing until it is let go; and the words for what to press, tried
+ * against what pressing it does. No headset here: UNCONFIRMED on real hardware.
  * What breaks if it is removed? A regression could leave a headset's player unable to walk or enter a car, walk the
  * body where the headset does not look, or snap every frame.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createAnalog, PAD_EDGE } from './gamepad.ts'
+import { createAnalog, LetGo, PAD_EDGE, STICK_REST } from './gamepad.ts'
 import {
   isController, isPointerOnly, neckOf, PINCH, PinchDrag, pinchKindOf, roleOf, shapeOf, XR_AXIS, XR_BUTTON, XR_DEADZONE, XR_HOLD_OUT_MS,
-  XR_PAD_DEADZONE, XR_SECTOR, XR_TRIGGER_JOLT, XR_TRIGGER_LET_GO_MS, XR_TURN, XrMapper, type XrPoint,
+  XR_MENU_EDGE, XR_MENU_HOLD_MS, XR_PAD_DEADZONE, XR_SECTOR, XR_TRIGGER_JOLT, XR_TRIGGER_LET_GO_MS, XR_TURN, XrMapper, type XrPoint,
 } from './xrInput.ts'
 import type { XrInputSourceLike } from './web-hardware.d.ts'
 
@@ -92,6 +94,7 @@ function rig(sources: Fake[], step = 0) {
   return {
     m,
     tick: (ms: number) => { t += ms },
+    now: () => t,
     tap: (c: Fake, b: number) => { down(c, b); const e = m.read(); down(c, b, false); m.read(); return e },
   }
 }
@@ -524,6 +527,16 @@ test('a quick still pinch is a tap; a slow one, a moved one, one that lost its p
   d.start(id, 'grip', false, 0, P(0, -0.3))
   assert.equal(d.end(id, PINCH.tapMs + 1, P(0, -0.3)), 'none', 'held too long: nothing')
   d.start(id, 'grip', false, 0, P(0, -0.3))
+  assert.equal(d.end(id, XR_MENU_HOLD_MS - 1, P(0, -0.3)), 'none', 'nor yet a hold')
+  d.start(id, 'grip', false, 0, P(0, -0.3))
+  assert.equal(d.end(id, XR_MENU_HOLD_MS, P(0.01, -0.3)), 'hold', 'held long and still: the wearer\'s menu')
+  d.start(id, 'grip', false, 0, P(0, -0.3))
+  d.sample(id, 16, P(PINCH.tapM + 0.001, -0.3), HEAD)
+  assert.equal(d.end(id, 2000, P(0, -0.3)), 'none', 'held long but moved: neither')
+  d.start(id, 'grip', false, 0, P(0, -0.3))
+  d.sample(id, 1990, null, HEAD)
+  assert.equal(d.end(id, 2000, null), 'none', 'held long and lost from view: neither')
+  d.start(id, 'grip', false, 0, P(0, -0.3))
   d.sample(id, 16, P(0, -0.3, 1.2 + PINCH.tapM + 0.001), HEAD)
   assert.equal(d.end(id, 100, P(0, -0.3)), 'none', 'moved (even up and back): not a tap')
   d.start(id, 'grip', false, 0, P(0, -0.3))
@@ -542,7 +555,9 @@ test('a quick still pinch is a tap; a slow one, a moved one, one that lost its p
   assert.equal(d.end(id, 100, P(0, -0.3)), 'none', 'dropped by a recentre or the menu: no tap when let go')
   assert.equal(d.end({}, 100, null), 'tap', 'a select never seen to start keeps the old behaviour')
   d.start(id, 'tap', false, 0, null)
-  assert.equal(d.end(id, 5000, null), 'tap', 'a screen or a gaze button always taps')
+  assert.equal(d.end(id, XR_MENU_HOLD_MS - 1, null), 'tap', 'a screen or a gaze button has no pose to move: it taps')
+  d.start(id, 'tap', false, 0, null)
+  assert.equal(d.end(id, 5000, null), 'hold', 'or is held')
   d.start(id, 'grip', false, 0, P(0, -0.3))
   d.cancel(id)
   assert.equal(d.size, 0)
@@ -1303,4 +1318,422 @@ test('a press held part way that creeps or trembles stops being followed after a
     for (let k = 0; k < 30; k++) r.m.read()
     assert.ok(r.m.analog.throttle > 0.4, `held part way with a wobble, then pulled to the stop: it drives (${r.m.analog.throttle})`)
   }
+})
+
+// ── The wearer's menu, the snap angle, the pulses ─────────────────────────────────────────────────────────────────
+
+test('the wearer\'s menu is asked for by the left lower face button; by a held press where no button is free; never by one held as the controller woke', () => {
+  // A pair with face buttons: the left lower one, on foot and at the wheel, once a press, and no ping with it.
+  const l = ctl('left', 6, 4), rt = ctl('right', 6, 4)
+  const a = rig([l, rt])
+  for (const driving of [false, true]) {
+    a.m.driving = driving
+    a.tick(100)
+    assert.equal(a.tap(l, XR_BUTTON.primary), 0, 'no other duty')
+    assert.equal(a.m.takeMenu(), XR_MENU_EDGE.toggle, driving ? 'at the wheel' : 'on foot')
+    assert.equal(a.m.menuFrom, a.now(), 'pressed just now')
+    assert.equal(a.m.takeMenu(), 0, 'taken once')
+  }
+  a.m.driving = false
+  assert.equal(a.tap(rt, XR_BUTTON.primary), PAD_EDGE.ping, 'the right hand\'s still pings')
+  assert.equal(a.m.takeMenu(), 0)
+  // Held a while: where there is one controller its lower face button (which pings as it goes down), else the squeeze on foot.
+  const held = (what: string, cs: Fake[], c: Fake, b: number, edge: number, driving = false) => {
+    down(c, b, false)
+    const r = rig(cs)
+    r.m.driving = driving
+    r.tick(50)
+    down(c, b)
+    const from = r.now()
+    assert.equal(r.m.read(), edge, what)
+    r.tick(XR_MENU_HOLD_MS - 1)
+    r.m.read()
+    assert.equal(r.m.takeMenu(), 0, `${what}: not before its time`)
+    r.tick(1)
+    r.m.read()
+    assert.equal(r.m.takeMenu(), XR_MENU_EDGE.toggle, `${what}: asked`)
+    assert.equal(r.m.menuFrom, from, `${what}: by a press that began then`)
+    r.tick(5 * XR_MENU_HOLD_MS)
+    r.m.read()
+    assert.equal(r.m.takeMenu(), 0, `${what}: once a press`)
+    down(c, b, false)
+    r.m.read()
+    down(c, b)
+    r.m.read()
+    r.tick(XR_MENU_HOLD_MS)
+    r.m.read()
+    assert.equal(r.m.takeMenu(), XR_MENU_EDGE.toggle, `${what}: again after it was let go`)
+  }
+  const one = ctl('none', 6, 4), bare = ctl('none', 4, 4), pad = ctl('right', 3, 2), wandL = ctl('left', 3, 2)
+  held('a controller alone', [one], one, XR_BUTTON.primary, PAD_EDGE.ping)
+  held('a controller alone, at the wheel', [one], one, XR_BUTTON.primary, PAD_EDGE.ping, true)
+  held('alone with no face button', [bare], bare, XR_BUTTON.squeeze, 0)
+  held('a touchpad alone', [pad], pad, XR_BUTTON.squeeze, 0)
+  held('the left of a pair of touchpads', [wandL, ctl('right', 3, 2)], wandL, XR_BUTTON.squeeze, 0)
+  // At the wheel the squeeze is the brake and the handbrake: never the menu, however long.
+  for (const [c, cs] of [[bare, [bare]], [wandL, [wandL, ctl('right', 3, 2)]]] as [Fake, Fake[]][]) {
+    for (const b of c.buttons) { b.pressed = false; b.value = 0 }
+    const r = rig(cs)
+    r.m.driving = true
+    down(c, XR_BUTTON.squeeze)
+    r.m.read()
+    r.tick(10 * XR_MENU_HOLD_MS)
+    r.m.read()
+    assert.equal(r.m.takeMenu(), 0, 'a long brake is a brake')
+  }
+  // Down as it woke: no press.
+  const woke = ctl('none', 6, 4)
+  down(woke, XR_BUTTON.primary)
+  const w = rig([woke])
+  w.tick(10 * XR_MENU_HOLD_MS)
+  w.m.read()
+  assert.equal(w.m.takeMenu(), 0)
+})
+
+test('while the menu is up the controllers are its own: the stick moves the highlight, a trigger picks, the upper face button closes; nothing walks, turns, drives or opens a door, and nothing held as it closes acts', () => {
+  const l = ctl('left', 6, 4), rt = ctl('right', 6, 4)
+  const r = rig([l, rt])
+  r.m.driving = true
+  r.m.stopped = true
+  r.m.menuUp = true
+  l.axes[XR_AXIS.thumbY] = -0.5
+  rt.axes[XR_AXIS.thumbY] = 1
+  rt.axes[XR_AXIS.thumbX] = 0
+  assert.equal(r.m.read(), 0)
+  assert.ok(close(r.m.menuY, 1), `the stick pushed furthest, +y down: ${r.m.menuY}`)
+  assert.equal(r.tap(rt, XR_BUTTON.trigger), 0)
+  assert.equal(r.m.takeMenu(), XR_MENU_EDGE.pick)
+  assert.equal(r.tap(l, XR_BUTTON.trigger), 0, 'the left trigger picks too, and does not ping')
+  assert.equal(r.m.takeMenu(), XR_MENU_EDGE.pick)
+  r.tick(100)
+  assert.equal(r.tap(rt, XR_BUTTON.secondary), 0, 'the door button is no door')
+  assert.equal(r.m.takeMenu(), XR_MENU_EDGE.toggle)
+  assert.equal(r.m.menuFrom, r.now())
+  // Everything held at once: the analog is at rest, the run latch untouched, no snap.
+  for (const c of [l, rt]) for (const b of [XR_BUTTON.trigger, XR_BUTTON.squeeze, XR_BUTTON.thumbstick]) down(c, b)
+  rt.axes[XR_AXIS.thumbX] = 1
+  rt.axes[XR_AXIS.thumbY] = 0
+  assert.equal(r.m.read(), PAD_EDGE.mute, 'the right stick\'s click still mutes the microphone, and nothing else gets through')
+  const { throttle, brake, moveX, moveY, steer, run, handbrake } = r.m.analog
+  assert.deepEqual({ throttle, brake, moveX, moveY, steer, run, handbrake }, { throttle: 0, brake: 0, moveX: 0, moveY: 0, steer: 0, run: false, handbrake: false })
+  assert.equal(r.m.turn, 0)
+  assert.equal(r.m.padSnap(1), 0, 'nor does a pad\'s stick turn')
+  // It closes with all of that still held: the trigger that picked gives no throttle, the stick no snap, until let go.
+  r.m.menuUp = false
+  for (const b of [XR_BUTTON.squeeze, XR_BUTTON.thumbstick]) { down(l, b, false); down(rt, b, false) }
+  down(l, XR_BUTTON.trigger, false)
+  r.m.read()
+  assert.equal(r.m.analog.throttle, 0, 'no lurch')
+  assert.equal(r.m.menuY, 0)
+  r.m.menuUp = true
+  r.m.driving = false
+  r.m.read()
+  r.m.menuUp = false
+  r.m.read()
+  assert.equal(r.m.turn, 0, 'no snap out of the menu')
+  assert.equal(r.m.padSnap(1), 0)
+  rt.axes[XR_AXIS.thumbX] = 0
+  r.m.read()
+  r.m.padSnap(0)
+  rt.axes[XR_AXIS.thumbX] = 1
+  r.m.read()
+  assert.ok(close(r.m.turn, XR_TURN.step), 'back through the middle, it turns')
+  assert.ok(close(r.m.padSnap(1), XR_TURN.step))
+  r.m.menuUp = true
+  r.tap(l, XR_BUTTON.primary)
+  r.m.reset()
+  assert.equal(r.m.takeMenu(), 0, 'a session that ended leaves nothing asked')
+})
+
+test('what is held as the menu closes does nothing until it has been let go once: a stick, a thumb on a touchpad, a squeeze at a stand, a drawn pinch; a brake held at speed goes on braking', () => {
+  // A pair's left stick, still down from moving the highlight; the right hand's trigger has just picked.
+  for (const driving of [false, true]) {
+    const l = ctl('left', 6, 4), r = rig([l, ctl('right', 6, 4)])
+    Object.assign(r.m, { driving, stopped: true, menuUp: true })
+    l.axes[XR_AXIS.thumbY] = 1; l.axes[XR_AXIS.thumbX] = 0.4
+    r.m.read()
+    assert.ok(r.m.menuY > 0.9)
+    r.m.menuUp = false
+    for (let i = 0; i < 40; i++) {
+      r.m.read()
+      const { moveX, moveY, steer } = r.m.analog
+      assert.deepEqual([moveX, moveY, steer], [0, 0, 0], `${driving ? 'at the wheel' : 'on foot'}, read ${i}`)
+    }
+    // Never quite back to the middle (a worn stick), and pushed again: the wearer's own.
+    l.axes[XR_AXIS.thumbX] = 0; l.axes[XR_AXIS.thumbY] = 0.3
+    r.m.read()
+    l.axes[XR_AXIS.thumbY] = 1
+    r.m.read()
+    assert.ok(r.m.analog.moveY < -0.9, 'pushed afresh')
+  }
+  // Touchpads: a thumb left lying at the rim neither walks nor runs, for a pair and for one alone.
+  for (const hands of [['left', 'right'], ['none']] as ('left' | 'right' | 'none')[][]) {
+    const cs = hands.map((h) => ctl(h, 3, 2)), r = rig(cs)
+    r.m.menuUp = true
+    touch(cs[0], 0, 0.95)
+    r.m.read()
+    r.m.menuUp = false
+    r.m.read()
+    assert.deepEqual([r.m.analog.moveY, r.m.analog.run], [0, false], hands.join(' and '))
+    untouch(cs[0]); r.m.read()
+    touch(cs[0], 0, 0.95); r.m.read()
+    assert.ok(r.m.analog.moveY < -0.9 && r.m.analog.run, `${hands.join(' and ')}: laid down again, it walks and runs`)
+  }
+  // The squeeze that brakes: at a stand it is the reverse gear, so it waits; at speed the car goes on being braked.
+  for (const hands of [['left', 'right'], ['none']] as ('left' | 'right' | 'none')[][]) for (const stopped of [true, false]) {
+    const cs = hands.map((h) => ctl(h, 4, 4)), c = cs[cs.length - 1], r = rig(cs), what = `${hands.join(' and ')}, ${stopped ? 'standing' : 'rolling'}`
+    Object.assign(r.m, { driving: true, stopped, menuUp: true })
+    down(c, XR_BUTTON.squeeze)
+    r.m.read()
+    assert.equal(r.m.analog.brake, 0, `${what}: the menu's`)
+    r.m.menuUp = false
+    r.m.read()
+    assert.equal(r.m.analog.brake, stopped ? 0 : 1, what)
+    r.tick(3000); r.m.read()
+    assert.equal(r.m.analog.brake, stopped ? 0 : 1, `${what}: however long`)
+    down(c, XR_BUTTON.squeeze, false); r.m.read()
+    down(c, XR_BUTTON.squeeze); r.m.read()
+    assert.equal(r.m.analog.brake, 1, `${what}: squeezed afresh`)
+  }
+  // A pinch drawn while the other hand took the row: dropped once as the menu closes, and not before (a pinch takes rows too).
+  const r = rig([]), d = r.m.pinches, a = {}, b = {}
+  r.m.menuUp = true
+  d.start(a, 'grip', false, 0, P(0, -0.3))
+  d.sample(a, 10, P(0, -0.3), HEAD); d.sample(a, 20, P(0, -0.3 - PINCH.fullM), HEAD)
+  d.start(b, 'grip', false, 20, P(0.2, -0.3))
+  r.m.read()
+  assert.equal(d.size, 2, 'held')
+  assert.equal(d.end(b, 120, P(0.2, -0.3)), 'tap', 'the row is taken')
+  r.m.menuUp = false
+  r.m.read()
+  assert.deepEqual([d.size, r.m.analog.moveX, r.m.analog.moveY], [0, 0, 0], 'and the drawn hand walks nobody')
+  assert.equal(d.end(a, 200, P(0, -0.3)), 'none', 'nor taps')
+  d.start(a, 'grip', false, 300, P(0, -0.3))
+  d.sample(a, 310, P(0, -0.3), HEAD); d.sample(a, 320, P(0, -0.3 - PINCH.fullM), HEAD)
+  r.m.read()
+  assert.ok(r.m.analog.moveY > 0.4, 'a new one walks')
+})
+
+test('what waits to be let go waits for near rest, and a brake only at a stand', () => {
+  const g = new LetGo()
+  assert.deepEqual([g.moves(1), g.drives(1), g.brakes(1, true)], [true, true, true], 'nothing held back at first')
+  g.hold()
+  assert.deepEqual([g.moves(1), g.drives(1), g.brakes(1, true)], [false, false, false])
+  assert.deepEqual([g.moves(STICK_REST), g.drives(STICK_REST), g.brakes(STICK_REST, true)], [false, false, false])
+  assert.deepEqual([g.moves(STICK_REST - 0.01), g.drives(STICK_REST - 0.01), g.brakes(STICK_REST - 0.01, true)], [true, true, true], 'let go')
+  assert.deepEqual([g.moves(1), g.drives(1), g.brakes(1, true)], [true, true, true], 'and used again')
+  g.hold()
+  assert.deepEqual([g.brakes(1, false), g.brakes(1, true)], [true, true], 'braking to a stand goes on as on any day')
+  assert.equal(g.drives(1), false, 'each on its own')
+})
+
+test('a pinch goes the way the hand goes, whichever way in their room the wearer faced when the city put them in place: on foot, at the wheel, and for a snap', () => {
+  const step = (m: XrMapper, id: object, room: number, right: number, ahead: number) => {
+    // The hand moves `right` and `ahead` as the wearer has it; they face `room` in the headset's own space.
+    const c = Math.cos(room), s = Math.sin(room), d = m.pinches
+    d.start(id, 'grip', false, 0, P(0, -0.3))
+    d.sample(id, 10, P(0, -0.3), HEAD)
+    // A step to the right is (cos, -sin) there, one ahead (-sin, -cos).
+    d.sample(id, 20, P(right * c - ahead * s, -0.3 - right * s - ahead * c), HEAD)
+    m.read()
+    const a = { ...m.analog, turn: m.turn }
+    d.cancel(id)
+    m.read()
+    return a
+  }
+  for (const room of [0, 0.5, Math.PI / 2, 2.6, Math.PI, -Math.PI / 2, -0.8]) {
+    const m = new XrMapper(() => 0), id = {}, what = `room ${room.toFixed(2)}`
+    m.sources = []
+    m.room = room
+    const ahead = step(m, id, room, 0, PINCH.fullM)
+    assert.ok(close(ahead.moveX, 0, 1e-6) && close(ahead.moveY, 1, 1e-6) && ahead.turn === 0, `${what}: ahead walks ahead, ${ahead.moveX}, ${ahead.moveY}`)
+    const slant = step(m, id, room, 0.05, 0.12)
+    assert.ok(close(Math.atan2(slant.moveX, slant.moveY), Math.atan2(0.05, 0.12), 1e-6), `${what}: aslant`)
+    assert.ok(step(m, id, room, PINCH.turnM + 0.02, 0).turn > 0, `${what}: to the right turns right`)
+    assert.ok(step(m, id, room, -PINCH.turnM - 0.02, 0).turn < 0, `${what}: to the left turns left`)
+    m.driving = true
+    const push = step(m, id, room, 0, PINCH.fullM), pull = step(m, id, room, 0, -PINCH.fullM), left = step(m, id, room, -0.09, 0)
+    assert.ok(close(push.moveY, 1, 1e-6) && close(push.steer, 0, 1e-6), `${what}: a push drives`)
+    assert.ok(close(pull.moveY, -1, 1e-6), `${what}: a pull brakes`)
+    assert.ok(left.steer > 0.6 && close(left.moveY, 0, 1e-6), `${what}: to the left steers left`)
+  }
+  // A turn that is no number is none.
+  const m = new XrMapper(() => 0)
+  m.sources = []; m.room = Number.NaN
+  assert.ok(close(step(m, {}, 0, 0, PINCH.fullM).moveY, 1, 1e-6))
+  // Held through a drive and out of the car again: the head's way is taken afresh there, not kept from before.
+  const k = new XrMapper(() => 0), id = {}
+  k.sources = []
+  k.headOffset = 1.5
+  k.pinches.start(id, 'grip', false, 0, P(0, -0.3)); k.pinches.sample(id, 10, P(0, -0.3), HEAD); k.pinches.sample(id, 20, P(0, -0.3 - PINCH.fullM), HEAD)
+  k.read()
+  k.driving = true; k.read()
+  k.driving = false; k.headOffset = 0; k.read()
+  assert.ok(close(k.analog.moveY, 1, 1e-6), 'ahead')
+})
+
+test('a turn that may not be made yet is owed: every flick, a pad\'s and a pinch\'s too, in one turn as soon as it may be; none is left for a menu, a car or another session', () => {
+  const c = ctl('right', 6, 4), r = rig([ctl('left', 6, 4), c])
+  const flick = (way: number): number => { c.axes[XR_AXIS.thumbX] = way; r.m.read(); const t = r.m.turn; c.axes[XR_AXIS.thumbX] = 0; r.m.read(); return t + r.m.turn }
+  assert.ok(close(flick(1), XR_TURN.step), 'at once where it may')
+  r.m.mayTurn = false
+  assert.equal(flick(1) + flick(1) + r.m.padSnap(1) + r.m.padSnap(0), 0)
+  r.m.mayTurn = true
+  r.m.read()
+  assert.ok(close(r.m.turn, 3 * XR_TURN.step), 'two flicks and a pad\'s')
+  r.m.read()
+  assert.equal(r.m.turn, 0, 'once')
+  // There and back again is no turn at all.
+  r.m.mayTurn = false
+  flick(1); flick(-1)
+  r.m.mayTurn = true
+  r.m.read()
+  assert.ok(close(r.m.turn, 0))
+  for (const [what, gone] of [
+    ['the menu', () => { r.m.menuUp = true; r.m.read(); r.m.menuUp = false; r.m.read() }],
+    ['a car', () => { r.m.driving = true; r.m.read(); r.m.driving = false }],
+    ['the end', () => { r.m.reset() }],
+  ] as const) {
+    r.m.mayTurn = false
+    flick(1)
+    r.m.drag(0.9 * XR_TURN.step)
+    gone()
+    r.m.mayTurn = true
+    r.m.drag(0.2 * XR_TURN.step)
+    r.m.read()
+    assert.equal(r.m.turn, 0, what)
+    r.m.reset()
+  }
+})
+
+test('the snap angle is the wearer\'s, for a stick, a touchpad\'s edge, a pad and a pinch; a broken one is the usual step', () => {
+  const c = ctl('right', 6, 4), r = rig([ctl('left', 6, 4), c])
+  const step = Math.PI / 12
+  r.m.snapTo(step)
+  c.axes[XR_AXIS.thumbX] = 1
+  r.m.read()
+  assert.ok(close(r.m.turn, step), 'a stick')
+  assert.ok(close(r.m.padSnap(-1), -step), 'a pad')
+  const wand = ctl('right', 3, 2), w = rig([ctl('left', 3, 2), wand])
+  w.m.snapTo(step)
+  touch(wand, 0.9, 0)
+  down(wand, XR_BUTTON.touchpad)
+  w.m.read()
+  assert.ok(close(w.m.turn, step), 'a touchpad\'s edge')
+  const id = {}, out = createAnalog()
+  const d = w.m.pinches
+  d.start(id, 'grip', false, 0, P(0, -0.3))
+  d.sample(id, 10, P(0, -0.3), HEAD)
+  d.sample(id, 20, P(PINCH.turnM + 0.02, -0.3), HEAD)
+  d.read(out, false)
+  assert.ok(close(d.takeTurn(), step), 'a pinch')
+  for (const bad of [Number.NaN, 0, -1, Infinity]) {
+    r.m.snapTo(bad)
+    r.m.padSnap(0)
+    assert.ok(close(r.m.padSnap(1), XR_TURN.step), `${bad}`)
+  }
+})
+
+test('a refused door is felt at the wearer\'s own level: off sends nothing, alerts still says it', () => {
+  const c = ctl('none', 6, 4)
+  const pulses: number[] = []
+  Object.assign(c.gamepad as object, { hapticActuators: [{ pulse: (v: number) => { pulses.push(v) } }] })
+  const r = rig([c])
+  r.m.driving = true
+  r.m.stopped = false
+  const refused = () => { pulses.length = 0; r.tick(1000); r.tap(c, XR_BUTTON.secondary); assert.equal(r.m.takeRefused(), true, 'said whatever the level'); return pulses.length }
+  assert.equal(refused(), 1)
+  r.m.haptics.level = 'alerts'
+  assert.equal(refused(), 1)
+  r.m.haptics.level = 'off'
+  assert.equal(refused(), 0)
+})
+
+test('what to press, in words: for every shape, as a pair and alone, the press the words name does what they say it does', () => {
+  /** The button a phrase names, on which of the controllers held, and whether it is held down. */
+  const read = (phrase: string, name: ShapeName, cs: Fake[]): { c: Fake; b: number; long: boolean } => {
+    const click = SHAPES[name][1] >= 4 ? XR_BUTTON.thumbstick : XR_BUTTON.touchpad
+    const what: [RegExp, number][] = [[/\bupper\b/, XR_BUTTON.secondary], [/\blower\b/, XR_BUTTON.primary], [/\btrigger\b/, XR_BUTTON.trigger], [/\bsqueeze\b/, XR_BUTTON.squeeze], [/\btouchpad click\b/, XR_BUTTON.touchpad], [/\bstick click\b/, click]]
+    const b = what.find(([re]) => re.test(phrase))
+    assert.ok(b, `${name}: ${phrase}`)
+    return { c: cs.length === 1 ? cs[0] : cs[/\bleft\b/.test(phrase) ? 0 : 1], b: b[1], long: /\bheld\b/.test(phrase) }
+  }
+  for (const name of Object.keys(SHAPES) as ShapeName[]) for (const hands of [['left', 'right'], ['none'], ['left'], ['right']] as ('left' | 'right' | 'none')[][]) {
+    const said = `${name}, ${hands.join(' and ')}`
+    const [buttons, axes] = SHAPES[name]
+    const cs = hands.map((h) => ctl(h, buttons, axes)), r = rig(cs), w = r.m.words()
+    assert.ok(Object.isFrozen(w) || w !== r.m.words(), `${said}: nobody's to change`)
+    for (const [key, phrase] of Object.entries(w)) assert.match(phrase, /^[a-z ,]{3,30}$/, `${said}: ${key}, plain words`)
+    if (cs.length === 1) assert.ok(!/\b(left|right)\b/.test(Object.values(w).join(' ')), `${said}: one hand is not told which`)
+    /** Presses what the words name in this state; the edges of the game, and of the menu. */
+    const press = (phrase: string, state: Partial<XrMapper>): [number, number] => {
+      Object.assign(r.m, { driving: false, nearCar: false, stopped: true, ...state })
+      for (const c of cs) for (const b of c.buttons) { b.pressed = false; b.value = 0 }
+      r.m.read(); r.m.takeMenu()
+      const { c, b, long } = read(phrase, name, cs)
+      if (b >= c.buttons.length) assert.fail(`${said}: ${phrase} names a button that is not there`)
+      down(c, b)
+      let edges = r.m.read()
+      if (long) { r.tick(XR_HOLD_OUT_MS + 1); edges |= r.m.read() }
+      down(c, b, false)
+      r.m.read()
+      return [edges, r.m.takeMenu()]
+    }
+    assert.ok(press(w.enter, { nearCar: true })[0] & PAD_EDGE.interact, `${said}: into a car by ${w.enter}`)
+    assert.ok(press(w.leave, { driving: true })[0] & PAD_EDGE.interact, `${said}: out of it by ${w.leave}`)
+    assert.equal(press(w.menu, {})[1], XR_MENU_EDGE.toggle, `${said}: the menu by ${w.menu}`)
+    // At the wheel the words name a press that opens it there too, or none, where none does.
+    r.m.driving = true
+    const there = r.m.words().menu
+    if (there !== '') assert.equal(press(there, { driving: true })[1], XR_MENU_EDGE.toggle, `${said}: at the wheel by ${there}`)
+    else for (const c of cs) for (let b = 0; b < c.buttons.length; b++) {
+      for (const each of cs) for (const x of each.buttons) { x.pressed = false; x.value = 0 }
+      r.m.read(); r.m.takeMenu()
+      down(c, b); r.m.read(); r.tick(XR_HOLD_OUT_MS + 1); r.m.read(); down(c, b, false); r.m.read()
+      assert.equal(r.m.takeMenu(), 0, `${said}: at the wheel nothing is named, and button ${b} opens nothing`)
+    }
+    r.m.driving = false
+    for (const [phrase, pedal] of [[w.drive, 'throttle'], [w.brake, 'brake']] as const) {
+      Object.assign(r.m, { driving: true, stopped: true })
+      r.tick(2000); r.m.read(); r.tick(2000); r.m.read()
+      const { c, b } = read(phrase, name, cs)
+      if (b >= c.buttons.length) continue // a pointing controller with no squeeze has nothing to brake with but the drive let go
+      down(c, b)
+      r.m.read()
+      assert.ok(r.m.analog[pedal] > 0.9, `${said}: ${pedal} by ${phrase}: ${r.m.analog[pedal]}`)
+      down(c, b, false)
+      r.m.read()
+    }
+  }
+  // Hands, a gaze and a phone's screen have no buttons to name.
+  const m = new XrMapper(() => 0)
+  const hand: XrInputSourceLike = { handedness: 'left', targetRayMode: 'tracked-pointer', profiles: [], hand: {}, gripSpace: {} }
+  const other = (targetRayMode: XrInputSourceLike['targetRayMode']) => ({ ...hand, hand: undefined, gripSpace: undefined, targetRayMode })
+  for (const [list, enter, menu] of [
+    [null, 'pinch', 'a still pinch, held'], [[], 'pinch', 'a still pinch, held'], [[hand], 'pinch', 'a still pinch, held'],
+    [[other('transient-pointer')], 'pinch', 'a still pinch, held'], [[other('screen')], 'tap', 'long tap'], [[other('gaze')], 'press', 'long press'],
+  ] as const) {
+    m.sources = list as XrInputSourceLike[] | null
+    const w = m.words()
+    assert.deepEqual([w.enter, w.menu], [enter, menu])
+    assert.equal(w.drive === '', enter !== 'pinch', 'only a pinch can be drawn to drive')
+  }
+})
+
+test('a controller with a stick or a touchpad steers the menu, a pointer does not; under the menu a pad\'s stick is not turned by the head', () => {
+  const hand: XrInputSourceLike = { handedness: 'left', targetRayMode: 'tracked-pointer', profiles: [], hand: {}, gripSpace: {} }
+  const m = new XrMapper(() => 0)
+  for (const [list, steers] of [[null, false], [[], false], [[hand], false], [[ctl('left', 3, 2)], true], [[hand, ctl('right', 6, 4)], true], [[hand], false]] as [XrInputSourceLike[] | null, boolean][]) {
+    m.sources = list
+    m.read()
+    assert.equal(m.steers, steers, `${list?.length}`)
+  }
+  m.headOffset = Math.PI / 2
+  const a = { moveX: 0, moveY: 1 }
+  m.menuUp = true
+  m.toHead(a)
+  assert.deepEqual(a, { moveX: 0, moveY: 1 }, 'up is up on the menu, wherever the head has turned')
+  m.menuUp = false
+  m.toHead(a)
+  assert.ok(close(a.moveX, -1) && close(a.moveY, 0), 'and where the head looks in the city')
 })

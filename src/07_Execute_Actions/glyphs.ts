@@ -21,6 +21,7 @@
  */
 import type { GlyphFamily } from '../05_Observe_Environment/telemetry.ts'
 import { PAD, type PadHand } from '../04_Connect_Hardware/gamepad.ts'
+import type { XrWords } from '../04_Connect_Hardware/xrInput.ts'
 
 export type { GlyphFamily } from '../05_Observe_Environment/telemetry.ts'
 
@@ -135,6 +136,22 @@ export function padButtonName(family: PadFamily, button: number): string {
 export function padMenuWord(family: PadFamily, hand: PadHand): string {
   if (hand === 'both') return padButtonName(family, PAD.start)
   return `${padButtonName(family, PAD.select)} with ${padButtonName(family, hand === 'left' ? PAD.l1 : PAD.r1)} held`
+}
+
+/**
+ * What to press on a pad held inside a headset, in the words the wearer's plate uses for the headset's own controllers
+ * (xrInput.ts XrWords): the door, the pedals and the menu button, for the player's hand (PadHand), as the pad prints them.
+ */
+export function padWords(family: PadFamily, hand: PadHand): XrWords {
+  const name = (button: number): string => padButtonName(family, button), dpad = (button: number): string => `D-pad ${name(button)}`
+  const door = hand === 'left' ? dpad(PAD.down) : name(PAD.south), menu = padMenuWord(family, hand)
+  return {
+    enter: door,
+    leave: door,
+    menu: hand === 'both' ? `the ${menu} button` : menu,
+    drive: hand === 'left' ? dpad(PAD.up) : name(PAD.r2),
+    brake: name(hand === 'right' ? PAD.west : PAD.l2),
+  }
 }
 
 type Row = readonly [ControlAction, string]

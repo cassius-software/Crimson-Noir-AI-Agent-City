@@ -42,6 +42,27 @@ export interface ControlSource {
   down(code: string): boolean
 }
 
+/** The realm's own speeds on foot, m/s (simProtocol.ts). */
+const REALM_PACE = Object.freeze({ walk: WALK, run: RUN })
+/** How hard a car nobody is minding is braked: a firm stop, well short of standing on the pedal. */
+export const REST_BRAKE = 0.5
+
+/**
+ * Both control sets at rest, for a player whose hands are not on them (a headset off the head, or its own menu over the
+ * city): nobody walks, and a car is brought to a stand and kept there. `speed` is the car's signed speed, m/s: the
+ * brake while it rolls forward, the drive against it while it rolls back, the handbrake once it is slow, since the
+ * brake pedal of a car that stands is its reverse gear. `foot.heading` is left as it is.
+ */
+export function restControls(foot: FootControls, drive: DriveControls, speed: number): void {
+  foot.x = 0
+  foot.z = 0
+  const v = num(speed)
+  drive.steer = 0
+  drive.fwd = v < -1 ? REST_BRAKE : 0
+  drive.back = v > 1 ? REST_BRAKE : 0
+  drive.handbrake = Math.abs(v) <= 1
+}
+
 /** An angle wrapped into [−π, π], the way the realm folds it (atan2 of its sine and cosine). */
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 /** A broken axis (NaN, ±Infinity) reads as centred. */
@@ -57,13 +78,14 @@ const held = (intent: ControlSource, move: keyof typeof CONTROL_ALT_KEYS): boole
  *
  * On foot: W/S (or the up and down arrows) along the head's forward (−sin yaw, −cos yaw), D/A along its right (cos yaw, −sin yaw), plus the
  * stick's (moveX, moveY) on the same basis; the sum is normalised when it exceeds unit length (keyboard
- * diagonals) and otherwise scaled as it is (a half-pushed stick walks at half speed), at RUN with Shift or the
- * run latch (either Shift), WALK otherwise. `heading` is the way the body faces: the view's yaw turned about, wrapped to [−π, π].
+ * diagonals) and otherwise scaled as it is (a half-pushed stick walks at half speed), at `pace.run` with Shift or the
+ * run latch (either Shift), `pace.walk` otherwise: the realm's RUN and WALK unless the caller hands in a gentler pace
+ * (a headset's wearer: xrComfort.ts footScale). `heading` is the way the body faces: the view's yaw turned about, wrapped to [−π, π].
  * At the wheel: steer = A − D + stick steer, clamped to ±1; fwd = 1 with W, else the larger of the throttle and
  * the forward stick; back = 1 with S, else the larger of the brake and the backward stick; handbrake = Space or
  * the pad's handbrake.
  */
-export function readControls(intent: ControlSource, driving: boolean, foot: FootControls, drive: DriveControls): void {
+export function readControls(intent: ControlSource, driving: boolean, foot: FootControls, drive: DriveControls, pace: Readonly<{ walk: number; run: number }> = REALM_PACE): void {
   const a = intent.analog
   const yaw = num(intent.yaw)
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw)
@@ -87,7 +109,7 @@ export function readControls(intent: ControlSource, driving: boolean, foot: Foot
     mz += fz * moveY + rz * moveX
     // Keyboard diagonals are normalised; a half-pushed stick walks at half speed.
     const len = Math.hypot(mx, mz)
-    const speed = held(intent, 'run') || a.run === true ? RUN : WALK
+    const speed = held(intent, 'run') || a.run === true ? pace.run : pace.walk
     const k = len > 1 ? speed / len : speed
     foot.x = mx * k
     foot.z = mz * k

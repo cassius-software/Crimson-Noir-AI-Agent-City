@@ -184,6 +184,12 @@ export interface XrGamepadLike {
   readonly buttons: readonly GamepadButtonLike[]
   /** The Gamepad Extensions' actuators, where a headset's browser has them: a pulse of 0..1 for `ms`. */
   readonly hapticActuators?: readonly { pulse?(value: number, ms: number): Promise<boolean> | void }[]
+  /**
+   * The Gamepad specification's own actuator, where a headset's browser has that instead: the two browser engines
+   * whose source was read declare only this on a gamepad, and no `hapticActuators` at all (read, not seen on a
+   * device). xrHaptics.ts tries the older shape first and this one second.
+   */
+  readonly vibrationActuator?: GamepadHapticsLike | null
 }
 
 export interface XrInputSourceLike {

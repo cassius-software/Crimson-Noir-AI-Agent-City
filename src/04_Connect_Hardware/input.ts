@@ -12,7 +12,7 @@
  * What breaks if it is removed? The player cannot move, look, drive or interact.
  */
 import { HalBus } from './hal.ts'
-import { createAnalog, isUsablePad, PAD_EDGE, PadLook, PadMapper, type Analog, type PadFamily, type PadHand, type GenericLayout } from './gamepad.ts'
+import { createAnalog, isUsablePad, LetGo, PAD_EDGE, PadLook, PadMapper, type Analog, type PadFamily, type PadHand, type GenericLayout } from './gamepad.ts'
 import type { XrMapper } from './xrInput.ts'
 import { KEYBOARD_SEAT, PadSeat, SEATS, SeatTable, type PlayerIntent, type Seat } from './seats.ts'
 import type { GamepadLike } from './web-hardware.d.ts'
@@ -136,6 +136,10 @@ export class Input {
   /** How the queued talk was pressed (takeTalk): set as it is queued, back to the keyboard's once taken. */
   private talkBy: 'keyboard' | 'pad' = 'keyboard'
   private readonly keys = new Set<string>()
+  /** Keys, and what of a pad, were held as the menu a headset's wearer has in the city closed: nothing until each has been let go. */
+  private readonly stale = new Set<string>()
+  private readonly letGo = new LetGo()
+  private underMenu = false
   private readonly queued = new Set<Action>()
   private readonly disposers: (() => void)[] = []
   private readonly canvas: HTMLCanvasElement
@@ -149,6 +153,8 @@ export class Input {
   private readonly padXr: Analog = createAnalog()
   /** The headset mapper while a session may run (setXr); its read is one of this poll's, under the shield like the pad's. */
   private xr: XrMapper | null = null
+  /** What a headset's wearer used last: a pad (true) or the headset's own controllers or hands; null before either. */
+  private padLast: boolean | null = null
   private readonly stick = { x: 0, y: 0 }
   private readonly held: Record<TouchButton, boolean> = { brake: false, handbrake: false, run: false }
   /** The primary mouse button is down on the canvas without pointer lock: moving it turns the head. */
@@ -211,6 +217,7 @@ export class Input {
       // A Command chord (Cmd+A, Cmd+Tab) is the system's: macOS sends no keyup for its letter, which would stay held.
       if (e.metaKey && !MODIFIER_CODES.has(e.code)) return
       this.keys.add(e.code)
+      if (!e.repeat) this.stale.delete(e.code)
       this.lastSource = 'keyboard+mouse'
       const action = ACTION_KEYS[e.code]
       if (action && !e.repeat) {
@@ -226,6 +233,7 @@ export class Input {
     on(document, 'keyup', (e) => {
       if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.keys.clear()
       else this.keys.delete(e.code)
+      this.stale.delete(e.code)
     })
     // The canvas's right-click is a look drag's other button, not the browser's menu.
     on(canvas, 'contextmenu', (e) => e.preventDefault())
@@ -339,6 +347,8 @@ export class Input {
   /** Turns the head by a pointer movement (same sense as the mouse: right turns right, up looks up). */
   private look(dx: number, dy: number, yawPerPx: number, pitchPerPx: number): void {
     if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return
+    // Whoever wears a headset is turned in snaps, by a mouse and by a finger on the page too, and never tilted.
+    if (this.xr?.live) { this.xr.drag(dx * yawPerPx); return }
     this.yaw -= dx * yawPerPx
     this.pitch = clampPitch(this.pitch - dy * pitchPerPx)
     this.lastLook = performance.now()
@@ -414,18 +424,39 @@ export class Input {
     return this.mapper.family
   }
 
+  /** The pad layout in force (setHand). */
+  get hand(): PadHand {
+    return this.mapper.hand
+  }
+
+  /**
+   * A headset's wearer has their hands on a pad, not on the headset's own controllers: what they used last tells (a
+   * pad's button, since a stick that drifts is no hand). Before they have used either: a pad used on the page, unless
+   * they hold the headset's controllers, or one that is all there is to press.
+   */
+  get onPad(): boolean {
+    const xr = this.xr, m = this.mapper
+    if (!xr || !xr.live || m.views.length === 0) return false
+    return this.padLast ?? (m.family !== null ? !xr.steers : !xr.sources?.length)
+  }
+
   /** The primary mouse button is held on the canvas without pointer lock (drag-look in progress). */
   get dragging(): boolean {
     return this.drag !== null
   }
 
   down(code: string): boolean {
-    return this.keys.has(code)
+    return this.keys.has(code) && !this.stale.has(code)
   }
 
   /** Edge-triggered: true once per key press. */
   take(action: Action): boolean {
     return this.queued.delete(action)
+  }
+
+  /** Whether a press waits to be taken: a look ahead that leaves it to whoever takes it. */
+  asks(action: Action): boolean {
+    return this.queued.has(action)
   }
 
   /**
@@ -461,6 +492,7 @@ export class Input {
 
   /** Programmatic hold, used by the ?debug harness. */
   hold(code: string, on: boolean): void {
+    this.stale.delete(code)
     if (on) this.keys.add(code)
     else this.keys.delete(code)
   }
@@ -614,6 +646,10 @@ export class Input {
     this.ui |= this.mapper.ui
 
     const xr = this.xr
+    if (!xr || !xr.live) this.padLast = null
+    else if (this.mapper.pressed) this.padLast = true
+    else if (xr.active || xr.pinches.size > 0) this.padLast = false
+    this.afterMenu()
     // A pad held inside a headset walks where the headset looks, as the controllers' sticks do (never at the wheel);
     // turned before the merge, since the controllers' own moves are turned already.
     if (xr && xr.live) xr.toHead(this.pad)
@@ -645,6 +681,23 @@ export class Input {
       this.pitch = clampPitch(this.pitch + turn.pitch)
       if (a.lookX !== 0 || a.lookY !== 0) this.lastLook = performance.now()
     }
+  }
+
+  /**
+   * The menu a headset's wearer has in the city (xrInput.ts menuUp) is steered by a pad and by the keys too: what they
+   * hold as it closes, or as the session ends under it, does nothing until it has been let go once (LetGo), as with the
+   * controllers.
+   */
+  private afterMenu(): void {
+    const xr = this.xr, a = this.pad, g = this.letGo, under = !!xr && xr.live && xr.menuUp
+    if (under) g.hold()
+    else {
+      if (this.underMenu) for (const code of this.keys) this.stale.add(code)
+      if (!g.moves(Math.hypot(a.moveX, a.moveY))) { a.moveX = 0; a.moveY = 0; a.steer = 0 }
+      if (!g.drives(a.throttle)) a.throttle = 0
+      if (!g.brakes(a.brake, !!xr && xr.driving && xr.stopped)) a.brake = 0
+    }
+    this.underMenu = under
   }
 
   /**
