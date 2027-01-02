@@ -21,7 +21,7 @@ import {
   ANSWER_MS, BEEP, STEPS, addressFor, gapsSaid, gapsSince, playElement, playFresh, reportOf, stepsFor, verdictOf,
   type Answer, type Answers, type CityFacts, type Gaps, type MicFacts, type Played, type SoundFacts, type Step, type StepId,
 } from './soundCheck.ts'
-import { OUTPUT_HINT, keepOutput, keptOutput, outputKind, type OutputKind } from './speakers.ts'
+import { OUTPUT_HINT, keepOutput, keptOutput, outputKind, soundDevice, type OutputKind } from './speakers.ts'
 
 /** What the card needs of the page: the city's sound once the city has started, the microphone, and who reads speech. */
 export interface SoundCheckHost {
@@ -85,7 +85,7 @@ function asked(): { kind: OutputKind; why: string } {
   const env = pageEnv()
   let word: string | null = null
   try { word = new URLSearchParams(window.location.search).get('output') } catch { /* no address to read */ }
-  const o = outputKind(word, platformOf(env.ua, env.touchPoints).os, keptOutput())
+  const o = outputKind(word, soundDevice(env.ua, platformOf(env.ua, env.touchPoints).os), keptOutput())
   return { kind: o.kind, why: o.why === 'address' ? 'the address says so' : o.why === 'kept' ? 'chosen on this device' : "this system's default" }
 }
 

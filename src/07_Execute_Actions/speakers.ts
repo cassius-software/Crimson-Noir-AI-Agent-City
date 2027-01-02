@@ -49,6 +49,17 @@ export const SPEAKERS = {
 } as const
 
 /**
+ * What the sound comes out of, as far as the three choices below can tell: the system's own word (bootFailure.ts
+ * platformOf), or 'headset' where the browser runs on a headset itself and says so, with a `VR` in its user agent. Under
+ * such a one is a phone's system, but its speakers sit at the wearer's ears, and nothing about them is small; a street
+ * that is to stay put as the head turns wants the quick output, since the steady one's long buffer would have it swim
+ * after the head; and its processor is a phone's too, so it starts light.
+ */
+export function soundDevice(ua: string, os: string): string {
+  return /\bVR\b/.test(ua) ? 'headset' : os
+}
+
+/**
  * Whether the output is taken for a small speaker (audio.ts LEVEL.small): a phone's or a tablet's own, which plays
  * next to nothing under a few hundred hertz. The page cannot ask what is plugged in, so the system decides: Android
  * and iOS are small, everything else is not. `word` is the visitor's own say (?speaker=small or ?speaker=full) and
@@ -91,14 +102,14 @@ export function outputKind(word: string | null | undefined, os: string, kept?: s
 export type SoundGrade = 'full' | 'light' | 'least'
 
 /**
- * The grade the sound starts at. Android starts light: the whole of the city's sound takes 6 to 9 % of a server's core,
+ * The grade the sound starts at. Android starts light, and so does a headset's own browser: the whole of the city's sound takes 6 to 9 % of a server's core,
  * which is a good part of one of the small cores most Android phones are made of, with everything else they have to do,
  * and a sound worked out too late is a gap. Everything else starts with all of it, and is made lighter as it plays if it turns out
  * to lose sound (audio.ts WATCH). `word` is the address's own say (?sound=full, ?sound=light or ?sound=least).
  */
 export function soundGrade(word: string | null | undefined, os: string): SoundGrade {
   if (word === 'full' || word === 'light' || word === 'least') return word
-  return os === 'android' ? 'light' : 'full'
+  return os === 'android' || os === 'headset' ? 'light' : 'full'
 }
 
 /** The part of a key-value store read here (localStorage is one; a test passes its own). */

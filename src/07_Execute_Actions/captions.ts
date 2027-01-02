@@ -23,7 +23,7 @@
  * Every kind of sound the city makes; the walk signal's axis, a car's state and the chime's degree ride in `detail`.
  * The cabin and the chime have no place of their own.
  */
-export type SoundKind = 'engine' | 'tyres' | 'murmur' | 'walk-signal' | 'cue' | 'speech' | 'cabin' | 'peer' | 'ping' | 'chime'
+export type SoundKind = 'engine' | 'tyres' | 'craft' | 'murmur' | 'walk-signal' | 'cue' | 'speech' | 'cabin' | 'peer' | 'ping' | 'chime'
 export type SoundPhase = 'start' | 'change' | 'stop'
 
 /**
@@ -33,7 +33,8 @@ export type SoundPhase = 'start' | 'change' | 'stop'
  * shows as text alone. `text` is a speaker's exact words, `label` a display name the host supplies (a skill bearer's
  * label, a peer's name, a ping's label, the title of the skill a chime confirms or what it refused), `agent` the
  * speaker's number, and `detail` the kind's own word: engine 'approaching' | 'passing' | 'up' | 'down' | 'idle' |
- * 'starting' | 'door' | 'crackle' | 'air', tyres 'squeal' (their roll has none), murmur
+ * 'starting' | 'door' | 'crackle' | 'air', tyres 'squeal' (their roll has none), craft (what runs, flies or sails past:
+ * one line for the nearest) 'train' | 'squeal' | 'vtol' | 'plane' | 'ferry' | 'horn', each also with ' overhead', murmur
  * 'quiet' | 'busy', walk-signal 'ns' | 'ew', speech 'muffled' | 'clear', chime 'success' | 'critical' | 'refused'.
  */
 export interface CaptionEvent {
@@ -124,10 +125,11 @@ export interface CaptionLine {
 /**
  * Ranking between kinds: what a player most needs to read first. The chime sits under every sound a player acts on
  * (words, a ping, someone coming over, the walk signal, the cabin) and over the ambience: it confirms a check the HUD
- * already shows, or a refused step out the headset's wearer just asked for, so it never pushes a cue off the strip.
+ * already shows, or a refused step out the headset's wearer just asked for, so it never pushes a cue off the strip. A
+ * train overhead sits over the cars: there is one such line at most, and there is nearly always a car.
  */
 const PRIORITY: Readonly<Record<SoundKind, number>> = Object.freeze({
-  speech: 10, peer: 9, ping: 8, cue: 7, 'walk-signal': 6, cabin: 5, chime: 4, engine: 3, tyres: 2, murmur: 1,
+  speech: 10, peer: 9, ping: 8, cue: 7, 'walk-signal': 6, cabin: 5, chime: 4, craft: 3.5, engine: 3, tyres: 2, murmur: 1,
 })
 
 const TAU = Math.PI * 2
@@ -201,6 +203,19 @@ export function soundText(e: CaptionEvent): string {
       }
     case 'tyres':
       return e.phase === 'stop' ? '' : e.detail === 'squeal' ? '[tyres squealing]' : '[tyre noise]'
+    case 'craft': {
+      if (e.phase === 'stop') return ''
+      const over = e.detail?.endsWith(' overhead') === true
+      switch (over ? e.detail?.slice(0, -9) : e.detail) {
+        case 'train': return over ? '[train overhead]' : '[train passing]'
+        case 'squeal': return '[train wheels squealing]'
+        case 'vtol': return over ? '[air taxi overhead]' : '[air taxi passing]'
+        case 'plane': return over ? '[plane overhead]' : '[plane passing]'
+        case 'ferry': return '[ferry engine]'
+        case 'horn': return '[ferry horn]'
+        default: return e.phase === 'start' ? '[aircraft nearby]' : ''
+      }
+    }
     case 'murmur':
       if (e.phase === 'stop') return ''
       return e.detail === 'busy' ? '[crowd murmur, busy]' : e.detail === 'quiet' ? '[crowd murmur, quiet]' : e.phase === 'start' ? '[crowd murmur]' : ''
@@ -437,7 +452,7 @@ export class CaptionTrack {
 
   /**
    * The lines to show at `now`: expired records dropped, the rest ranked (speech, peer, ping, cue, walk signal,
-   * cabin, chime, engine, tyres, murmur; newest first within a kind), cut to `maxLines`. With a listener, every line's
+   * cabin, chime, craft, engine, tyres, murmur; newest first within a kind), cut to `maxLines`. With a listener, every line's
    * bearing is recomputed from its last point first, so the arrows follow the head. The array is reused: copy it to
    * keep it.
    */

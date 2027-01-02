@@ -20,9 +20,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  ACOUSTICS, BOUNCE, SHADOW, blocked, bounces, boxGrid, eavesdrop, imageOf, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, shadowOf, transmissionLoss, type Room,
+  ACOUSTICS, BOUNCE, FAN, SHADOW, TAIL_STEP, blocked, bounces, boxGrid, eavesdrop, imageOf, impulseLength, renderEarsImpulse, renderImpulse, roomAt, roomIn, sabineRt60, sameRoom, shadowOf, tailSeconds, tailStep, transmissionLoss,
+  type Room,
 } from './acoustics.ts'
 import { muffle, SYNTH_RATE, VOICE, wallsBetween } from './audio.ts'
+import { renderEars } from './dome.ts'
 import { CITY, LAKE, generateCity, type Box } from '../01_Initialize_World/city.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
@@ -84,7 +86,6 @@ test('roomAt never throws: a non-finite probe or no boxes is the open', () => {
     const r = roomAt(boxes, x, z)
     assert.equal(r.kind, 'open')
     assert.equal(r.height, ACOUSTICS.openHeight)
-    assert.equal(typeof roomKey(r), 'string')
     assert.ok(Number.isFinite(sabineRt60(r)))
   }
   assert.equal(roomAt(boxes, 100, 100, Number.NaN).kind, 'open')
@@ -121,7 +122,10 @@ test('sabineRt60: monotonic in height, clamped, open at the floor, finite for de
   assert.equal(sabineRt60(room(0.5, 0.5, 0.2)), ACOUSTICS.rt60.min)
   const canyon = sabineRt60(room(14, 240, 10))
   assert.ok(canyon > ACOUSTICS.rt60.min && canyon < ACOUSTICS.rt60.max, 'a three-storey street is between the clamps')
-  near(canyon, 0.161 * (14 * 240 * 10) / (0.04 * 2 * 10 * 254 + 1.03 * 14 * 240), 1e-9)
+  near(canyon, 0.161 * (14 * 240 * 10) / (0.25 * 2 * 10 * 254 + 1.03 * 14 * 240), 1e-9)
+  // A street that was measured, 7.9 m wide, 18 m high and 210 m long: 1.2 to 1.4 s at 1 kHz (Picaut et al. 2005).
+  const measured = sabineRt60(room(7.9, 210, 18))
+  assert.ok(measured >= 1.2 && measured <= 1.4, `${measured.toFixed(2)} s`)
   assert.ok(sabineRt60(room(14, 240, 10, 'open')) <= canyon)
   assert.equal(sabineRt60(room(240, 240, ACOUSTICS.openHeight, 'open')), ACOUSTICS.rt60.min)
   for (const r of [room(0, 240, 10), room(0, 0, 0), room(Number.NaN, 10, 10), room(10, 10, Number.NaN), room(10, 10, -5)]) {
@@ -250,22 +254,142 @@ test('renderImpulse: the envelope is exp(−6.908·t/rt60), −60 dB at rt60, mo
   }
 })
 
+test('renderEarsImpulse: a tail for each ear, both of one room and as alike as the noise they are made of, neither louder than the one tail was', () => {
+  const rate = SYNTH_RATE, rt60 = 0.9, n = impulseLength(rt60, rate), pre = Math.round(ACOUSTICS.impulse.predelay * rate)
+  const noise = [new Float32Array(rate), new Float32Array(rate)] as const
+  renderEars(noise[0], noise[1], rate, 5)
+  const l = new Float32Array(n), r = new Float32Array(n), again = new Float32Array(n), other = new Float32Array(n)
+  renderEarsImpulse(rt60, rate, noise, [l, r])
+  renderEarsImpulse(rt60, rate, noise, [again, other])
+  assert.deepEqual(l, again); assert.deepEqual(r, other)
+  const energy = (x: Float32Array) => x.reduce((sum, v) => sum + v * v, 0)
+  for (const ear of [l, r]) {
+    assert.ok(ear.subarray(0, pre).every((v) => v === 0) && ear.every(Number.isFinite))
+    near(energy(ear), 1, 1e-3)
+    near(dB(rms(ear, pre + Math.round((rt60 - 0.05) * rate), n) / rms(ear, pre, pre + Math.round(0.02 * rate))), -60, 4, '-60 dB at rt60, as the one tail')
+  }
+  // How alike the ears are: all but the same in the lowest notes, strangers in the high ones.
+  const like = (a: Float32Array, b: Float32Array) => a.reduce((sum, v, i) => sum + v * b[i], 0) / Math.sqrt(energy(a) * energy(b))
+  const low = (x: Float32Array): Float32Array => {
+    let y = 0
+    const a = Math.exp((-2 * Math.PI * 60) / rate)
+    return x.map((v) => (y = a * y + (1 - a) * v)).map((v) => (y = a * y + (1 - a) * v))
+  }
+  const high = (x: Float32Array): Float32Array => x.map((v, i) => v - 0.5 * ((x[i - 1] ?? 0) + (x[i + 1] ?? 0)))
+  assert.ok(like(low(l), low(r)) > 0.8, `the lows: ${like(low(l), low(r)).toFixed(2)}`)
+  assert.ok(Math.abs(like(high(l), high(r))) < 0.1, `the highs: ${like(high(l), high(r)).toFixed(2)}`)
+  // Less noise than there is tail goes round; none at all is silence, not a tail of no numbers.
+  renderEarsImpulse(rt60, rate, [noise[0].subarray(0, 4000), noise[1].subarray(0, 4000)], [l, r])
+  near(energy(l), 1, 1e-3)
+  renderEarsImpulse(rt60, rate, [new Float32Array(0), new Float32Array(0)], [l, r])
+  assert.ok(l.every((v) => v === 0) && r.every((v) => v === 0))
+})
+
 // ---------------------------------------------------------------------------------------------- keys
 
-test('roomKey is stable within a bucket and changes with kind, width, length or height', () => {
-  assert.equal(roomKey(room(14, 240, 10)), roomKey(room(14.9, 240, 10)))
-  assert.equal(roomKey(room(14, 240, 10)), roomKey(room(14, 244, 14.9)))
-  assert.equal(roomKey(room(14, 240, 10, 'canyon', 100, 100)), roomKey(room(14, 240, 10, 'canyon', -300, 50)), 'position does not matter')
-  assert.notEqual(roomKey(room(14, 240, 10)), roomKey(room(16, 240, 10)))
-  assert.notEqual(roomKey(room(14, 240, 10)), roomKey(room(14, 240, 15)))
-  assert.notEqual(roomKey(room(14, 240, 10)), roomKey(room(14, 200, 10)))
-  assert.notEqual(roomKey(room(14, 240, 10)), roomKey(room(14, 240, 10, 'crossing')))
-  assert.equal(roomKey(room(14, 240, 12, 'open')), roomKey(room(240, 240, 12, 'open')), 'an open tail has no footprint')
-  assert.equal(roomKey(room(Number.NaN, Number.NaN, 12, 'open')), roomKey(room(240, 240, 12, 'open')))
-  const boxes = generateCity(1337)
-  const keys = new Set<string>()
-  for (let z = CITY.pitch * 8 + CITY.lane - 1; z <= CITY.pitch * 8 + CITY.lane + 1; z += 0.25) keys.add(roomKey(roomAt(boxes, CITY.pitch * 8.5, z)))
-  assert.equal(keys.size, 1, 'walking along the sidewalk keeps the key')
+test('tailStep: steps of a quarter from the longest tail to the shortest, the nearest one taken, the one that sounds kept until it is most of a step out', () => {
+  const { min, max } = ACOUSTICS.rt60
+  assert.equal(tailStep(max), 0)
+  assert.equal(tailSeconds(0), max)
+  const last = tailStep(min)
+  assert.ok(last >= 12 && last <= 16, `${last + 1} tails, all of them held at once (audio.ts REVERB.cache holds them for one ear and for two)`)
+  assert.equal(tailSeconds(last), min)
+  for (let k = 0; k < last; k++) assert.ok(tailSeconds(k) / tailSeconds(k + 1) <= TAIL_STEP + 1e-9 && tailSeconds(k) > tailSeconds(k + 1))
+  for (let t = min; t <= max; t += 0.01) {
+    const k = tailStep(t)
+    assert.ok(Math.abs(Math.log(tailSeconds(k) / t)) <= Math.log(TAIL_STEP) / 2 + 1e-9, `${t} s is given ${tailSeconds(k)}`)
+    assert.equal(tailStep(t, k), k)
+  }
+  // Out of range, and not a number: the nearest there is.
+  assert.deepEqual([tailStep(99), tailStep(0), tailStep(-1), tailStep(Number.NaN)], [0, last, last, last])
+  // On the edge between two it does not swing: either is kept, and one that is most of a step out is not.
+  const edge = Math.sqrt(tailSeconds(3) * tailSeconds(4))
+  for (const wobble of [0.97, 1, 1.03]) assert.deepEqual([tailStep(edge * wobble, 3), tailStep(edge * wobble, 4)], [3, 4])
+  assert.equal(tailStep(tailSeconds(5), 3), 5)
+  assert.equal(tailStep(tailSeconds(4) * 1.01, 3), 4)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Rooms among separate houses
+
+/** A street along z between two rows of houses 8 m wide and `gap` apart, facades at x = ±8, with a side street from z = 0 to 16. */
+function houses(height: number, gap: number, rows: readonly (-1 | 1)[] = [-1, 1]): Box[] {
+  const out: Box[] = []
+  for (const side of rows) {
+    for (let z = 16 + gap / 2; z < 200; z += 8 + gap) out.push(side < 0 ? [-20, 0, z, -8, height, z + 8] : [8, 0, z, 20, height, z + 8])
+    for (let z = -gap / 2; z > -200; z -= 8 + gap) out.push(side < 0 ? [-20, 0, z - 8, -8, height, z] : [8, 0, z - 8, 20, height, z])
+  }
+  return out
+}
+
+test('roomIn: past house after house a street is one canyon that keeps one tail, where a single line a side finds another room at every gap', () => {
+  const boxes = houses(7, 4), grid = boxGrid(boxes)
+  const kinds = new Set<string>(), tails = new Set<number>(), before = new Set<string>()
+  let held: number | undefined
+  for (let z = 50; z <= 130; z += 0.5) {
+    const r = roomIn(grid, 4.9, z)
+    kinds.add(r.kind)
+    held = tailStep(sabineRt60(r), held)
+    tails.add(held)
+    near(r.x0, -8, 1e-9, 'its facades are the houses\'')
+    near(r.x1, 8, 1e-9, 'beside a gap as beside a wall')
+    assert.deepEqual([r.z0, r.z1], [z - FAN.reach, z + FAN.reach])
+    const one = roomAt(boxes, 4.9, z)
+    before.add(`${one.kind} ${(one.x1 - one.x0).toFixed(0)}`)
+  }
+  assert.deepEqual([...kinds], ['canyon'])
+  assert.equal(tails.size, 1, `tails ${[...tails].map((k) => tailSeconds(k).toFixed(2)).join(', ')}`)
+  assert.ok(before.size > 1, 'which is what the fan is for')
+  // At the side street it is a crossing.
+  assert.equal(roomIn(grid, 4.9, 8).kind, 'crossing')
+})
+
+test('roomIn: higher walls ring longer, gaps and a missing side ring shorter and give less back, open ground next to nothing', () => {
+  const at = (boxes: readonly Box[], x = 0, z = 90) => roomIn(boxGrid(boxes), x, z)
+  const row = houses(7, 0.01), low = at(row), high = at(houses(20, 0.01)), gappy = at(houses(7, 8)), oneSided = at(houses(7, 0.01, [1]))
+  for (const r of [low, high, gappy, oneSided]) assert.ok(r.live! > 0 && r.live! <= 1 && r.height > 0)
+  assert.ok(sabineRt60(high) > sabineRt60(low) && high.live! > low.live!)
+  assert.ok(sabineRt60(gappy) < sabineRt60(low) && gappy.live! < low.live!)
+  assert.ok(sabineRt60(oneSided) < sabineRt60(low) && oneSided.live! < gappy.live!)
+  assert.equal(oneSided.kind, 'crossing', 'one wall is no canyon: it has no second facade to answer the first')
+  // An unbroken street rings as the city's rooms do: the box's tail and the fan's are one step apart at most.
+  assert.ok(Math.abs(tailStep(sabineRt60(low)) - tailStep(sabineRt60(room(16, 240, 7)))) <= 1)
+  const field = at([], 5, 5)
+  assert.deepEqual([field.kind, field.live, sabineRt60(field)], ['open', 0, ACOUSTICS.rt60.min])
+  // One shed in a field hides next to nothing of the sky.
+  const shed = at([[40, 0, 40, 44, 3, 44]], 5, 5)
+  assert.ok(shed.kind === 'open' && shed.live! < 0.2)
+  // A tower behind a shed is a wall as high as what is seen of it from here, not as high as the shed.
+  const low3: Box = [10, 0, 80, 14, 3, 100], tower: Box = [30, 0, 80, 40, 60, 100], beside: Box = [-14, 0, 80, -10, 9, 100]
+  const both = at([low3, tower, beside]), alone = at([low3, beside])
+  assert.ok(both.live! > alone.live! && both.height > alone.height, `${both.live} ${alone.live}, ${both.height} ${alone.height}`)
+  // A roof overhead is no wall, nor is a kerb.
+  assert.equal(at([[-50, 4, 40, 50, 5, 140], [-50, 0, 89, 50, 0.2, 91]]).kind, 'open')
+})
+
+test('roomIn never throws: a place that is not a number is in the open, and a wall the ear stands in is no wall', () => {
+  const grid = boxGrid(houses(7, 4))
+  for (const [x, z, y] of [[Number.NaN, 0, 1.6], [0, Infinity, 1.6], [0, 0, Number.NaN]]) {
+    const r = roomIn(grid, x, z, y)
+    assert.deepEqual([r.kind, r.live], ['open', 0])
+    assert.ok(Number.isFinite(sabineRt60(r)))
+  }
+  const inside = roomIn(boxGrid([[-5, 0, -5, 5, 10, 5]]), 0, 0)
+  assert.equal(inside.kind, 'open')
+  assert.ok(Number.isFinite(inside.live!) && Number.isFinite(sabineRt60(inside)))
+})
+
+test('roomIn on the city\'s own streets: the same canyons and crossings as a line a side, and as much of its tail given back', () => {
+  const boxes = generateCity(1337), grid = boxGrid(boxes)
+  let same = 0, all = 0, full = 0, canyons = 0
+  for (let m = 2; m < CITY.blocks - 1; m++) for (let s = CITY.pitch * 2 + 4; s < CITY.pitch * (CITY.blocks - 2); s += 4) {
+    const x = m * CITY.pitch + CITY.lane, a = roomAt(boxes, x, s), b = roomIn(grid, x, s)
+    all++
+    if (a.kind === b.kind) same++
+    if (b.kind === 'canyon') { canyons++; if (b.live! > 0.8) full++ }
+  }
+  assert.ok(same > 0.9 * all, `${same} of ${all}`)
+  assert.ok(full > 0.9 * canyons, `${full} of ${canyons} canyons ring nearly in full`)
 })
 
 // ---------------------------------------------------------------------------------------------------
@@ -477,14 +601,16 @@ test('acoustics.ts imports only city.ts and degrees.ts (the causal order)', () =
 // ---------------------------------------------------------------------------------------------------
 // Wiring (engine.ts is not Node-testable: its text is pinned)
 
-test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m cell; the soundscape\'s wall table is this one and its convolver is feature-detected', () => {
+test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m cell, in the city and in a generated region; the soundscape\'s wall table is this one and its convolver is feature-detected', () => {
   const engine = readFileSync(new URL('./engine.ts', import.meta.url), 'utf8')
   const listen = engine.slice(engine.indexOf('  private listen('), engine.indexOf('  private wallsTo('))
-  assert.match(listen, /f\.room = Number\.isNaN\(cell\) \? undefined : roomAt\(this\.world\.boxes, cam\.position\.x, cam\.position\.z\)/)
+  assert.match(listen, /f\.room = Number\.isNaN\(cell\) \? undefined : this\.roomOf\(cam\.position\.x, cam\.position\.z\)/)
   assert.match(listen, /if \(cell !== this\.listenerCell\) \{/, 'only when the cell changes')
-  assert.match(listen, /sp\.room = Number\.isNaN\(speakerCell\) \? undefined : roomAt\(this\.world\.boxes, speaking!\.x, speaking!\.z\)/)
+  assert.match(listen, /sp\.room = Number\.isNaN\(speakerCell\) \? undefined : this\.roomOf\(speaking!\.x, speaking!\.z\)/)
   assert.match(engine, /const cellOf = \(x: number, z: number\): number => \(Number\.isFinite\(x \+ z\) \? Math\.floor\(x \/ 2\) \* 1e6 \+ Math\.floor\(z \/ 2\) : Number\.NaN\)/, '2 m cells')
-  assert.match(listen, /const cell = this\.places \? Number\.NaN : cellOf\(/, 'a region has no page-side boxes: no room there')
+  assert.match(listen, /const cell = cellOf\(cam\.position\.x, cam\.position\.z\)/)
+  const roomOf = engine.slice(engine.indexOf('  private roomOf('), engine.indexOf('  /** One more player\'s frame'))
+  assert.match(roomOf, /if \(!this\.places\) return roomAt\(this\.world\.boxes, x, z\)\n    return this\.streets \? roomIn\(this\.shadows, x, z\) : undefined/, 'a surveyed region has no buildings on the page: no room there')
   assert.ok(listen.indexOf('f.room =') < listen.indexOf('this.audio.update(f)'), 'before the frame goes to the soundscape')
   const audio = readFileSync(new URL('./audio.ts', import.meta.url), 'utf8')
   assert.match(audio, /export function muffle\(walls: number\): \{ cutoff: number; gain: number \} \{\n  return transmissionLoss\(walls, 'masonry'\)\n\}/)
@@ -493,10 +619,11 @@ test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m 
   assert.match(audio, /const away = Math\.hypot\(sp\.x - L\.x, sp\.z - L\.z\)\n      const m = throughGlass\(eavesdrop\(away, walls, f\.room, sp\.room\), interior, away\)/, 'speech follows through eavesdrop, and through the glass of a car')
   // The impulse is rendered at the context's own rate: a convolver refuses a buffer at any other (audio.test.ts's
   // stand-in refuses it too), and this line once read SYNTH_RATE, which silenced the city in every real browser.
-  assert.match(audio, /const rate = ctx\.sampleRate\n      buffer = ctx\.createBuffer\(1, impulseLength\(rt60, rate\), rate\)\n      renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
+  assert.match(audio, /const rate = ctx\.sampleRate\n        buffer = ctx\.createBuffer\(ears \? 2 : 1, impulseLength\(rt60, rate\), rate\)\n        if \(ears\) renderEarsImpulse\(rt60, rate, ears, \[buffer\.getChannelData\(0\), buffer\.getChannelData\(1\)\]\)\n        else renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
   assert.doesNotMatch(audio, /impulseLength\(rt60, SYNTH_RATE\)/)
-  // A car's shadow: the buildings the talk layer counts, indexed once, asked of every car in earshot but the driven one.
-  assert.match(engine, /this\.talkBoxes = p\.talkBoxes\n    this\.shadows = boxGrid\(p\.talkBoxes\)\n/)
+  // A car's shadow: every building there is, indexed once, asked of every car in earshot but the driven one.
+  assert.match(engine, /this\.talkBoxes = p\.talkBoxes\n    this\.shadows = boxGrid\(p\.soundBoxes\)\n/)
+  assert.match(engine, /soundBoxes: streets && layout && hollow \? \[\.\.\.regionBoxes\(hollow\.pack, layout\), \.\.\.world\.boxes\] : world\.boxes,/, 'all of a generated region\'s buildings, not only those of the window the crowd walks')
   assert.match(engine, /const EARSHOT = VOICE\.maxDistance \* VOICE\.release\n/)
   const sound = engine.slice(engine.indexOf('  private soundFrame('), engine.indexOf('  private listen('))
   assert.match(sound, /c\.shade = i === driving \|\| !\(dx \* dx \+ dz \* dz <= EARSHOT \* EARSHOT\) \? 0 : shadowOf\(this\.shadows, ex, ey, ez, c\.x, VOICE\.height, c\.z\)/)

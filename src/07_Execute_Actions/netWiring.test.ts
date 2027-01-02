@@ -114,7 +114,7 @@ test('each realm state: one move, paired with the request that ran it; a new cor
   before(listen, 'this.placePeers()', 'this.audio.update(f)', 'placed before the soundscape reads the frame')
   const place = between(src, '  private placePeers(', '  /** Enter the nearest car')
   assert.match(place, /slot\.walls = this\.wallsTo\(p\.x, p\.z\)/, 'the walls from this head')
-  assert.match(place, /roomAt\(this\.world\.boxes, p\.x, p\.z\)/, 'their room, found again on a cell change')
+  assert.match(place, /this\.roomOf\(p\.x, p\.z\)/, 'their room, found again on a cell change')
   assert.doesNotMatch(place, /new |\.push\(|\.map\(|\.filter\(/, 'no allocation per frame beyond the first slot')
 })
 

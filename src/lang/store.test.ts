@@ -44,6 +44,7 @@ test('every English line of the Menu, word for word (the smoke and the first wal
     ['menu.ghost', {}, 'Ghost view'],
     ['menu.rain', {}, 'Rain mode'],
     ['menu.mic', {}, 'Microphone'],
+    ['menu.sound', {}, 'Sound'],
     ['menu.headset', {}, 'Headset'],
     ['menu.contrast', {}, 'High contrast'],
     ['menu.solidGlass', {}, 'Solid glass'],

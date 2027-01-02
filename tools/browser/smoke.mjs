@@ -86,7 +86,8 @@
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
  *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
  *   console the Menu opens has its prompt served by the on-screen keys, the phone's own keyboard kept down; the
- *   sound heard as on the desktop, voiced for a small speaker;
+ *   sound heard as on the desktop, voiced for a small speaker, and its card opened from the Menu, by which the city is
+ *   turned down, muted and back, played for headphones, and a drone sent round the head (soundCard);
  * - inpage: the model kept in this page (09_Cognition/inPage.ts over wllama), cross-origin isolated and asked for two
  *   threads, with the tiny model tools/browser/tinyGguf.mjs writes (it answers "aaaa…" until its token limit):
  *   `ask file` through the console's own Enter and the browser's file picker, `ask gpu off`, someone who knows Design
@@ -2056,6 +2057,68 @@ async function soundHeard(p, name, small, kind) {
   if (open && !had) await p.tap('Escape', 'Escape', 27)
 }
 
+/** What the Sound card shows and what the city's sound is doing under it, or null with no card (soundCard below). */
+const SOUND_CARD = `(() => {
+  const c = document.querySelector('[data-sound-card]')
+  if (!c) return null
+  const a = window.__SIM__.engine.audio, r = c.getBoundingClientRect(), at = { x: 0, y: 0, z: 0 }
+  const buttons = [...c.querySelectorAll('button')].map((b) => b.getBoundingClientRect())
+  return {
+    on: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, wide: c.scrollWidth <= c.clientWidth,
+    least: Math.round(Math.min(...buttons.map((b) => b.height))), focus: c.contains(document.activeElement),
+    volume: c.querySelector('[data-sound-volume]')?.textContent ?? '', state: a.status().state, ears: a.status().hrtf,
+    flight: a.flight(at), side: c.querySelector('[data-flight-side]')?.getAttribute('data-flight-side') ?? '',
+    kept: localStorage.getItem('civic-simulation:sound:v1'), rms: a.level()?.rms ?? null,
+  }
+})()`
+/** How long the drone may take to take off: its sound is worked out a few milliseconds a frame, and frames are few here. */
+const FLIGHT_SOON_MS = 90_000
+
+/**
+ * The Sound card (SoundCard.tsx) as its owner would use it on a phone: opened from the Menu, on the screen with its
+ * buttons a finger's size and the keyboard inside it; two presses turn the city down and the volume is kept; Mute turns
+ * the sound off and on; Headphones has the city made anew for two ears; and "Fly it round me" sends the drone off, heard
+ * on the page's own meter, first in front and then on the right, until Stop lands it. It leaves the sound off.
+ * What it is not: heard. Where the drone is comes from the page, not from an ear.
+ */
+async function soundCard(p, name) {
+  // The console lies over the Menu while it is open.
+  const console = `!!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`
+  if (await p.eval(console)) await p.tap('Escape', 'Escape', 27)
+  await p.waitFor(`!${console}`, 10_000).catch(() => {})
+  await p.eval(`(window.__SIM__.engine.setAudio('on'), true)`)
+  const up = await menuTap(p, 'Sound') && await p.waitFor(`document.querySelector('[data-sound-card]') !== null`, 10_000).then(() => true, () => false)
+  const first = up ? await p.eval(SOUND_CARD) : null
+  check(up && first.on && first.wide && first.least >= 48 && first.focus, `${name}: Menu \u203a Sound opens the Sound card on the screen, every button a finger's size, the keyboard in it`, JSON.stringify(first))
+  if (!up) return
+  const press = (which) => clickOn(p, `[data-sound="${which}"]`, 15_000)
+  await press('quieter')
+  await press('quieter')
+  const down = await p.waitFor(`document.querySelector('[data-sound-volume]').textContent === '70 %' && (${SOUND_CARD})`, 10_000).catch(() => p.eval(SOUND_CARD))
+  check(first.volume === '80 %' && down.volume === '70 %' && JSON.parse(down.kept ?? '{}').volume === 70, `${name}: two presses on Quieter turn the city from 80 to 70 %, and the volume is kept for the next visit`, `${first.volume}, then ${down.volume}, kept ${down.kept}`)
+  await press('mute')
+  const muted = await p.waitFor(`document.querySelector('[data-sound-volume]').textContent === 'Off' && (${SOUND_CARD})`, 10_000).catch(() => p.eval(SOUND_CARD))
+  await press('mute')
+  const again = await p.waitFor(`window.__SIM__.engine.audio.status().state === 'running' && (${SOUND_CARD})`, 20_000).catch(() => p.eval(SOUND_CARD))
+  check(muted.state === 'off' && again.state === 'running' && again.volume === '70 %', `${name}: Mute turns the sound off, and pressed again it is back as it was`, `${muted.volume} (${muted.state}), then ${again.volume} (${again.state})`)
+  await press('headphones')
+  const ears = await p.waitFor(`window.__SIM__.engine.audio.status().hrtf === true && (${SOUND_CARD})`, 30_000).catch(() => p.eval(SOUND_CARD))
+  check(again.ears === false && ears.ears === true && JSON.parse(ears.kept ?? '{}').said?.through === 'headphones', `${name}: Headphones has the city made anew for two ears, and is kept`, `head filtering ${again.ears}, then ${ears.ears}; kept ${ears.kept}`)
+  await press('fly')
+  const sides = []
+  for (const side of ['ahead', 'right']) sides.push(await p.waitFor(`document.querySelector('[data-flight-side]')?.getAttribute('data-flight-side') === '${side}' && (${SOUND_CARD})`, side === 'ahead' ? FLIGHT_SOON_MS : 15_000).catch(() => null))
+  const [, right] = sides
+  await p.shot(`${name}-sound-card`)
+  check(!!right && right.flight === 'flying' && right.rms !== null && right.rms >= SOUND_FLOOR_DB, `${name}: Fly it round me sends the drone off, in front and then on the right, and it is heard on the page's own meter (${SOUND_FLOOR_DB} dB under full level or more)`,
+    sides.map((s) => (s ? `${s.side} (${s.flight}, ${s.rms === null ? 'no level' : `${s.rms.toFixed(1)} dB`})` : 'never')).join(', '))
+  await press('fly')
+  const landed = await p.waitFor(`document.querySelector('[data-sound="fly"]')?.getAttribute('aria-pressed') === 'false' && (${SOUND_CARD})`, 10_000).catch(() => p.eval(SOUND_CARD))
+  await press('close')
+  const gone = await p.waitFor(`document.querySelector('[data-sound-card]') === null`, 10_000).then(() => true, () => false)
+  check(landed.flight === 'off' && gone, `${name}: Stop lands it, and Close takes the card away`, `flight ${landed.flight}, card gone ${gone}`)
+  await p.eval(`(window.__SIM__.engine.setAudio('off'), true)`)
+}
+
 /** The sound check's six steps in the order the card takes them (soundCheck.ts STEPS). */
 const SOUND_STEPS = ['element', 'quick', 'steady', 'city', 'freshQuiet', 'cityQuiet']
 /**
@@ -3741,6 +3804,7 @@ const SCENARIOS = {
       const solidAgain = await p.eval(GLASS_STATE)
       check(/the lite profile has no frame to spare/.test(back ?? '') && solidAgain.attr === 'solid' && solidAgain.blurred === 0, 'lite: access glass auto makes it solid again, and names the lite profile as why', `${lastLine(back)}; ${glassLine(solidAgain)}`)
       await soundHeard(p, 'lite', true, 'steady')
+      await soundCard(p, 'lite')
       await p.shot('lite')
       p.health('lite')
     } finally { await p.b.close() }

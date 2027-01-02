@@ -44,7 +44,7 @@ import { GRAPHICS_RESET, gpuPaused, noteGpuLoss, recentGpuLosses } from './bootF
 import { watchLongTasks } from './longTasks.ts'
 import { buildWorld, createRenderer, FULL_WORLD, gpuBufferOf, LIGHT_TUNE_RANGE, LITE_WORLD, ndStopsFor, releaseGpu, WebGPUUnavailableError, type Gpu, type LightTuning, type PropAmounts, type World } from '../01_Initialize_World/world.ts'
 import { CITY, CITY_SIZE, districtName, type Box } from '../01_Initialize_World/city.ts'
-import { RegionPlaces, SURFACE, hollowLots, layoutOf, regionPhysics, regionStart } from '../01_Initialize_World/region/regionWorld.ts'
+import { RegionPlaces, SURFACE, hollowLots, layoutOf, regionBoxes, regionPhysics, regionStart } from '../01_Initialize_World/region/regionWorld.ts'
 import { regionPlacement } from '../01_Initialize_World/region/placement.ts'
 import { doorDir, doorFront, drawRooms, insideRoom, stationTable, toLocal, toWorld, WORKPLACE_KINDS, workplaceTable, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
 import type { RainShelter } from '../01_Initialize_World/rainField.ts'
@@ -131,7 +131,9 @@ import type { CityKnobs } from '../06_Make_Decisions/actions.ts'
 import { applyQuality, refitPixelRatio, type QualityTargets } from './quality.ts'
 import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBetween, type AudioFrame, type PeerVoice } from './audio.ts'
 import type { SoundGrade } from './speakers.ts'
-import { bounces, boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
+import { bounces, boxGrid, roomAt, roomIn, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
+import { Company } from './dome.ts'
+import { Overhead } from './skySound.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
 import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
@@ -197,6 +199,10 @@ export interface EngineOptions {
    * everywhere else; ?sound=full, ?sound=light or ?sound=least). It makes itself lighter if the device loses sound.
    */
   soundGrade?: SoundGrade
+  /** The volume the city starts at, percent: the one the visitor left (listening.ts keptSound). Absent: the soundscape's own. */
+  volume?: number
+  /** The visitor listens with headphones, as the address or their kept choice has it (listening.ts); setHeadphones() says so at run time. */
+  headphones?: boolean
   /**
    * Closed captions of every spatial sound (captions.ts; default on, ?captions=0 off): each sound's start, change and
    * stop as a HUD line with its bearing and distance, speech with its words. setCaptions() turns them at run time.
@@ -325,7 +331,7 @@ const RIG_SLOT_WORD = 3
  * Split screen: how far apart players 1..3 spawn along the sidewalk beside player 0, m, and each player's audio pools
  * (audio.ts Design B: smaller car-voice and murmur pools per head keep the panner count near forty for four players).
  */
-const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2 } as const
+const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2, sky: 2 } as const
 /**
  * Whether three's WebGPU canvas viewport is measured from the bottom-left corner (viewports.ts originBottomLeft). The
  * WebGPU backend hands setViewport/setScissor straight to the pass, whose origin is the top-left corner: no flip.
@@ -363,6 +369,8 @@ interface PlayerView {
   readonly drive: DriveControls
   readonly sound: AudioFrame
   readonly audio: Soundscape
+  /** What this head hears of the sky and the lake (skySound.ts). */
+  readonly overhead: Overhead
   /** The 2 m cell this head was last found in (its room). */
   listenerCell: number
 }
@@ -848,6 +856,8 @@ export class Engine {
   private speakerCell = Number.NaN
   /** Sloane is speaking (conciergeOut): the voice is kept at the player's own head. */
   private conciergeVoice = false
+  /** Where Sloane's voice stands beside a headset's wearer (dome.ts Company). */
+  private readonly company = new Company()
   /**
    * The person a conversation follows (talk.ts, through talkHost()): their crowd row, −1 for nobody (TalkHost.follow).
    * talkAt is where they stand as every state has them (x, feet y, z; NaN until read). talkLast is the row the last
@@ -873,7 +883,11 @@ export class Engine {
    * street window its buildings too (transit.ts craftBoxesOf), whose walls otherwise live in the worker alone.
    */
   private readonly talkBoxes: readonly Box[]
-  /** The same buildings by block (acoustics.ts boxGrid), for the shadow they throw on a car's sound (soundFrame). */
+  /**
+   * Every building a sound meets, by block (acoustics.ts boxGrid): the city's, or all of a generated region's
+   * (regionWorld.ts regionBoxes), for the shadow they throw on a car's sound (soundFrame), the echo off a facade
+   * (bounced) and a region's rooms (roomOf).
+   */
   private readonly shadows: BoxGrid
   /** The browser voice whose caption is kept alive (talkCaption): its row (−1 for none), label, last refresh (audio clock, s). */
   private readonly talkCaptioned = { row: -1, label: '', at: 0 }
@@ -1047,6 +1061,7 @@ export class Engine {
     options: EngineConfig; quality: QualityRig; places: RegionPlaces | null; landmark: Landmark | null; streets: StreetGrid | null; rooms: readonly Workplace[]; shops: readonly Shop[]
     start: { x: number; z: number }
     talkBoxes: readonly Box[]
+    soundBoxes: readonly Box[]
     homes: readonly PageHome[]
     crowdDissolve: GPUBuffer; crowdLook: GPUBuffer; crowdFigure: GPUBuffer; netView: NetView
   }) {
@@ -1069,7 +1084,7 @@ export class Engine {
     this.hints = p.hints
     this.world = p.world
     this.talkBoxes = p.talkBoxes
-    this.shadows = boxGrid(p.talkBoxes)
+    this.shadows = boxGrid(p.soundBoxes)
     this.crowd = p.crowd
     this.sim = p.sim
     this.view = p.view
@@ -1128,7 +1143,12 @@ export class Engine {
     const players = p.options.players
     const share = players > 1 ? sharedAudioContext() : null
     const small = p.options.smallSpeaker === true
-    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, small }) : new Soundscape({ small }))
+    const soundscape = () => {
+      const sound = share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, sky: SPLIT.sky, small }) : new Soundscape({ small })
+      if (p.options.volume !== undefined) sound.setVolume(p.options.volume / 100)
+      if (p.options.headphones === true) sound.setHeadphones(true)
+      return sound
+    }
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
@@ -1568,6 +1588,9 @@ export class Engine {
         // What hides a person for talking: a generated region's window buildings (the craft boxes, the plan among them)
         // as well as the world's boxes, which in a region are the plan alone; the city's boxes are its buildings.
         talkBoxes: craftBoxes ?? world.boxes,
+        // What stands in a sound's way and gives it a room: all of a generated region's buildings and the rooms' own
+        // walls, wherever on the map the visitor goes; the city's boxes.
+        soundBoxes: streets && layout && hollow ? [...regionBoxes(hollow.pack, layout), ...world.boxes] : world.boxes,
         rooms: hollow ? hollow.rooms : workplaces(options.seed),
         // The city's storefronts, hollowed into its boxes by city.ts (storefronts.ts hollowShops), or a generated region's
         // (regionWorld.ts hollowLots; none in a surveyed region), each given the region's own address for its card: the
@@ -1653,7 +1676,7 @@ export class Engine {
     const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight)
     return {
       seat, camera, rig, frustum, projScreen, planes, eye: { x: 0, y: 0, z: 0 }, rect: { x: 0, y: 0, width: w, height: h },
-      carHeading: 0, foot, drive, sound, audio, listenerCell: Number.NaN,
+      carHeading: 0, foot, drive, sound, audio, overhead: new Overhead(this.world.furniture.trees), listenerCell: Number.NaN,
     }
   }
 
@@ -2055,10 +2078,10 @@ export class Engine {
     for (const p of this.netPeers) {
       if (!this.netVoices.has(p.id)) continue
       const slot = out[n] ?? (out[n] = { id: 0, x: 0, z: 0, walls: 0, room: undefined, cell: Number.NaN })
-      const cell = this.places ? Number.NaN : cellOf(p.x, p.z)
+      const cell = cellOf(p.x, p.z)
       if (slot.id !== p.id || cell !== slot.cell) {
         slot.cell = cell
-        slot.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, p.x, p.z)
+        slot.room = Number.isNaN(cell) ? undefined : this.roomOf(p.x, p.z)
       }
       slot.id = p.id; slot.x = p.x; slot.z = p.z
       slot.walls = this.wallsTo(p.x, p.z)
@@ -3790,6 +3813,8 @@ export class Engine {
     f.dt = dt
     f.listener.x = cam.position.x; f.listener.y = cam.position.y; f.listener.z = cam.position.z
     f.listener.yaw = cam.rotation.y; f.listener.pitch = cam.rotation.x
+    // A headset's pose is a whole turn: a head tilted to one shoulder, or looking straight up, hears the city so.
+    f.turn = this.rig.headset && cam === this.world.camera ? cam.quaternion.toArray() : undefined
     const p = st.poses
     const kinds = this.sim.meta.kind
     const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z
@@ -3826,14 +3851,14 @@ export class Engine {
     if (st.driving >= 0 && st.driving < f.cars.length) f.cars[st.driving].handbrake = this.drive.handbrake
     // The Garage looks at the car from outside: the listener is out of the cabin, and hears the pipe it has just chosen.
     if (this.carShow !== null) f.interior = false
-    // The room the listener stands in (acoustics.ts), found again when the head crosses into another 2 m cell. A region
-    // has no page-side geometry (its walls live in the worker): no room there, every voice dry.
-    const cell = this.places ? Number.NaN : cellOf(cam.position.x, cam.position.z)
+    // The room the listener stands in (roomOf), found again when the head crosses into another 2 m cell.
+    const cell = cellOf(cam.position.x, cam.position.z)
     if (cell !== this.listenerCell) {
       this.listenerCell = cell
-      f.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, cam.position.x, cam.position.z)
+      f.room = Number.isNaN(cell) ? undefined : this.roomOf(cam.position.x, cam.position.z)
     }
     this.bounced(f, cam)
+    this.skyOver(f, cam, st, this.views[0].overhead)
     // The person speaking, where the newest state has them (NaN: nobody, or not measured; the voice then holds).
     // Sloane (conciergeOut) is at this head, with no walls between; a conversation's partner (talkOut) where every
     // state has them, so the voice walks with them.
@@ -3842,14 +3867,17 @@ export class Engine {
     const sp = f.speaker!
     sp.x = speaking ? speaking.x : Number.NaN
     sp.z = speaking ? speaking.z : Number.NaN
+    // Under a headset Sloane is somebody there: a step ahead of the wearer, out in the street or beyond the dashboard.
+    sp.y = undefined
+    if (speaking && this.conciergeVoice && this.rig.headset) this.company.place(cam.position, cam.quaternion.toArray(), st.driving >= 0 ? yawFacing(this.carHeading) : Number.NaN, performance.now() / 1000, sp)
     sp.walls = speaking && !this.conciergeVoice && Number.isFinite(speaking.x + speaking.z) ? this.wallsTo(speaking.x, speaking.z) : 0
-    const speakerCell = speaking && !this.places ? cellOf(speaking.x, speaking.z) : Number.NaN
+    const speakerCell = speaking ? cellOf(speaking.x, speaking.z) : Number.NaN
     if (speakerCell !== this.speakerCell) {
       this.speakerCell = speakerCell
-      sp.room = Number.isNaN(speakerCell) ? undefined : roomAt(this.world.boxes, speaking!.x, speaking!.z)
+      sp.room = Number.isNaN(speakerCell) ? undefined : this.roomOf(speaking!.x, speaking!.z)
     }
     // The peer voices (NetHost.onVoice) follow their players' poses: placed from where the room has them, the walls
-    // from this head between (a region has no page-side rooms: dry there, as every voice is).
+    // from this head between, and the room they stand in.
     f.peers = this.netVoices.size > 0 ? this.placePeers() : undefined
     this.audio.update(f)
     // A conversation's browser voice, which the soundscape does not carry: its caption kept alive while it speaks.
@@ -3867,18 +3895,29 @@ export class Engine {
     }
   }
 
+  /**
+   * The room at (x, z), as a sound there has it: the city's, whose blocks are walls from corner to corner, by a line a
+   * side (acoustics.ts roomAt); a generated region's, whose streets are houses with gaps between, by the walls all round
+   * (roomIn). A surveyed region has no buildings on the page to find one among, nor anybody to hear.
+   */
+  private roomOf(x: number, z: number): Room | undefined {
+    if (!this.places) return roomAt(this.world.boxes, x, z)
+    return this.streets ? roomIn(this.shadows, x, z) : undefined
+  }
+
   /** One more player's frame (listenFor): their head's room, the walls from their head to the speaker, then their soundscape. */
   private listenFor(v: PlayerView, k: number, st: StepState, dt: number, speaking: { x: number; z: number } | undefined, speakerRoom: AudioFrame['room']): void {
     const f = v.sound, cam = v.camera
     this.soundFrame(f, cam, st, dt, st.drivings[k] ?? -1)
     const own = st.drivings[k] ?? -1
     if (own >= 0 && own < f.cars.length) f.cars[own].handbrake = v.drive.handbrake
-    const cell = this.places ? Number.NaN : cellOf(cam.position.x, cam.position.z)
+    const cell = cellOf(cam.position.x, cam.position.z)
     if (cell !== v.listenerCell) {
       v.listenerCell = cell
-      f.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, cam.position.x, cam.position.z)
+      f.room = Number.isNaN(cell) ? undefined : this.roomOf(cam.position.x, cam.position.z)
     }
     this.bounced(f, cam)
+    this.skyOver(f, cam, st, v.overhead)
     const sp = f.speaker!
     sp.x = speaking ? speaking.x : Number.NaN
     sp.z = speaking ? speaking.z : Number.NaN
@@ -3889,7 +3928,7 @@ export class Engine {
 
   /**
    * Which facades of this head's street throw each car's sound back to it (acoustics.ts bounces), for the cars in
-   * earshot, once the head's room is known: none outside a street canyon, and none in a region, which has no rooms.
+   * earshot, once the head's room is known: none outside a street canyon.
    */
   private bounced(f: AudioFrame, cam: PerspectiveCamera): void {
     const room = f.room, canyon = room !== undefined && room.kind === 'canyon'
@@ -3899,6 +3938,15 @@ export class Engine {
       const dx = c.x - ex, dz = c.z - ez
       c.bounce = !canyon || !(dx * dx + dz * dz <= EARSHOT * EARSHOT) ? 0 : bounces(this.shadows, room, ex, ey, ez, c.x, VOICE.height, c.z)
     }
+  }
+
+  /**
+   * What flies over, runs above or sails past this head (skySound.ts Overhead): the realm's craft as its newest state has
+   * them and the birds in the trees, each as far behind the buildings as a car there would be.
+   */
+  private skyOver(f: AudioFrame, cam: PerspectiveCamera, st: StepState, overhead: Overhead): void {
+    const { x, y, z } = cam.position
+    f.sky = overhead.read(st.craft ?? null, st.simTime, x, y, z, f.daylight, (sx, sy, sz) => shadowOf(this.shadows, x, y, z, sx, sy, sz))
   }
 
   /** Walls of the physics realm's own geometry between the listener's head and a speaker's at (x, z) (audio.ts OCCLUSION). */
@@ -4102,12 +4150,14 @@ export class Engine {
       const q = i * POSE.stride
       map.push({ x: p[q + POSE.x], z: p[q + POSE.z], heading: p[q + POSE.heading], player: i === st.driving, parked: p[q + POSE.mode] === PARKED })
     }
+    const sound = this.audio.status()
     const snap: SipocSnapshot = {
       supplier: {
         device: this.input.device, pointerLocked: this.input.locked, engaged: this.input.engaged, touch: this.input.touch,
         triggerResistance: this.trigger.level, hal: this.input.hal.summary(),
         glyphs: this.glyphs,
         recording: this.recorder.state,
+        sound: { on: sound.state !== 'off' && sound.state !== 'unsupported', volume: Math.round(sound.volume * 100) },
         xr: { state: this.xr.state, detail: this.xrLine() },
         robots: this.robots.summary(),
       },
@@ -4307,6 +4357,15 @@ export class Engine {
       else if (arg === 'off') v.audio.setEnabled(false)
       else if (typeof arg === 'number') v.audio.setVolume(arg / 100)
     }
+    if (typeof arg === 'number') this.onVolume?.(Math.round(this.audio.status().volume * 100))
+  }
+
+  /** Called with the volume, percent, whoever sets it (the console, Sloane, the Sound card): the host keeps it for the next visit. */
+  onVolume: ((percent: number) => void) | null = null
+
+  /** The visitor wears headphones, or not (listening.ts; Soundscape.setHeadphones): said to every player's sound. */
+  setHeadphones(on: boolean): void {
+    for (const v of this.views) v.audio.setHeadphones(on)
   }
 
   /** An open microphone hears the city from this device's loudspeaker, or no longer does (Soundscape.setOverheard): said to every player's sound. */
@@ -4619,6 +4678,8 @@ export class Engine {
         this.rig.setHeadset(composerFor(this.gpu.renderer as unknown as XrRendererLike), this.xr.floorless)
         if (this.pacer) this.pacer.passthrough = true
         this.applyTier()
+        // From here on the ears are the wearer's (audio.ts setWorn).
+        this.audio.setWorn(true)
         this.marked = false
         this.toast('Headset', `${mode === 'immersive-ar' ? 'AR' : 'VR'} on${blend !== 'opaque' ? ', passthrough' : ''}`)
       },
@@ -4627,6 +4688,7 @@ export class Engine {
         if (this.pacer) this.pacer.passthrough = false
         this.applyTier()
         if (!this.disposed) { this.resize(); this.toast('Headset', 'off') }
+        this.audio.setWorn(false)
       },
     }
   }

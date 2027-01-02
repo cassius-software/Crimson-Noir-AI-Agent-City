@@ -79,11 +79,13 @@ import { isEditableTarget } from './04_Connect_Hardware/input.ts'
 import type { SipocSnapshot } from './05_Observe_Environment/telemetry.ts'
 import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
 import { SoundCheckCard, type SoundCheckHost, type SoundCheckKept } from './07_Execute_Actions/SoundCheckCard.tsx'
+import { SoundCard, type SoundCardHost } from './07_Execute_Actions/SoundCard.tsx'
+import { deviceNames, devicesKey, keepSound, keptSound, listeningThrough, onDevices, type Listening, type NamedDevice, type Said } from './07_Execute_Actions/listening.ts'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
 import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
-import { keptOutput, outputKind, smallSpeaker, soundGrade } from './07_Execute_Actions/speakers.ts'
+import { keptOutput, outputKind, smallSpeaker, soundDevice, soundGrade } from './07_Execute_Actions/speakers.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -767,6 +769,9 @@ function readOptions(): Options {
   }
   // Lowercased once so ?quality=Lite or ?quality=AUTO read as the words they are (num() reads the raw value for digits).
   const quality = q.get('quality')?.toLowerCase() ?? null
+  // What the sound comes out of (speakers.ts): the system, or a headset whose own browser this is.
+  const heardOn = soundDevice(navigator.userAgent, platformOf(navigator.userAgent, navigator.maxTouchPoints).os)
+  const keptSounds = keptSound()
   return {
     // Absent: the device profile decides (governor.ts defaultAgents: 14,000 on a desktop GPU, fewer on phones).
     agents: q.has('crowd') ? Math.round(num('crowd', 14000, 256, 60000)) : undefined,
@@ -790,14 +795,18 @@ function readOptions(): Options {
     speakers: q.get('speakers') === '2' ? 'stereo' : undefined,
     // A phone's or a tablet's own speaker plays no lows: the sound is voiced for it (audio.ts LEVEL.small). The system
     // decides; ?speaker=full (headphones on a phone) or ?speaker=small says otherwise. Read once, at boot.
-    smallSpeaker: smallSpeaker(q.get('speaker'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
+    smallSpeaker: smallSpeaker(q.get('speaker'), heardOn),
     // The kind of output the sound asks the browser for (speakers.ts outputKind): the steady one on Android, where the
     // quick one is another output of the phone and one Chrome plays into nothing, without a word, if it will not open.
     // ?output=steady or ?output=quick says otherwise, and so does the choice the sound check kept. Read once, at boot.
-    steadyOutput: outputKind(q.get('output'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os, keptOutput()).kind === 'steady',
+    steadyOutput: outputKind(q.get('output'), heardOn, keptOutput()).kind === 'steady',
     // How much of itself the city sounds with (speakers.ts soundGrade): a light version on Android, whose processors
     // play the whole of it only in pieces. ?sound=full, ?sound=light or ?sound=least says otherwise. Read once, at boot.
-    soundGrade: soundGrade(q.get('sound'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
+    soundGrade: soundGrade(q.get('sound'), heardOn),
+    // The volume the visitor left, and headphones where the address or they said so (listening.ts). What the devices are
+    // called is asked later: a browser says so only once the microphone is allowed.
+    volume: keptSounds.volume,
+    headphones: listeningThrough(q.get('speaker'), keptSounds.said, []).through === 'headphones',
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.
@@ -1182,6 +1191,34 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     tell()
     return () => mic.removeEventListener('change', tell)
   }, [engine, mic])
+  // What the city is heard through (07_Execute_Actions/listening.ts): what the address or the visitor says, else what the
+  // devices are called, which is asked as the city starts, when the microphone opens (a browser names no device before)
+  // and as one is plugged in or taken away. And the volume, kept for the next visit whoever sets it.
+  const listeningRef = useRef<Listening>({ through: 'speaker', why: 'nobody' })
+  const devicesRef = useRef<readonly NamedDevice[]>([])
+  /** What the visitor said on the card in this visit: it goes before the address, and holds where a browser keeps nothing. */
+  const saidRef = useRef<Said | null>(null)
+  const hearThrough = useCallback(async (): Promise<void> => {
+    devicesRef.current = await deviceNames()
+    const word = saidRef.current ? null : new URLSearchParams(window.location.search).get('speaker')
+    listeningRef.current = listeningThrough(word, saidRef.current ?? keptSound().said, devicesRef.current)
+    engineRef.current?.setHeadphones(listeningRef.current.through === 'headphones')
+  }, [])
+  useEffect(() => {
+    if (!engine) return
+    engine.onVolume = (volume) => { keepSound({ volume }) }
+    const ask = () => { void hearThrough() }
+    ask()
+    let open = micIsOpen(mic.phase)
+    const opened = () => { const now = micIsOpen(mic.phase); if (now && !open) ask(); open = now }
+    mic.addEventListener('change', opened)
+    const letGo = onDevices(ask)
+    return () => {
+      engine.onVolume = null
+      mic.removeEventListener('change', opened)
+      letGo()
+    }
+  }, [engine, mic, hearThrough])
   // Accessibility (access.ts): high contrast in force now; the settings behind refs for the console's bridge, which is
   // built once with the engine; the colour-vision filter handed to the post chain as it changes.
   const high = highContrast(access, prefersMore)
@@ -1284,6 +1321,23 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   }))
   const openSoundCheck = useCallback(() => { setSoundAsked(true); setSoundCheck(true) }, [])
   const closeSoundCheck = useCallback(() => setSoundCheck(false), [])
+  // The Sound card (07_Execute_Actions/SoundCard.tsx): the Menu's item and the HUD's pill open it, its last button opens
+  // the check in its place.
+  const [soundOpen, setSoundOpen] = useState(false)
+  const openSound = useCallback(() => setSoundOpen(true), [])
+  const closeSound = useCallback(() => setSoundOpen(false), [])
+  const [soundCard] = useState<SoundCardHost>(() => ({
+    city: () => engineRef.current?.audio ?? null,
+    set: (arg) => engineRef.current?.setAudio(arg),
+    listening: () => listeningRef.current,
+    listen: (through) => {
+      saidRef.current = { through, of: devicesKey(devicesRef.current) }
+      keepSound({ said: saidRef.current })
+      listeningRef.current = { through, why: 'visitor' }
+      engineRef.current?.setHeadphones(through === 'headphones')
+    },
+    check: () => { setSoundOpen(false); openSoundCheck() },
+  }))
   useEffect(() => {
     checkingRef.current = soundCheck
     if (soundCheck) speaker.stop()
@@ -2827,6 +2881,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onHeadset: hud.supplier.xr.state === 'unsupported' ? undefined : () => engine.toggleXr(),
     headset: hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar',
     mic: hud.supplier.voice ? micIsOpen(hud.supplier.voice.phase) : false,
+    onSound: openSound,
     // Accessibility (access.ts): the three settings most wanted on a phone; the rest is the console's `access`. No
     // Solid glass item where switching it changes nothing drawn (glassTurns): a browser that cannot blur, or every
     // panel flat under high contrast or forced colours.
@@ -2903,7 +2958,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
       {/* The Garage's card open: the HUD's panels and Sloane's chip step aside, so the room the card leaves is the car's. */}
-      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} onSoundCheck={soundAsked ? openSoundCheck : undefined} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} onSoundCheck={soundAsked ? openSoundCheck : undefined} onSound={openSound} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
       {/* No touch controls under the Garage's card either: its stage takes the drags, and the pedals would stand in it. */}
       {!garageOpen && (
         <>
@@ -3066,6 +3121,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The sound check (?soundcheck), over everything from the first render: a city that never starts can still
           say what its device plays. */}
       {soundCheck && <SoundCheckCard host={soundHost} onClose={closeSoundCheck} />}
+      {/* The Sound card: never under a card that must be answered first, nor in a halted city, whose sound has stopped. */}
+      {soundOpen && !blocked && !soundCheck && <SoundCard host={soundCard} onClose={closeSound} />}
     </main>
   )
 }

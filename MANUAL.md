@@ -196,8 +196,9 @@ and moved with no button held, and as a drag with the mouse free.
   wakes, or a pair of triggers on a four-axis pad, is read as a stick and can turn or spin the view.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
-  holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Sound, Headset, High
+  contrast, Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the
+  two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -272,10 +273,10 @@ and moved with no button held, and as a drag with the mouse free.
 | `?rigs=capsules` | Draws a fallen pedestrian's physical rig as grey capsules in place of their figure (default: their own body wears the rig) |
 | `?audio=0` | Start with the soundscape muted |
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
-| `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
-| `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
+| `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS until headphones are noticed or chosen (see Spatial audio, Loud enough to hear, and The Sound card) |
+| `?speaker=full` | Play for headphones or full speakers: no cut, no lift, and every sound filtered as a head filters it, on a phone and on an output with six speakers too. The default everywhere else; the Sound card has the same choice |
 | `?sound=full` | Play all of the city's sound whatever the device. The default everywhere but Android (see Spatial audio, Light enough to play) |
-| `?sound=light` | Play a lighter version of it: fewer cars and people with a voice of their own, no echoes, a short room. The default on Android |
+| `?sound=light` | Play a lighter version of it: fewer cars, people and things overhead with a voice of their own, no echoes, a short room. The default on Android and in a headset's own browser |
 | `?sound=least` | Play the least that is still a street: two cars, one bed of the crowd, no room |
 | `?soundcheck` | Open the sound check over the city as it starts, on a first visit too (the onboarding and the first walk wait for the next one): a beep played four ways, a question after each, and a report of what the device says. Closed, a Sound check button on the HUD opens it again (see Spatial audio, Sound check) |
 | `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
@@ -1156,7 +1157,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
 - **Every player hears their own city.** Each has a soundscape of their own, in head space, over one shared audio
   context: Web Audio has one listener per context, so that listener stays at the identity and every source is
   placed relative to each head, with smaller car-voice and murmur pools per player. Speech and cues fan out to
-  every listener. The console's `audio` knob acts on every player's soundscape, and its status line gains
+  every listener, and each head hears its own share of the sky (two voices of it). The console's `audio` knob and the
+  Sound card act on every player's soundscape, and the knob's status line gains
   `· N players`.
 - **What stays player 1's.** The post chain (the cinema shutter, bloom, ND, film response, ghost view) is player
   1's alone and is off while the screen is split: every viewport takes the direct ACES path, and
@@ -5216,7 +5218,7 @@ Under the cinema camera, measured in headless Brave on this machine (AMD integra
 ## Spatial audio
 
 `07_Execute_Actions/audio.ts` is a procedural Web Audio soundscape with no audio files and
-HRTF-panned sources:
+HRTF-panned sources, all round you and over you:
 - **Cars:** the nearest cars are voiced, each with its own kind's powertrain (an engine's note at its nose, the
   exhaust at its tips, a motor's or a turbocharger's whine, tyre noise and a squeal when it slides), through its own
   gearbox, with Doppler; a parked car is silent until its door shuts and its starter turns (see Vehicles, Car sound).
@@ -5227,6 +5229,19 @@ HRTF-panned sources:
   It plays from the moment the sound starts, at half its level by night, and a cabin muffles it with the rest of
   the street. It is the ground the other sounds stand on: `audio` does not count it among its voices and it has
   no caption. Before it, a street with no car near was silent.
+- **The sky and the lake** (`07_Execute_Actions/skySound.ts`; `audio.ts` `OVERHEAD`). The realm's trains, drones, air
+  taxis, planes and ferries used to go by in silence. Each has a sound now, and it comes from where the thing is: a
+  train on the elevated loop over the street, its wheels squealing in the tight corners; the drones on their
+  corridors; an air taxi, loudest as it climbs from its pad; a plane circling over the roofs; a ferry's engine, and
+  one long blast of its horn as it casts off; and by day a bird in some of the street's trees, singing or chirping.
+  Nothing is recorded. Each is worked out from what makes it, by published measurements of the real thing
+  (`skySound.ts` `SKY` names them: NASA's of a small four-rotor craft and of an electric craft with six propellers,
+  the University of Southampton's of metro trains on viaducts and of wheels in curves, the collision regulations' pitch
+  for a horn), as a stretch of 4 to 8 seconds that plays round and round, higher and louder as the thing works harder.
+  A stretch is made while the city runs, about a thousandth of a second at a time, when the first of its kind comes
+  within earshot. Of everything up there the few that stand clearest of the street are heard: six at once, two on a
+  device that plays the `light` grade, one at `least`. A phone on the lite profile has no craft over it, so its sky is
+  the birds'. What it is not: a recording of any craft or line, or a claim about how loud one would be in a real street.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
 - **Driving:** inside a car, the exterior is muffled, and so is a voice in the street; one in the car, or in your ear,
@@ -5236,24 +5251,54 @@ HRTF-panned sources:
 - **Speech:** what a tethered person says (`say`) comes from their head, and follows them as they walk.
 - **Rooms** (`07_Execute_Actions/acoustics.ts`). Every voice is placed in the room it is said from. There are no
   interiors, so a room is the street canyon, the crossing's clear square or the open ground a listener or a speaker
-  stands on, bounded by the nearest building faces of the physics realm's own geometry: four axis probes over the
-  city's boxes, found again when the head crosses into another 2 m cell (a face beyond 120 m does not count, and
-  nothing within 20 m is the open). One convolver carries the room's tail, fed by a send per sound group. Its
-  reverberation time is Sabine's formula with the open sky as a fully absorbent ceiling, clamped to 0.08–2.2 s: a
-  three-storey street rings for about 0.7 s, a tower canyon longer, the pier and the park barely at all. The
-  impulse response is rendered, not loaded: deterministic noise under an exact exp(−6.908·t/rt60) envelope
-  (−60 dB at rt60), 12 ms of predelay, the highs fading first, scaled to unit energy so the send alone sets
-  wetness. Rooms are bucketed to 5 m, so it is re-rendered only when the room really changes, and swapped behind
-  silent sends. Near voices are dry and far voices wet, which is what tells the ear the size of the space. The
-  impulse is rendered at the audio context's own sample rate: a convolver takes a buffer at that rate and no other
-  (every looped sound here is made at 24 kHz and resampled by its source, which a convolver will not do), and one
-  that refuses its impulse all the same costs the room, never the rest of the sound.
+  stands on, bounded by the buildings of the physics realm's own geometry and found again when the head crosses into
+  another 2 m cell. Its reverberation time is Sabine's formula with the open sky as a fully absorbent ceiling, clamped
+  to 0.08–2.2 s, and what a facade takes out of a street (a quarter of what strikes it, the sound its ledges throw up at
+  the sky among it) is set by a street that was measured: 7.9 m wide and 18 m high, it rang for 1.2 to 1.4 s (Picaut
+  and others, 2005, as Lee and Kang report it, 2015), and here such a street rings for 1.3. The city's streets come to
+  0.6 to 1.1 s, and the pier and the park ring barely at all.
+  - *In the city* (`roomAt`) every block is a wall from corner to corner, and four lines along the axes find it (a face
+    beyond 120 m does not count, and nothing within 20 m is the open).
+  - *On the big map* (`roomIn`; `regionWorld.ts` `regionBoxes`) houses, sheds and towers stand apart with alleys between,
+    and a single line slips through every gap. There the sound looks along 24 lines all round the ear, past every one of
+    the map's buildings (some 15,600), and the room is what they find together: how high the walls are on average, gaps
+    and all, how close, and how much of the sky they hide, so a street with half its houses rings shorter and fainter. A
+    street has facades to send an echo back where one stands on both sides, up the street and down it, and houses in a
+    row with them. Walked along every street of the five quarters (seed 1337): half of the way rings for 0.7 s or longer,
+    1.4 s downtown. The first builds of the big map had none of this; every voice there was dry.
+
+  A send per sound group feeds the room's tail: near voices are dry and far voices wet, which is what tells the ear the
+  size of the space. The impulse response is rendered, not loaded: deterministic noise under an exact
+  exp(−6.908·t/rt60) envelope (−60 dB at rt60), 12 ms of predelay, the highs fading first, scaled to unit energy so the
+  send alone sets wetness. Tails come in steps a quarter apart, about as little as an ear tells from another with
+  a burst of noise (24.5 %, Blevins and others, 2013), and a step has to be left well behind before the next one is taken,
+  so on the big map the tail changes one to four times in a hundred metres. It is never cut for that: two
+  convolvers take turns, and what is sent into the room crosses from one to the other in 0.15 s while the old street's
+  tail rings out. One that has fallen silent costs nothing. The impulse is rendered at the audio context's own sample
+  rate: a convolver takes a buffer at that rate and no other (every looped sound here is made at 24 kHz and resampled by
+  its source, which a convolver will not do), and one that refuses its impulse all the same costs the room, never the
+  rest of the sound.
+  On headphones the tail is two, one for each ear, as alike as two ears are in a sound field that comes from everywhere
+  and no more (`dome.ts` `twoEars`, after Lindevald and Benade, set to the head the browser's panner has): what both
+  ears hear alike is heard in the middle of the head, and the street belongs outside it. The `light` grade keeps one
+  tail for both.
+- **Height and distance** (`07_Execute_Actions/dome.ts`). Every voice is placed in three dimensions: a car's engine and
+  its pipe where they are on the car, a voice at the speaker's head, a train nine metres up. The browser's panner filters
+  a sound as a head and its outer ears would. Measured here in Chrome, over the 240 directions it holds, what comes from
+  straight overhead has some 7 dB more between 6 and 9 kHz and 12 dB less above 12 kHz than the same sound from ahead,
+  and that is what tells an ear that a sound is above it. `dome.ts` adds what a panner leaves out: the way by the ground,
+  so what flies is heard twice, straight and off the pavement a few milliseconds later, which is the wash of a plane
+  going over; the air, which takes the highs of a far sound first (ISO 9613-1); the time a sound takes, so a plane 600 m
+  off is heard where it was nearly two seconds ago; and the pitch its motion gives it, in all three dimensions. A
+  building between you and it shades it as it shades a car. Six speakers stand in a ring and have no height to give, so
+  there the band that says "above" (7.6 kHz) is raised by up to 7 dB as a thing climbs.
 - **Walls and eavesdropping.** A voice heard through a building loses level and highs by a wall table
   (`transmissionLoss`: masonry is number for number the occlusion the speech voice has always had; glass is
   lighter), and one heard from another street is halved again but never silent (`eavesdrop`), so you can listen
-  in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
-  worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
-  shadow with a depth (see Vehicles, Car sound, Behind the buildings).
+  in round a corner. Browsers without a `ConvolverNode` get the dry graph. A car is not a voice in a room: what a
+  building does to its sound is a shadow with a depth (see Vehicles, Car sound, Behind the buildings), and on the big
+  map that holds for every building now, not only for those of the streets the traffic drives. A surveyed region's walls
+  live in the physics worker alone, so every voice there is dry.
 - **Loud enough to hear, and no louder** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of
   decibels quieter than a cabin with its engine running, and a loudspeaker has no such range to give. Until
   2026-12-24 the city on foot reached the output about 54 dB under full level, which no phone plays and few rooms
@@ -5277,6 +5322,8 @@ HRTF-panned sources:
   | A phone's own speaker | −28 (−17) | −22, −13 (−13, −9) | −25 (−12) | −15 (−8) |
   | Six speakers | −31 (−27) | −27, −21 (to −8) | −29 (−18) | −18 (−3) |
 
+  Measured the same way with something overhead in it, that quiet street reads −29 on headphones and −27 on a phone's
+  own speaker, and a train right over your head −21 and −18 at its loudest.
   For scale: a broadcast programme sits at −23 (EBU R 128), and recommendations from within the game industry run from
   −24 to −23 for a console at home and from −18 to −16 for something held in the hand. `audio` in the console prints
   the page's own meter, which reads what leaves the limiter (`output -36 dB (peak -24)` in a quiet street), whenever
@@ -5312,7 +5359,11 @@ HRTF-panned sources:
   count where it keeps one, the sound's clock held against the wall's elsewhere), and 30 ms or more twice running
   takes it a grade down, to `light` and then to `least` (two cars, one bed, no room), fading what goes. It does not
   come back up until the page is loaded again. `?sound=full`, `?sound=light` and `?sound=least` choose the start,
-  `audio` in the console names the grade when it is not the whole, and the sound check's report always does.
+  `audio` in the console names the grade when it is not the whole, and the sound check's report always does. What is
+  overhead is counted in that: rendered offline in Chrome, a quiet street takes 2.7 % of a core, and 4.4 with six things
+  over it; at the `light` grade 1.8, and 2.1 with two. A head's filtering in place of left and right, on a phone with
+  headphones, costs another tenth. The built page as an Android phone, on a walk with its sound held to an eighth of a
+  core, lost none of it, and neither did all of the sound (`?sound=full`) held to a quarter.
 - **Room for a voice** (`audio.ts` `ASIDE`, `Soundscape.makeRoom`). While somebody speaks, the city steps back: 9 dB on
   foot, 12 in a car, within a quarter of a second, and it comes back over about a second once they have been quiet for
   a third of one, so a pause between two sentences does not swing it to and fro. What is said to you does not pass the
@@ -5327,6 +5378,42 @@ HRTF-panned sources:
   recordings of the city and a phone's loudspeaker and room as models of them (Node, no phone), a line every ten
   seconds then hands it no more of the street than a city that never steps back does, in seven cases of eight, where
   the fast return handed it up to two and a half times as much.
+- **The Sound card** (`07_Execute_Actions/SoundCard.tsx`, `listening.ts`). The pill beside the microphone's opens it on
+  a wide screen, and reads how loud the city is; on a phone and with a pad it is Menu › Sound (a small window with
+  neither has the console's `audio`). It holds:
+  - **Volume**, as a slider with a button at either end, and Mute. It is the volume `audio 40` sets, and what Sloane sets
+    when you tell her it is too loud, and it is kept for the next visit whoever set it (`civic-simulation:sound:v1`;
+    under 5 % it is not kept, since a city that starts silent looks broken).
+  - **What are you listening with?**, where the answer changes anything: a phone's or a tablet's own speaker against
+    headphones, six speakers against headphones. With headphones on, the city is played for two ears: nothing cut or
+    lifted for a small speaker, and every sound filtered as a head filters it, so that it stands round you and over
+    you. The city's graph is made anew for it while it plays (it is silent for a fifth of a second and comes back up).
+    No page may ask a browser what is plugged in, but once the microphone is allowed the browser names the sound
+    devices, and headphones
+    are then found by that name and noticed as they are plugged in and pulled out (`namesHeadphones`: the words for
+    them in the page's languages and a dozen more). What you say on the card goes before the names for as long as the
+    devices are the ones you said it of, so headphones the page cannot know by their name are said once, and a phone
+    that has lost them is a phone again. No device's name is kept or sent.
+  - **Hear it move**: one press sends a drone round your head, clockwise, once, and then over it from front to back
+    (`Soundscape.fly`, `dome.ts` `lapAt`; 17 s), while the city steps back as it does for a voice. A picture beside it
+    shows where it is, from above, by the sound's own clock less what the output holds back, so you can hold what you
+    hear against it. Choose the other answer above while it flies and it flies on, played that way. Headphones tell the
+    most. Two loudspeakers can play left and right, and a phone's one can only let it come and go.
+  - The way to the **sound check** below, for when there is nothing to hear.
+
+  The browser job opens the card from the Menu on an Android phone (`lite`, `tools/browser/smoke.mjs` `soundCard`),
+  turns the city down, mutes it and back, chooses headphones, sends the drone off and reads it in front, on the right
+  and on the page's meter. What it is not: heard. Whether a sound seems to be over a head is the owner of the head's to
+  say.
+- **On a head** (`Soundscape.setWorn`, `WORN`). Under a headset (see Headsets) the listener is the wearer's head, tilt
+  and all, and every frame of it is heard. A street that is to stay where it is while the head turns must not lag: people
+  begin to mistake where a sound is from 73 ms of delay on and hardly anybody notices less than 30 (Brungart, Kordik and
+  Simpson, 2006), so the head is aimed where it will be when the sound gets there (up to 50 ms on, from how it turned
+  since the last frame). In the tests a head that turns 200° a second is followed to within 0.6°. The city is played for
+  two ears whatever the page played before, on the fast output and at the `light` grade in a headset's own browser, and
+  it goes on where the browser calls the page behind the headset hidden. Sloane's voice stands a step ahead of the
+  wearer at the height of the ears and stays put while the head looks about; a head that has turned well away brings
+  her round again (`dome.ts` `Company`). None of it has been run on a physical headset.
 - **Fast and steady outputs** (`speakers.ts` `outputKind`, `OUTPUT_HINT`; `Soundscape.setOutputKind`). A page asks
   the browser for a sound output with a hint, and on Android the hint decides which output of the phone plays it.
   In Chromium's source (`third_party/blink/renderer/modules/media/audio/audio_device_factory.cc`,
@@ -5430,7 +5517,7 @@ HRTF-panned sources:
   centre. The tail of a burst of noise in a street is 2 dB lower in the surround than in the front speaker and 17.0
   and 23.0 ms behind it. The subwoofer's channel is 30 dB or more down above 250 Hz. The six channels together
   carry 0.1 to 3.5 dB less than the two headphone channels of the same scene, and none peaks higher than a
-  headphone channel does. Checked by `speakers.test.ts` (9 tests) and five of `audio.test.ts`, which build the
+  headphone channel does. Checked by `speakers.test.ts` and five of `audio.test.ts`, which build the
   six-speaker graph on a fake audio context and follow every channel to the output.
 - **Closed captions** (`07_Execute_Actions/captions.ts`). Every sound's start, change and stop is reported by the
   soundscape as a plain event (`onSound`), and `CaptionTrack` turns the stream into at most a few lines: one line
@@ -5439,7 +5526,8 @@ HRTF-panned sources:
   Each line carries the sound's bearing in the listener's head frame (one of eight arrows, a side word, the
   distance rounded to 1 m under 10 m and 5 m beyond), recomputed as the head turns: `↗ [car approaching] · ahead
   right, 25 m`. Cars approaching, passing and shifting, tyres, the crowd murmur (by level, with hysteresis), the
-  walk signal per axis, the recruitment cue, the ping cue, the cabin, a check's chime (text alone, since it plays in
+  walk signal per axis, what goes by overhead or on the lake (`[train overhead]`, `[ferry horn]`),
+  the recruitment cue, the ping cue, the cabin, a check's chime (text alone, since it plays in
   the head: `[chime: Optics and cinema, critical success]`), speech with its words (`Pedestrian N
   (skill): …`, verbatim: what passed the 14A screen is what is read) and a peer's voice (captioned as a voice, not
   transcribed, since the page cannot transcribe a remote stream on-device) are all captioned. The strip sits

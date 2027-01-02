@@ -4,9 +4,10 @@
 /**
  * Why does this file exist? It is the one list of the keyboard's one-key actions that a phone's touch Menu
  * (TouchControls.tsx MenuSheet) and a pad's menu (07_Execute_Actions/PadMenu.tsx) both draw, so the two never drift
- * apart: the console, the Garage, the model file, the clock, ghost view, rain mode, the microphone, the headset, high
- * contrast, solid glass, the text size, the quiet screen's switch, the language and the HUD. Their words come from the
- * catalogs (src/lang/en/menu.ts and each language's), read as the menu is drawn, so a switch of language redraws them.
+ * apart: the console, the Garage, the model file, the clock, ghost view, rain mode, the microphone, the sound, the
+ * headset, high contrast, solid glass, the text size, the quiet screen's switch, the language and the HUD. Their words
+ * come from the catalogs (src/lang/en/menu.ts and each language's), read as the menu is drawn, so a switch of language
+ * redraws them.
  * What breaks if it is removed? Both menus lose their items.
  */
 import type { Input } from './input.ts'
@@ -45,6 +46,8 @@ export function menuItems(host: TouchMenuHost, input: Pick<Input, 'press'>): Men
     { id: 'rain', label: tr('menu.rain'), on: host.rain, run: () => input.press('matrix') },
     // The microphone: the same press as V and the right stick's click (the engine hands it to the host's switch).
     { id: 'mic', label: tr('menu.mic'), on: host.mic === true, run: () => input.press('mute') },
+    // The Sound card (07_Execute_Actions/SoundCard.tsx): the volume, headphones or a speaker, and the sound check.
+    ...(host.onSound ? [{ id: 'sound', label: tr('menu.sound'), run: host.onSound }] : []),
     ...(host.onHeadset ? [{ id: 'headset', label: tr('menu.headset'), on: host.headset === true, run: host.onHeadset, gesture: true }] : []),
     // Accessibility (access.ts): the three settings most wanted on a phone; the rest is the console's `access`.
     ...(host.onContrast ? [{ id: 'contrast', label: tr('menu.contrast'), on: host.contrast === true, run: host.onContrast }] : []),

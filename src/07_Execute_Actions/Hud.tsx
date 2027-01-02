@@ -271,7 +271,7 @@ function useFresh(news: number, ms: number): boolean {
   return news !== 0 && news !== over
 }
 
-export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip, onGarage, onSoundCheck }: {
+export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip, onGarage, onSoundCheck, onSound }: {
   s: SipocSnapshot | null
   adapter: string
   visible: boolean
@@ -300,6 +300,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   onGarage?: () => void
   /** Opens the sound check's card again; given only on a visit that asked for the check (?soundcheck). */
   onSoundCheck?: () => void
+  /** Opens the Sound card (SoundCard.tsx): the pill beside the microphone's, on a wide screen. */
+  onSound?: () => void
 }) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
@@ -377,6 +379,14 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // chips in the panels' column, on every layout.
   const soundChip = onSoundCheck && (
     <button type="button" onClick={onSoundCheck} className={`pointer-events-auto flex min-h-[var(--noir-hit)] cursor-pointer items-center px-4 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="soundcheck">Sound check</button>
+  )
+  // How loud the city is, and the way to the card that sets it (SoundCard.tsx). A phone has it in the Menu.
+  const sound = s.supplier.sound
+  const soundPill = onSound && sound && (
+    <button type="button" onClick={onSound} aria-label={`Sound: ${sound.on ? `${sound.volume} percent` : 'off'}`} className={`pointer-events-auto flex shrink-0 cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-fade="status" data-hint="sound">
+      <SpeakerGlyph off={!sound.on} />
+      <span>{sound.on ? `Sound ${sound.volume} %` : 'Sound off'}</span>
+    </button>
   )
   // Desktop, mouse not captured, player not yet under way: how to look around, plus the controls the
   // Concierge's tips leave out. Never shown to controllers or touch, never over the centre of view.
@@ -611,7 +621,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             </div>
             {soundChip}
             {recChip}
-            {micPill}
+            {/* The two pills share a row, so the second takes none of the column's height from what stands under it. */}
+            {(micPill || soundPill) && <div className="flex max-w-full items-start gap-2">{micPill}{soundPill}</div>}
             {micChip}
             {ghostChip}
             {renderChip}
@@ -846,6 +857,16 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
         </div>
       )}
     </div>
+  )
+}
+
+/** A loudspeaker, drawn: two waves before it while the sound is on, a cross while it is off. */
+function SpeakerGlyph({ off }: { off: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" strokeLinejoin="round" />
+      {off ? <path d="M11 6l4 4M15 6l-4 4" /> : <path d="M10.6 6a3 3 0 0 1 0 4M12.8 4a6 6 0 0 1 0 8" />}
+    </svg>
   )
 }
 
