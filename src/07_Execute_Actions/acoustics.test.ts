@@ -488,9 +488,9 @@ test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m 
   assert.ok(listen.indexOf('f.room =') < listen.indexOf('this.audio.update(f)'), 'before the frame goes to the soundscape')
   const audio = readFileSync(new URL('./audio.ts', import.meta.url), 'utf8')
   assert.match(audio, /export function muffle\(walls: number\): \{ cutoff: number; gain: number \} \{\n  return transmissionLoss\(walls, 'masonry'\)\n\}/)
-  assert.match(audio, /if \(typeof ctx\.createConvolver === 'function'\) \{/, 'the dry graph where there is no convolver')
+  assert.match(audio, /if \(grade\.tail > 0 && typeof ctx\.createConvolver === 'function'\) \{/, 'the dry graph where there is no convolver, or no work to spare for one')
   assert.match(audio, /typeof ctx\.createMediaStreamSource !== 'function'/, 'no peer source where there is none')
-  assert.match(audio, /const m = eavesdrop\(Math\.hypot\(sp\.x - L\.x, sp\.z - L\.z\), walls, f\.room, sp\.room\)/, 'speech follows through eavesdrop')
+  assert.match(audio, /const away = Math\.hypot\(sp\.x - L\.x, sp\.z - L\.z\)\n      const m = throughGlass\(eavesdrop\(away, walls, f\.room, sp\.room\), interior, away\)/, 'speech follows through eavesdrop, and through the glass of a car')
   // The impulse is rendered at the context's own rate: a convolver refuses a buffer at any other (audio.test.ts's
   // stand-in refuses it too), and this line once read SYNTH_RATE, which silenced the city in every real browser.
   assert.match(audio, /const rate = ctx\.sampleRate\n      buffer = ctx\.createBuffer\(1, impulseLength\(rt60, rate\), rate\)\n      renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)

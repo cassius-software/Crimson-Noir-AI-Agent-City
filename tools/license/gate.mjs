@@ -14,7 +14,9 @@
  *     `crate-licences` check, where cargo and the registry are at hand) reads them again and fails on a difference,
  *     so the committed list cannot say something the registry does not;
  *   - names: no listed third-party mark in the repository's text (src/compliance.test.ts holds the page's older,
- *     narrower list; this one reads the manuals, the OS, the tools and the workflows as well);
+ *     narrower list; this one reads the manuals, the OS, the tools and the workflows as well), and none of the
+ *     listed absolute claims about quality or security (`claims.listed`), which no test can back. A name is matched
+ *     in any case unless its entry says `caseSensitive`, which is how initials that are also plain words are listed;
  *   - assets: every picture, icon and packed data file is listed with where it came from, and every directory under
  *     third_party/ with its licence and the texts it must carry. An unlisted file fails; a listed one whose origin
  *     the owner has not recorded yet is reported, every run, until it is.
@@ -232,15 +234,18 @@ function scanned(path, text, policy) {
   return at < 0 ? text : text.slice(0, at)
 }
 
+/** A listed entry's pattern as the scan runs it: in any case, unless the entry says `caseSensitive`. */
+export const markPattern = (m) => new RegExp(m.pattern, m.caseSensitive ? '' : 'i')
+
 /**
- * Every use of a listed mark, as `path:line: ...` sentences. `files` is `[path, text]` pairs; a path the policy
- * exempts (`marks.exempt`, each with its reason) or that is not the repository's own text (third_party/, lockfiles,
- * data) is passed over.
+ * Every use of a listed mark or a listed claim, as `path:line: ...` sentences. `files` is `[path, text]` pairs; a
+ * path the policy exempts (`marks.exempt`, each with its reason) or that is not the repository's own text
+ * (third_party/, lockfiles, data) is passed over.
  */
 export function markFindings(files, policy) {
   const { listed, exempt, notOurs } = policy.marks
   const passOver = new RegExp(notOurs)
-  const rules = listed.map((m) => ({ ...m, re: new RegExp(m.pattern, 'i') }))
+  const rules = [...listed, ...(policy.claims?.listed ?? [])].map((m) => ({ ...m, re: markPattern(m) }))
   const problems = []
   for (const [path, whole] of files) {
     if (path in exempt || passOver.test(path)) continue

@@ -9,7 +9,8 @@
  * that a barge-in is held back only while covered and only then; that the cover reads into nothing else: the shell's
  * ear, which takes the microphone's lines to the recogniser, the street conversation and Sloane, is main's line for line
  * (so a held barge-in leaves her talking, and a line the visitor ends over her is dropped there, as anything said over
- * her is); and that the manual and the changelog say so. It also checks that the pins of the voice and conversation
+ * her is); that the city is told while a microphone hears it, so that it comes back slowly after a voice; and that the
+ * manual and the changelog say so. It also checks that the pins of the voice and conversation
  * wiring this sits beside are untouched.
  * What breaks if it is removed? The poll could run with the echo canceller on (on every desktop) or never stop, a
  * refactor could drop the barge guard (on Android a chime would again cut Sloane off), or a guard could creep into the
@@ -61,6 +62,13 @@ test('the barge guard: heard before the barge-in and keeps it from stopping Sloa
   assert.match(barge, /mic\.removeEventListener\('barge', barge\)\n\s+mic\.removeEventListener\('barge', held\)\n\s+\}\n\s+\}, \[mic, speaker, cityCover\]\)$/)
   assert.equal(count(/ev\.stopImmediatePropagation\(\)/), 1)
   assert.equal(count(/mic\.addEventListener\('barge', /), 2, 'the guard and the barge-in, nothing else')
+})
+
+test('while the microphone hears the city the city is told so: every player\'s, on every change of the microphone and as the engine comes', () => {
+  const told = effectAfter(/\n  useEffect\(\(\) => \{\n\s+if \(!engine\) return\n\s+const tell = \(\) => engine\.setOverheard/)
+  assert.match(told, /const tell = \(\) => engine\.setOverheard\(mic\.echoOff\)\n\s+mic\.addEventListener\('change', tell\)\n\s+tell\(\)\n\s+return \(\) => mic\.removeEventListener\('change', tell\)\n\s+\}, \[engine, mic\]\)$/)
+  assert.equal(count(/setOverheard\(/), 1, 'told in one place')
+  assert.match(read('./engine.ts'), /\n  setOverheard\(on: boolean\): void \{\n\s+for \(const v of this\.views\) v\.audio\.setOverheard\(on\)\n\s+\}\n/, 'one context, one loudspeaker, however many play')
 })
 
 test('the cover is read by the barge guard alone, and the shell\'s ear (recogniser, street conversation, Sloane) is as on main', () => {

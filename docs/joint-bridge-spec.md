@@ -136,6 +136,11 @@ How the page uses it (`robotLink.ts`):
 - **The lease** is console-held: `robot arm <id>` makes it; it is aborted, which disarms, when the robot's body is
   more than 12 m from the operator, on `robot disarm`, `operator lock`, a halt, a hidden page (`visibilitychange`,
   `pagehide`) or the door closing.
+- **The caution.** The first `robot arm` for a robot behind a real door (`hal:`, `ws:` or a Sparkplug device) sends
+  nothing. Once the gate would let it through, it answers that the city is about to move a real machine, to keep a
+  physical stop within reach and people clear, and that this software is not a safety system and is not certified to
+  any robot safety standard (`ARM_CAUTION`). The same command again arms. Each robot shows it once, and again if it
+  was removed and came back. A `sim:` robot arms at once: nothing outside the page moves.
 - **Operator** is read from the engine's operator gate on every arm and admit.
 - **Decimation.** The realm offers a setpoint every step; the page sends at most 20 a second (10 over BLE), the
   newest winning, and re-sends a held setpoint every 200 ms. The 50 ms period is part of what calibration measures.

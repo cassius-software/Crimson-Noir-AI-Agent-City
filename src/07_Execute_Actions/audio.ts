@@ -39,8 +39,8 @@ import {
   renderDoor, squealHz, squealLevel, starterAt, starterWave, wheelRadiusOf, whineOf, whineWave,
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
-import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind } from './speakers.ts'
-import { BEEP, beepSamples, type CityFacts } from './soundCheck.ts'
+import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind, type SoundGrade } from './speakers.ts'
+import { BEEP, beepSamples, gapsOf, type CityFacts } from './soundCheck.ts'
 
 export interface AudioFrame {
   dt: number
@@ -222,6 +222,8 @@ export const MURMUR = {
   /** Metres along the sidewalk either side of the listener. */
   spread: 7,
   height: 1.6,
+  /** How long the beds take to come over from one street's sidewalks to the next one's (a time constant, s). */
+  over: 0.3,
   /** Near agents at which the murmur reaches 63 % of full level. */
   crowdScale: 60,
   level: 0.3,
@@ -238,7 +240,7 @@ export const MURMUR = {
  * fades in over `rise` and out over `fall` seconds. Deliberately quiet.
  */
 export const APS = {
-  level: 0.16,
+  level: 0.07,
   height: 1.4,
   refDistance: 3,
   rolloff: 1.4,
@@ -251,14 +253,16 @@ export const CABIN = {
   cutoff: 750,
   open: 18000,
   outside: 0.55,
-  ownEngine: 1.25,
-  ownTyres: 0.6,
+  ownEngine: 0.45,
+  ownTyres: 0.21,
   /** The driver's own exhaust, behind them. */
-  ownExhaust: 1.15,
+  ownExhaust: 0.41,
   /** Own engine sits this far ahead of the listener, m. */
   engineBay: 1.8,
   /** Own engine sits this far under the listener's ears, m (with engineBay: where the seat is from the car's voices). */
   drop: 0.5,
+  /** A voice within this distance of the listener, m, is in the car with them; one further off is outside its glass. */
+  seat: 2.5,
 } as const
 
 /**
@@ -428,6 +432,11 @@ export const SPEECH = {
   rolloff: 1,
   /** Under the master make-up gain: a speech server's full-scale audio lands near the limiter's knee, not through it. */
   level: 0.5,
+  /**
+   * The share of a voice's or a cue's own reverberation that is sent to the room: the room comes back with the city,
+   * brought up as a street is (LEVEL), while the voice itself goes round it.
+   */
+  wet: 0.5,
   /** Position glide as the speaker walks, s. */
   follow: 0.05,
   /** Fade when speech is cut (a stop, a broken tether), s: no click, and gone within a few tens of milliseconds. */
@@ -484,6 +493,17 @@ export function muffle(walls: number): { cutoff: number; gain: number } {
 }
 
 /**
+ * The same `loss` heard from inside a car, for a voice `distance` m from the listener: whoever is out of reach of a
+ * seat (CABIN.seat) is outside the glass, and as dull and as quiet as the rest of the street is in there. Somebody in
+ * the car, or in the operator's ear, is as clear as on foot. (Voices do not pass the cabin's own low-pass: the city
+ * does, and steps aside for them.)
+ */
+export function throughGlass<L extends { cutoff: number; gain: number }>(loss: L, inside: boolean, distance: number): L {
+  if (!inside || !(distance > CABIN.seat)) return loss
+  return { ...loss, cutoff: Math.min(loss.cutoff, CABIN.cutoff), gain: loss.gain * CABIN.outside }
+}
+
+/**
  * The city's air: the roar of the traffic too far away to be given a voice, which a street is never without. One
  * rendered loop (renderAir) played by two beds at different rates, so they never line up, one to the east of the
  * listener and one to the west: turning the head turns the city. They join the bus as everything outdoors does, so a
@@ -510,24 +530,49 @@ export const AIR = {
 } as const
 
 /**
- * The way out, between the master and the limiter. A street is tens of decibels quieter than a cabin with its engine
- * running, and a loudspeaker has no such range to give: before this stage the city on foot reached the output about
- * 54 dB under full level, which no phone plays and few rooms let through. The leveller is a compressor with a low
- * threshold and a gentle ratio that listens slowly: it leaves the loud passages near where they were and brings the
- * quiet ones up (the node adds its own make-up gain), as an ear settles into a quiet street. A small speaker (a
- * phone's or a tablet's, SoundscapeOptions.small) plays next to nothing under a few hundred hertz, so there the lows
- * are taken off before the leveller, which would otherwise hold everything down for a rumble nobody hears, and the
- * result is lifted. Six speakers have no leveller (the node takes two channels): their master is trimmed up instead.
+ * How loud the city is, between the bus and the volume. A street is tens of decibels quieter than a cabin with its
+ * engine running, and a loudspeaker has no such range to give, so a leveller closes most of the gap, as an ear settles
+ * into a quiet place: a compressor whose threshold lies under everything there is to hear, so it always works, with a
+ * ratio gentle enough and ears slow enough that a walk signal does not push the whole street down at every chirp (the
+ * node adds a make-up gain of its own, which `lift` sets right). A small speaker (a phone's or a tablet's,
+ * SoundscapeOptions.small) plays next to nothing under a few hundred hertz, so there the lows are taken off before the
+ * leveller, which would otherwise hold everything down for a rumble nobody hears, and the result is lifted, voices
+ * with it (`near`): a phone is held at arm's length in a room with a noise of its own. Six speakers share one leveller
+ * (levelledSix) behind a gain of their own (`six`).
+ *
+ * What it comes to at the volume the city starts with, rendered offline and measured as broadcasters measure loudness
+ * (ITU-R BS.1770, momentary, LUFS): a quiet street -31, a car idling at the wheel -28, pulling away -21, flat out -19;
+ * on a small speaker -28, -25, -18 and -15. For scale: a broadcast programme sits at -23 (EBU R 128), and
+ * recommendations from within the game industry run from -24 to -23 for a console at home and from -18 to -16 for
+ * something held in the hand. The volume and the limiter come after all of it, so half the volume is a quarter of the
+ * level (12 dB) for a loud passage as for a quiet one.
  */
 export const LEVEL = {
-  threshold: -50,
+  threshold: -60,
   knee: 12,
-  ratio: 4,
+  ratio: 2.5,
   attack: 0.05,
   release: 0.8,
-  small: { cut: 110, lift: 2 },
-  six: 2.5,
+  lift: 0.63,
+  small: { cut: 110, lift: 1.06, near: 1.6 },
+  six: 6,
 } as const
+
+/**
+ * The room the city makes for a voice: for as long as somebody speaks (a person or a peer in the street, the browser's
+ * own voice or the operator at their microphone, Soundscape.makeRoom) everything that is not a voice is held at
+ * `street` of itself, or at `cabin` in a car, whose engine is the louder of the two. It is down within `down` s or so,
+ * under the first syllable, and comes back over `back` s once nobody has spoken for `hold` s, so a pause between two
+ * sentences does not swing it to and fro. Nine decibels are what a voice at arm's length has over a street it is easily
+ * followed in.
+ *
+ * Where an open microphone hears the city out of this device's own loudspeaker (setOverheard: a phone, whose echo
+ * canceller is off) it comes back by `slow` dB a second instead. A detector of speech takes for a voice whatever
+ * grows faster than the noise it is used to, and the page's own (vad.ts) gets used to 3.2 dB more a second: a street
+ * back in a third of a second was handed to the recogniser as words, and a phone that tries to read a street has no
+ * time left to play it.
+ */
+export const ASIDE = { street: 0.355, cabin: 0.25, down: 0.06, back: 0.3, hold: 0.35, slow: 2 } as const
 
 /** The meter at the graph's exit (Soundscape.level): how many samples one reading takes in. */
 export const METER = 2048
@@ -537,9 +582,99 @@ export const SYNTH_RATE = 24000
 const SPEED_OF_SOUND = 343
 /** update() runs its control pass at most this often (60 Hz displays run it every frame). */
 const CONTROL_INTERVAL = 1 / 75
+/**
+ * The pace of the control passes, which is the picture's: a page that draws five frames a second sets every level, place
+ * and rev five times a second. Up to `quick` seconds between two passes a glide is left as it is. Slower than that, one
+ * whose time constant is under `drawn` of the wait is drawn out into a line (Knob) that arrives `reach` waits ahead, so
+ * a pass a quarter late still finds it moving, and never later than `most` s; a line lasts `least` s or longer. The wait
+ * is taken from the sound's own clock: at once when it grows, by `ease` of the way a pass when it shrinks. What a pass
+ * works out for itself over time (revs, boost, load) is given no more than `step` s at once.
+ */
+export const PACE = {
+  quick: 1 / 45,
+  drawn: 2,
+  reach: 1.25,
+  most: 0.5,
+  least: 0.005,
+  ease: 0.1,
+  step: 0.25,
+} as const
 /** Make-up gain after the volume taper; the limiter catches the rare pile-up. */
 const MASTER_TRIM = 2
 const MAX_VOICES = 16
+/**
+ * Sound the device loses, and when that is taken for more than it can play (SoundClock, Soundscape.keepUp): every
+ * `window` s the time lost in it is read, and `lost` s or more, `times` windows running, makes the sound lighter
+ * (GRADES). The first `grace` s count for nothing, after a start, a wake or a lightening: everything begins at once
+ * then. Two clocks further apart from one reading to the next than `slept` s have slept, not stumbled. A buffer of
+ * `bite` s or longer is worth bridging (SoundClock.read).
+ */
+export const WATCH = { window: 1, lost: 0.03, times: 2, grace: 3, slept: 2, bite: 0.015 } as const
+
+/**
+ * How much of itself the city sounds with, from all of it to the least that is still a street: how many cars have a
+ * voice and how many beds the crowd, whether the street's walls answer a car (ECHO), how long the room's tail may be (s)
+ * and in how many channels it is worked out. A phone's processor plays the whole of it only in pieces, so Android
+ * starts light (speakers.ts soundGrade); any other device that turns out to lose sound is made lighter as it plays,
+ * a step at a time, and stays so: a city that thins out a little beats one full of holes.
+ */
+export const GRADES = [
+  { word: 'full', voices: MAX_VOICES, beds: MURMUR.sources, echoes: true, tail: 2.2, channels: 2 },
+  { word: 'light', voices: 3, beds: 2, echoes: false, tail: 0.45, channels: 1 },
+  { word: 'least', voices: 2, beds: 1, echoes: false, tail: 0, channels: 1 },
+] as const satisfies readonly { word: SoundGrade; voices: number; beds: number; echoes: boolean; tail: number; channels: number }[]
+
+/**
+ * The sound's clock (AudioContext.currentTime) held against the wall's, for two things a control pass needs.
+ *
+ * Where the sound has got to. That clock moves in bites, one for each buffer the output asks for, and a steady output's
+ * are long: every pass between two of them reads the same moment, and what those passes asked for would all be played in
+ * one step at the next bite, however often the page draws. So between two bites the reading runs on with the wall's
+ * clock, never further than the bite there is (`bite`, the context's baseLatency): the ear is given each value when it
+ * was due.
+ *
+ * What it has lost. Where the browser counts its own gaps (`missed`, soundCheck.ts gapsOf, s) it is believed. Elsewhere
+ * the two clocks tell: they keep step for as long as every buffer is ready when the output wants it, and one that is not
+ * is played as silence, for which the sound's clock stands still. So the least the two have been apart in one WATCH
+ * window against the least in the next is the sound lost between them, less a bite, which is how far a page that draws
+ * seldom may read the least wrong.
+ */
+export class SoundClock {
+  private least = Infinity
+  private before = Infinity
+  private opened = 0
+  private apart = Number.NaN
+  private missed = 0
+  private at = 0
+  /** Seconds of sound lost in the window this reading closed; −1 where it closed none. */
+  lost = -1
+  /** This reading was the first since the sound started or woke. */
+  woke = false
+
+  read(sound: number, wall: number, bite = 0, missed?: number): number {
+    const apart = wall - sound
+    this.lost = -1
+    this.woke = !(Math.abs(apart - this.apart) < WATCH.slept)
+    if (this.woke) {
+      this.least = apart; this.before = Infinity; this.opened = wall; this.missed = missed ?? 0
+    } else {
+      if (apart < this.least) this.least = apart
+      if (wall - this.opened >= WATCH.window) {
+        this.lost = Math.max(0, missed !== undefined ? missed - this.missed : this.before < Infinity ? this.least - this.before - bite : 0)
+        this.before = this.least; this.least = apart; this.opened = wall; this.missed = missed ?? 0
+      }
+    }
+    this.apart = apart
+    const run = bite >= WATCH.bite ? Math.min(bite, Math.max(0, apart - Math.min(this.least, this.before))) : 0
+    this.at = Math.max(this.at, sound + run)
+    return this.at
+  }
+
+  /** The sound slept (switched off, the page out of sight): what the wall's clock did meanwhile was not lost. */
+  rest(): void {
+    this.apart = Number.NaN
+  }
+}
 /** Slightly different playback rates keep the beds (one shared babble loop) from phasing into each other. */
 const BED_RATES = [0.97, 1, 1.025, 0.985] as const
 /** Web Audio's listener as it starts: at the origin, looking down −z, +y up (where head space keeps it). */
@@ -1074,53 +1209,148 @@ function kRate(p: AudioParam): AudioParam {
   return p
 }
 
-/** A dead-banded AudioParam: skips automation events that would not be heard, never schedules unrepresentable values. */
+/**
+ * A filter worked out once a block: all four of its parameters k-rate, since one left as it comes has Chromium work
+ * the filter's coefficients out for every sample while any of them moves.
+ */
+function filterOn(ctx: AudioContext): BiquadFilterNode {
+  const f = ctx.createBiquadFilter()
+  for (const p of [f.frequency, f.detune, f.Q, f.gain] as (AudioParam | undefined)[]) if (p) kRate(p)
+  return f
+}
+
+/**
+ * The control pass under way, as its glides need to know it: how long passes take to come round (`gap`, s), whether that
+ * is `slow` (PACE.quick), and how far ahead of it a line is drawn (`lead`, s). Set as a pass begins and cleared as it
+ * ends (one pass runs at a time, whoever's): a glide asked for from anywhere else goes as it always did.
+ */
+const PASS = { gap: 0, lead: 0, slow: false }
+
+/**
+ * An AudioParam that follows the city. It has a dead band (no automation event for a change nobody would hear) and
+ * never schedules a value Web Audio cannot hold.
+ *
+ * A glide closes in on its value: fast at first, then slower, and there. Passes that come round faster than that make
+ * one smooth movement of many glides. Passes that come round slower (PACE) would make a stair of them, a rush and a
+ * wait at every pass, in every place, level and rev at once: a city that stutters along with its picture. There a
+ * value goes in a straight line instead, which arrives no sooner than the next pass is due, and the next line starts
+ * where this one ends: the ear is given the way between two passes that the eye is not.
+ *
+ * A place (`straight`) goes in lines at every pace. Chromium works a glide on a k-rate parameter out step by step, one
+ * step each time the value is read, and a block reads the listener's once for every panner: the listener would run ahead
+ * of the panners, and the more of them there are the further. Where a line stands is a matter of the time alone, so the
+ * listener and every sound keep the distances they were given.
+ */
 class Knob {
   readonly param: AudioParam
+  /** Where the value is bound for (NaN: not known). */
   private last = Number.NaN
   private readonly eps: number
   private readonly rel: number
+  private readonly straight: boolean
+  /**
+   * The way there: from `a` at `t` in a line to `due`, or, with a `tau`, closing in from `t` on. Nothing is scheduled
+   * before `due`, so while a line is under way the next movement starts at its end; `pa` at `pt` is where the one
+   * under way until `t` began.
+   */
+  private a = Number.NaN
+  private t = -Infinity
+  private due = -Infinity
+  private tau = 0
+  private pa = Number.NaN
+  private pt = -Infinity
 
-  constructor(param: AudioParam, eps: number, rel = 0) {
+  constructor(param: AudioParam, eps: number, rel = 0, straight = false) {
     this.param = param
     this.eps = eps
     this.rel = rel
+    this.straight = straight
+  }
+
+  /** The value at time `x` (NaN where nobody knows: after a burst, or before the first value). */
+  private at(x: number): number {
+    if (x < this.t) return x <= this.pt ? this.pa : this.pa + ((this.a - this.pa) * (x - this.pt)) / (this.t - this.pt)
+    if (this.tau > 0) {
+      const left = Math.exp((this.t - x) / this.tau)
+      return left < 1e-3 ? this.last : this.last + (this.a - this.last) * left
+    }
+    return x >= this.due ? this.last : this.a + ((this.last - this.a) * (x - this.t)) / (this.due - this.t)
+  }
+
+  /** The value sets off from `a` at `from` for `v`: in a line to `due`, or closing in with `tau`. */
+  private go(a: number, from: number, v: number, due: number, tau: number): void {
+    this.pa = this.a; this.pt = this.t
+    this.a = a; this.t = from; this.last = v; this.due = due; this.tau = tau
   }
 
   glide(v: number, now: number, tau: number): void {
     if (!representable(v) || Math.abs(v - this.last) <= this.eps + this.rel * Math.abs(v)) return
-    this.last = v
+    const from = Math.max(now, this.due), a = this.at(from)
+    if (PASS.lead > 0 && (this.straight || (PASS.slow && tau < PACE.drawn * PASS.gap)) && a === a) {
+      const due = Math.max(now + PASS.lead, from + PACE.least)
+      if (from === now) this.param.setValueAtTime(a, now)
+      this.param.linearRampToValueAtTime(v, due)
+      this.go(a, from, v, due, 0)
+    } else {
+      this.param.setTargetAtTime(v, from, tau)
+      this.go(a, from, v, from, tau)
+    }
+  }
+
+  /** A glide no later pass follows up (a voice let go of, a switch thrown): it starts now, whatever line was under way. */
+  fade(v: number, now: number, tau: number): void {
+    const drawn = this.due > now
+    if (!representable(v) || (!drawn && Math.abs(v - this.last) <= this.eps + this.rel * Math.abs(v))) return
+    const a = this.at(now)
+    if (drawn) this.hold(a, now)
     this.param.setTargetAtTime(v, now, tau)
+    this.go(a, now, v, now, tau)
+  }
+
+  /** Calls off everything still to come, and leaves the value at `a`, where it has got to. */
+  private hold(a: number, now: number): void {
+    this.param.cancelScheduledValues(now)
+    if (a === a) this.param.setValueAtTime(a, now)
   }
 
   jump(v: number, now: number): void {
     if (!representable(v)) return
-    this.last = v
     this.param.cancelScheduledValues(now)
     this.param.setValueAtTime(v, now)
+    this.settle(v, now)
   }
 
   /** As jump(), but in a few `tau` instead of in no time: whatever was scheduled is called off, and the value goes over. */
   snap(v: number, now: number, tau: number): void {
     if (!representable(v)) return
-    this.last = v
-    this.param.cancelScheduledValues(now)
+    const a = this.at(now)
+    if (this.due > now) this.hold(a, now)
+    else this.param.cancelScheduledValues(now)
     this.param.setTargetAtTime(v, now, tau)
+    this.go(a, now, v, now, tau)
   }
 
   /** A burst: at `when` the value steps to `v`, then dies away with `tau`. The next glide or jump is always sent. */
   strike(v: number, when: number, tau: number): void {
     if (!representable(v)) return
-    this.last = Number.NaN
     this.param.setValueAtTime(v, when)
     this.param.setTargetAtTime(0, when + 0.002, tau)
+    this.settle(Number.NaN, -Infinity)
   }
 
   /** Calls off every burst still to come and lets what sounds die away with `tau`. */
   hush(now: number, tau: number): void {
-    this.last = 0
     this.param.cancelScheduledValues(now)
     this.param.setTargetAtTime(0, now, tau)
+    this.settle(0, now)
+  }
+
+  /** The value stands at `v` from `now` on (NaN: nobody knows where it is). */
+  private settle(v: number, now: number): void {
+    this.a = this.last = this.pa = v
+    this.t = this.pt = now
+    this.due = now
+    this.tau = 0
   }
 }
 
@@ -1152,7 +1382,7 @@ const SHARES = new Float32Array(SPEAKERS.channels)
 class Spatial {
   readonly node: AudioNode
   readonly out: AudioNode
-  readonly hrtf: boolean
+  hrtf: boolean
   private readonly panner: PannerNode | null
   private readonly px: Knob | null
   private readonly py: Knob | null
@@ -1206,9 +1436,21 @@ class Spatial {
     this.shares = null
     this.hrtf = p.panningModel === 'HRTF'
     const params = typeof (p as Partial<PannerNode>).positionX === 'object'
-    this.px = params ? new Knob(kRate(p.positionX), 0.01) : null
-    this.py = params ? new Knob(kRate(p.positionY), 0.01) : null
-    this.pz = params ? new Knob(kRate(p.positionZ), 0.01) : null
+    this.px = params ? new Knob(kRate(p.positionX), 0.01, 0, true) : null
+    this.py = params ? new Knob(kRate(p.positionY), 0.01, 0, true) : null
+    this.pz = params ? new Knob(kRate(p.positionZ), 0.01, 0, true) : null
+    // Which way the source faces never changes (these are points, not horns), but its three parameters are a-rate as
+    // they come, and one a-rate parameter is enough for Chromium to work the whole panner out again for every sample
+    // while anything moves (panner_handler.cc, IsAudioRate over all six): some seven times the work of an HRTF panner
+    // and seventeen of an equal-power one, measured, and more than a phone's audio thread has to give.
+    for (const facing of [p.orientationX, p.orientationY, p.orientationZ] as (AudioParam | undefined)[]) if (facing) kRate(facing)
+  }
+
+  /** From now on weighed left against right instead of heard through a head's own filtering (a fraction of the work). */
+  flatten(): void {
+    if (!this.panner || !this.hrtf) return
+    try { this.panner.panningModel = 'equalpower' } catch { return }
+    this.hrtf = false
   }
 
   /** World coordinates in; in head space they are taken relative to the head before they reach the node. */
@@ -1360,6 +1602,10 @@ interface CarVoice {
   scale: number
   /** Its reverb send (null without a convolver). */
   send: Knob | null
+  /** The voice's one way out, what it joins (the bus, and the reverb send), and whether it is joined (plug()). */
+  out: AudioNode
+  joins: readonly AudioNode[]
+  plugged: boolean
   /** Where the voice last sounded, for its captions. */
   x: number
   z: number
@@ -1373,6 +1619,9 @@ interface CarVoice {
 
 interface Bed {
   pan: Spatial
+  /** Where it stands from the listener, m east and south (NaN: not placed yet): it walks and drives along with them. */
+  dx: number
+  dz: number
   input: GainNode
   gain: Knob
   /** Started once the babble buffer has finished rendering. */
@@ -1470,8 +1719,19 @@ interface Reverb {
   cues: Knob
 }
 
+/** A surround output's leveller (levelledSix): the gain all six pass, and the node whose reading it follows. */
+interface Ride {
+  gain: Knob
+  ear: DynamicsCompressorNode
+}
+
 interface Graph {
+  /** The volume and the switch, last before the limiter: what the operator turns down is what they hear, whatever the leveller does. */
   master: Knob
+  /** The city's own level under a voice (ASIDE): everything in the street and the cabin passes it, no voice does. */
+  aside: Knob
+  /** Null on two channels, whose leveller stands in the way itself. */
+  ride: Ride | null
   cabin: Knob
   /** The shared bus every panner joins (the cabin low-pass); peers attach to it later. */
   bus: AudioNode
@@ -1479,12 +1739,10 @@ interface Graph {
   /** What leaves for the output: the limiter, or a surround output's six channels (`six`) with a limiter a pair. */
   exit: AudioNode
   six: boolean
-  /** The master's make-up gain: MASTER_TRIM, and LEVEL.six times it on six speakers, which have no leveller. */
-  trim: number
   /** The meter at the exit (level()), where the browser has an AnalyserNode. */
   meter: AnalyserNode | null
-  /** The master's node itself: the sound check's beep joins it as the chime does (beep()). */
-  mix: GainNode
+  /** What is said to the operator joins here, past the cabin, the leveller and the city's stepping aside: voices, cues, the chime, the sound check's beep. */
+  near: GainNode
   air: Air[]
   voices: CarVoice[]
   /** Each powertrain's three waves (engine, exhaust, whine); a motor has no exhaust (null: the oscillator keeps its last, at no level). */
@@ -1538,7 +1796,8 @@ export class Soundscape {
   /**
    * The frame every sound is placed against, or null: world coordinates go to the panners and the context's listener
    * is the head. Head space (SoundscapeOptions) has one for good (`spaceHead`); a surround output has one in either
-   * space for as long as its graph stands (build()), since its speakers stand round the head, not round the city.
+   * space for as long as its graph stands (build()), since its speakers stand round the head, not round the city, and
+   * so has a browser whose listener cannot be moved smoothly.
    */
   private head: HeadFrame | null
   private readonly spaceHead: HeadFrame | null
@@ -1546,6 +1805,21 @@ export class Soundscape {
   private want: 'auto' | 'stereo' = 'auto'
   /** The kind of output asked of the browser when the context is made (setOutputKind; speakers.ts outputKind). */
   private kind: OutputKind = 'quick'
+  /** How much of itself the city sounds with: an entry of GRADES, set before the start (setGrade) and only ever lightened after it (keepUp). */
+  private grade = 0
+  /** The sound's clock against the wall's; until when lost sound counts for nothing; and how many windows running lost too much. */
+  private readonly pulse = new SoundClock()
+  private calm = 0
+  private strikes = 0
+  /** When the last control pass was, and how long they take to come round (PACE), s. */
+  private passAt = Number.NaN
+  private gap = 0
+  /** Who the city makes room for (makeRoom), and until when it does so after the last of them. */
+  private readonly talkers = new Set<string>()
+  private hushedUntil = -Infinity
+  /** How much of itself the city gives beside them (ASIDE), 1 with nobody talking; and whether a microphone hears it (setOverheard). */
+  private given = 1
+  private overheard = false
   /** The shared context this soundscape holds (SoundscapeOptions.context), released at teardown; null: a context of its own. */
   private readonly share: AudioContextShare | null
   private held = false
@@ -1628,21 +1902,85 @@ export class Soundscape {
 
   update(f: AudioFrame): void {
     const ctx = this.ctx, g = this.graph
-    if (!ctx || !g || !this.enabled || ctx.state !== 'running') return
+    if (!ctx || !g || !this.enabled || ctx.state !== 'running') { this.pulse.rest(); return }
     this.pending += f.dt > 0 ? f.dt : 0
     if (this.pending < CONTROL_INTERVAL) return
-    const dt = Math.min(this.pending, 0.1)
+    const dt = Math.min(this.pending, PACE.step)
     this.pending = 0
     // Sound is never worth the frame: an audio stack that throws is switched off for good instead.
-    try { this.control(f, ctx, g, dt) } catch (e) { this.fail(e) }
+    try { this.control(f, ctx, g, dt) } catch (e) { this.fail(e) } finally { PASS.gap = PASS.lead = 0; PASS.slow = false }
+  }
+
+  /**
+   * The moment this pass sets the sound for, on the sound's clock, and how the pass's glides go (PASS): what the page
+   * says of the time between two frames is not asked, since it is cut short on a slow page, where it matters.
+   */
+  private beat(ctx: AudioContext): number {
+    const bite = seconds((ctx as { baseLatency?: unknown }).baseLatency)
+    const now = this.pulse.read(ctx.currentTime, performance.now() / 1000, bite, gapsOf(ctx)?.seconds)
+    const wait = now - this.passAt
+    this.passAt = now
+    if (wait > 0) this.gap = Math.max(Math.min(wait, PACE.most), this.gap + (wait - this.gap) * PACE.ease)
+    PASS.gap = this.gap
+    PASS.slow = this.gap > PACE.quick
+    PASS.lead = Math.min(PACE.most, this.gap * PACE.reach + bite)
+    return now
+  }
+
+  /** Makes the sound lighter where the device keeps losing some of it (WATCH, GRADES). */
+  private keepUp(g: Graph, now: number): void {
+    const { lost, woke } = this.pulse
+    if (woke) { this.calm = now + WATCH.grace; this.strikes = 0 }
+    if (lost < 0) return
+    this.strikes = now >= this.calm && lost >= WATCH.lost ? this.strikes + 1 : 0
+    if (this.strikes >= WATCH.times && this.grade < GRADES.length - 1) this.lighten(g, this.grade + 1, now)
+  }
+
+  /**
+   * The graph as it stands made as light as `grade` asks: the cars past its voices are let go as any car is that has
+   * gone out of earshot (control()), the crowd's beds past its own fade out for good, the walls stop answering, the
+   * room is swapped for a short one or closed (reverberate()), and the panners stop filtering as a head does.
+   */
+  private lighten(g: Graph, grade: number, now: number): void {
+    this.grade = grade
+    this.strikes = 0
+    this.calm = now + WATCH.grace
+    const r = GRADES[grade]
+    this.slots.fill(-1, Math.min(r.voices, this.slots.length))
+    for (const b of g.beds.splice(r.beds)) {
+      b.gain.fade(0, now, VOICE.fade * 2)
+      if (b.source) stopQuietly(b.source, now + VOICE.fade * 12)
+    }
+    if (!r.echoes) for (const v of g.voices) {
+      v.echoIn?.disconnect()
+      v.echoes = null
+      v.echoIn = null
+    }
+    if (r.tail === 0 && g.reverb) g.reverb.refused = true
+    if (this.flat) {
+      for (const v of g.voices) { v.pan.flatten(); v.tail.flatten() }
+      for (const b of g.beds) b.pan.flatten()
+      g.tonePan.flatten()
+      for (const c of g.cues) c.pan.flatten()
+      g.speech.pan.flatten()
+      for (const p of g.peers.values()) p.pan.flatten()
+      g.hrtf = false
+    }
+  }
+
+  /** Whether sounds are only weighed left against right: on the least there is, and on a small speaker that must go light, which could not play a head's filtering anyway. */
+  private get flat(): boolean {
+    return this.grade === GRADES.length - 1 || (this.grade > 0 && this.small)
   }
 
   /** One control pass: listener, room, car voices, murmur beds, walk tones, speech and peers; their captions. */
   private control(f: AudioFrame, ctx: AudioContext, g: Graph, dt: number): void {
     const L = f.listener
     if (!Number.isFinite(L.x + L.y + L.z + L.yaw + L.pitch)) return
-    const now = ctx.currentTime
+    const was = this.passAt, now = this.beat(ctx)
+    if (now > was) dt = Math.min(Math.max(dt, now - was), PACE.step)
     this.lastTime = now
+    this.keepUp(g, now)
     if (g.babbleJob) this.renderBabbleStep(ctx, g, now)
     this.listen(g, ctx, L.x, L.y, L.z, L.yaw, L.pitch, now)
     this.room = f.room
@@ -1660,6 +1998,16 @@ export class Soundscape {
     }
     const interior = f.interior && player >= 0
     g.cabin.glide(interior ? CABIN.cutoff : CABIN.open, now, 0.12)
+    if (g.ride) g.ride.gain.glide(LEVEL.six * 10 ** (g.ride.ear.reduction / 20), now, LEVEL.attack)
+    // Room for whoever speaks: the city steps back while they do, and comes back once they have been quiet for a moment.
+    if (g.speech.source || this.talkers.size > 0) {
+      this.hushedUntil = now + ASIDE.hold
+      this.given = interior ? ASIDE.cabin : ASIDE.street
+      g.aside.fade(this.given, now, ASIDE.down)
+    } else if (now >= this.hushedUntil) {
+      this.given = this.overheard ? Math.min(1, this.given * 10 ** ((ASIDE.slow * dt) / 20)) : 1
+      g.aside.glide(this.given, now, ASIDE.back)
+    }
     if (interior !== this.cabinOn) {
       this.cabinOn = interior
       this.emit('cabin', interior ? 'start' : 'stop', 0, Number.NaN, Number.NaN, now)
@@ -1681,7 +2029,8 @@ export class Soundscape {
       }
       this.spent[i] = on === 0 && now - this.turnedAt[i] > STARTER.runDown + STARTER.leave ? 1 : 0
     }
-    assignVoices(cars, L.x, L.z, dt, this.slots, this.age, this.spent)
+    const most = Math.min(g.voices.length, GRADES[this.grade].voices)
+    assignVoices(cars, L.x, L.z, dt, most < this.slots.length ? this.slots.subarray(0, most) : this.slots, this.age, this.spent)
     for (let j = 0; j < g.voices.length; j++) {
       const v = g.voices[j]
       const next = this.slots[j]
@@ -1690,14 +2039,18 @@ export class Soundscape {
         else if (!v.fading) {
           v.fading = true
           v.switchAt = now + VOICE.fade * 6
-          for (const k of gainsOf(v)) k.glide(0, now, VOICE.fade)
+          for (const k of gainsOf(v)) k.fade(0, now, VOICE.fade)
           // A crackle's later bangs, or a door's thud, are still to come: they belong to the car the voice is leaving.
           v.popGain.hush(now, VOICE.fade)
           v.airGain.hush(now, VOICE.fade)
           this.silenceVoice(v, now)
         } else if (now >= v.switchAt) this.attach(v, next, cars, now, L.x, L.z, lvx, lvz)
       } else if (v.fading) v.fading = false
-      if (v.car < 0 || v.fading || v.car >= cars.length) { v.send?.glide(0, now, REVERB.glide); continue }
+      if (v.car < 0 || v.fading || v.car >= cars.length) {
+        v.send?.glide(0, now, REVERB.glide)
+        if (v.car < 0) this.plug(v, false)
+        continue
+      }
 
       const c = cars[v.car]
       const train = v.train, electric = train.fuel === 'electric'
@@ -1849,9 +2202,13 @@ export class Soundscape {
     const level = murmurLevel(f.crowd.near, f.crowd.waiting, f.crowd.crossing, f.daylight)
     this.murmur = level * MURMUR.level * outside
     murmurLayout(L.x, L.z, this.layout)
+    // The beds keep up with the listener, and are eased over to the next street's sidewalks when that is the nearer one.
+    const over = 1 - Math.exp(-dt / MURMUR.over)
     for (let i = 0; i < g.beds.length; i++) {
-      const b = g.beds[i]
-      b.pan.place(this.layout[i * 2], MURMUR.height, this.layout[i * 2 + 1], now, 0.3)
+      const b = g.beds[i], dx = this.layout[i * 2] - L.x, dz = this.layout[i * 2 + 1] - L.z
+      b.dx = b.dx === b.dx ? b.dx + (dx - b.dx) * over : dx
+      b.dz = b.dz === b.dz ? b.dz + (dz - b.dz) * over : dz
+      b.pan.place(L.x + b.dx, MURMUR.height, L.z + b.dz, now, 0.03)
       b.gain.glide(this.murmur * murmurSwell(now, i), now, 0.4)
     }
     rv?.beds.glide(wet * eavesdrop(MURMUR.spread, 0).reverbSend, now, REVERB.glide)
@@ -1861,7 +2218,7 @@ export class Soundscape {
     const airNow = airLevel(f.daylight) * AIR.level * outside
     for (let i = 0; i < g.air.length; i++) {
       const a = g.air[i]
-      a.pan.place(L.x + (i % 2 === 0 ? AIR.distance : -AIR.distance), L.y, L.z, now, 0.3)
+      a.pan.place(L.x + (i % 2 === 0 ? AIR.distance : -AIR.distance), L.y, L.z, now, 0.03)
       a.gain.glide(airNow, now, AIR.glide)
     }
 
@@ -1874,7 +2231,7 @@ export class Soundscape {
     if (rv) {
       let nearest = Number.NaN
       for (const c of g.cues) if (c.source && c.until > now) { const d = Math.hypot(c.x - L.x, c.z - L.z); if (!(d >= nearest)) nearest = d }
-      if (Number.isFinite(nearest)) rv.cues.glide(wet * eavesdrop(nearest, 0).reverbSend, now, REVERB.glide)
+      if (Number.isFinite(nearest)) rv.cues.glide(wet * eavesdrop(nearest, 0).reverbSend * SPEECH.wet, now, REVERB.glide)
     }
     // The voice stays at the speaker's head as they walk (where they were last seen, if a reading is missing), muffled
     // by the walls between them and the listener, fainter still from another room, wetter with distance.
@@ -1883,10 +2240,11 @@ export class Soundscape {
     if (s.source && sp && Number.isFinite(sp.x + sp.z)) {
       s.pan.place(sp.x, SPEECH.height, sp.z, now, SPEECH.follow)
       const walls = sp.walls ?? 0
-      const m = eavesdrop(Math.hypot(sp.x - L.x, sp.z - L.z), walls, f.room, sp.room)
+      const away = Math.hypot(sp.x - L.x, sp.z - L.z)
+      const m = throughGlass(eavesdrop(away, walls, f.room, sp.room), interior, away)
       s.cut.glide(m.cutoff, now, OCCLUSION.glide)
       s.level.glide(SPEECH.level * m.gain, now, OCCLUSION.glide)
-      s.send?.glide(wet * m.reverbSend, now, REVERB.glide)
+      s.send?.glide(wet * m.reverbSend * SPEECH.wet, now, REVERB.glide)
       const muffled = walls >= 1
       const moved = Math.hypot(sp.x - s.x, sp.z - s.z) > 0.5
       if (moved || muffled !== s.muffled || now - s.captionAt >= CAPTION_REFRESH) {
@@ -1903,7 +2261,7 @@ export class Soundscape {
         peer.captionAt = now
         this.emit('peer', 'start', peer.id, peer.x, peer.z, now, { label: peer.label, agent: peer.id })
       }
-      peer.send?.glide(peer.live ? wet * eavesdrop(Math.hypot(peer.x - L.x, peer.z - L.z), 0).reverbSend : 0, now, REVERB.glide)
+      peer.send?.glide(peer.live ? wet * eavesdrop(Math.hypot(peer.x - L.x, peer.z - L.z), 0).reverbSend * SPEECH.wet : 0, now, REVERB.glide)
     }
     for (let i = g.fading.length - 1; i >= 0; i--) {
       if (now >= g.fading[i].detachAt) { releasePeer(g.fading[i]); g.fading.splice(i, 1) }
@@ -1916,7 +2274,9 @@ export class Soundscape {
    */
   private reverberate(rv: Reverb, ctx: AudioContext, room: Room | undefined, now: number): void {
     if (!room || rv.refused) return
-    const key = roomKey(room)
+    const { tail, channels } = GRADES[this.grade]
+    // A lighter grade's rooms are other rooms: a sound made lighter as it plays changes over as from street to street.
+    const key = this.grade > 0 ? `${roomKey(room)} ${tail}` : roomKey(room)
     if (key === rv.key) { rv.pendingKey = null; return }
     if (rv.key !== '') {
       if (rv.pendingKey !== key) { rv.pendingKey = key; rv.swapAt = now + REVERB.swap; return }
@@ -1925,7 +2285,7 @@ export class Soundscape {
     let buffer = rv.cache.get(key)
     if (!buffer) {
       if (rv.cache.size >= REVERB.cache) rv.cache.clear()
-      const rt60 = sabineRt60(room)
+      const rt60 = Math.min(sabineRt60(room), tail)
       // A convolver takes an impulse at its context's own rate and no other (it refuses the rest outright, where a
       // looped source would resample), so the tail is rendered at that rate and not at the synthesis rate.
       const rate = ctx.sampleRate
@@ -1935,6 +2295,7 @@ export class Soundscape {
     }
     // An impulse the convolver will not take costs the room, never the sound: a throw here used to end the whole pass.
     try { rv.convolver.buffer = buffer } catch { rv.refused = true; return }
+    narrow(rv.convolver, channels)
     rv.key = key
     rv.pendingKey = null
   }
@@ -2002,6 +2363,18 @@ export class Soundscape {
     v.airGain.strike(kind.level * level, when, kind.tau)
   }
 
+  /**
+   * A voice joined to the graph, or taken out of it. One with no car is out: a browser works a source out for as long
+   * as something is there to take it, silent or not, and a street has most of its voices waiting most of the time.
+   * What is out stands still, and goes on from there.
+   */
+  private plug(v: CarVoice, on: boolean): void {
+    if (v.plugged === on) return
+    v.plugged = on
+    if (on) for (const to of v.joins) v.out.connect(to)
+    else v.out.disconnect()
+  }
+
   /** Ends a car voice's captions (released, fading, or become the driven car). */
   private silenceVoice(v: CarVoice, now: number): void {
     if (v.word !== '' && v.word !== 'own') this.emit('engine', 'stop', v.car, v.x, v.z, now)
@@ -2055,7 +2428,7 @@ export class Soundscape {
   /** The clock every onSound event's `t` is on (the audio context's time, s); held where it stopped once the context is gone. */
   get clock(): number {
     const ctx = this.ctx
-    if (ctx && ctx.state !== 'closed') this.lastTime = ctx.currentTime
+    if (ctx && ctx.state !== 'closed') this.lastTime = Math.max(this.lastTime, ctx.currentTime)
     return this.lastTime
   }
 
@@ -2077,6 +2450,39 @@ export class Soundscape {
     this.kind = kind === 'steady' ? 'steady' : 'quick'
   }
 
+  /**
+   * How much of itself the city sounds with from the start (GRADES; speakers.ts soundGrade says what a device is given).
+   * Read when the graph is built, at the first gesture: after that only the sound itself makes itself lighter (keepUp).
+   */
+  setGrade(grade: SoundGrade): void {
+    if (this.graph) return
+    this.grade = Math.max(0, GRADES.findIndex((r) => r.word === grade))
+  }
+
+  /** The grade the city sounds with now (GRADES): what it was given, or lighter if the device lost sound (WATCH). */
+  get graded(): SoundGrade {
+    return GRADES[this.grade].word
+  }
+
+  /**
+   * The city steps aside (ASIDE) for as long as anybody `who` has turned on is still on: a voice that does not come
+   * through here (the browser's own speech), or the operator, talking. A voice that does (speak()) needs no word. It
+   * comes back a moment after the last of them, so a pause between two sentences does not swing it to and fro.
+   */
+  makeRoom(who: string, on: boolean): void {
+    if (on) this.talkers.add(who)
+    else this.talkers.delete(who)
+  }
+
+  /**
+   * Whether an open microphone hears the city from this device's own loudspeaker, with no echo canceller to take it
+   * out again (microphone.ts Microphone.echoOff). While one does, the city comes back after a voice slowly enough not
+   * to be taken for one (ASIDE.slow).
+   */
+  setOverheard(on: boolean): void {
+    this.overheard = on
+  }
+
   /** The channels the graph plays through: 6 on a surround output, else 2 (as before the first gesture). */
   get speakers(): 2 | 6 {
     return this.graph?.six ? 6 : 2
@@ -2087,7 +2493,7 @@ export class Soundscape {
     const ctx = this.ctx, g = this.graph
     if (!ctx || !g || ctx.state === 'closed') return
     const now = ctx.currentTime
-    g.master.glide(on ? volumeToGain(this.volume) * g.trim : 0, now, 0.05)
+    g.master.glide(on ? volumeToGain(this.volume) * MASTER_TRIM : 0, now, 0.05)
     clearTimeout(this.suspendTimer)
     this.suspendTimer = undefined
     if (on) {
@@ -2102,7 +2508,7 @@ export class Soundscape {
   setVolume(v: number): void {
     this.volume = clamp01(Number.isFinite(v) ? v : 0)
     const ctx = this.ctx, g = this.graph
-    if (ctx && g && this.enabled) g.master.glide(volumeToGain(this.volume) * g.trim, ctx.currentTime, 0.05)
+    if (ctx && g && this.enabled) g.master.glide(volumeToGain(this.volume) * MASTER_TRIM, ctx.currentTime, 0.05)
   }
 
   /**
@@ -2230,9 +2636,9 @@ export class Soundscape {
       const had = g.peers.get(id)
       if (had) this.detachPeer(g, had)
       const source = ctx.createMediaStreamSource(stream)
-      const pan = new Spatial(ctx, SPEECH.refDistance, SPEECH.rolloff, this.head)
-      pan.out.connect(g.bus)
-      const wall = ctx.createBiquadFilter()
+      const pan = new Spatial(ctx, SPEECH.refDistance, SPEECH.rolloff, this.head, this.flat ? 'equalpower' : 'HRTF')
+      pan.out.connect(g.near)
+      const wall = filterOn(ctx)
       wall.type = 'lowpass'
       wall.Q.value = 0.7
       wall.frequency.value = OCCLUSION.open
@@ -2266,7 +2672,8 @@ export class Soundscape {
   private movePeer(peer: Peer, x: number, z: number, walls: number, room: Room | undefined, now: number, tau: number): void {
     if (peer.detachAt < Infinity) return
     const L = this.listenerAt
-    const m = eavesdrop(Math.hypot(x - L[0], z - L[2]), walls, this.room, room)
+    const away = Math.hypot(x - L[0], z - L[2])
+    const m = throughGlass(eavesdrop(away, walls, this.room, room), this.cabinOn, away)
     const muffled = walls >= 1
     peer.pan.place(x, SPEECH.height, z, now, tau)
     if (!peer.live) {
@@ -2289,8 +2696,8 @@ export class Soundscape {
   private detachPeer(g: Graph, peer: Peer): void {
     g.peers.delete(peer.id)
     const now = this.clock
-    peer.level.glide(0, now, SPEECH.fade)
-    peer.send?.glide(0, now, SPEECH.fade)
+    peer.level.fade(0, now, SPEECH.fade)
+    peer.send?.fade(0, now, SPEECH.fade)
     peer.detachAt = now + SPEECH.fade * 6
     if (peer.live) this.emit('peer', 'stop', peer.id, peer.x, peer.z, now, { label: peer.label, agent: peer.id })
     peer.live = false
@@ -2337,7 +2744,7 @@ export class Soundscape {
     const now = ctx.currentTime
     this.hush(sp, now)
     sp.pan.jump(x, SPEECH.height, z, now)
-    const m = muffle(walls)
+    const m = throughGlass(muffle(walls), this.cabinOn, Math.hypot(x - this.listenerAt[0], z - this.listenerAt[2]))
     sp.cut.jump(m.cutoff, now)
     sp.level.jump(SPEECH.level * m.gain, now)
     sp.send?.jump(0, now)
@@ -2437,7 +2844,8 @@ export class Soundscape {
   /**
    * What the sound says of itself, for the sound check's report (soundCheck.ts): the state, the output's own word for
    * its state (a browser has more than this file's three: a phone can interrupt an output), its rate, delays and
-   * clock, the switch and the volume, the voicing, the level, and why the stack was released if it was.
+   * clock, the switch and the volume, the voicing, the level, the gaps it has had (a sound that costs more than the
+   * device has breaks off and comes back), and why the stack was released if it was.
    */
   probe(): CityFacts {
     const ctx = this.ctx, g = this.graph
@@ -2461,13 +2869,15 @@ export class Soundscape {
       voices: st.voices,
       failure: this.failure,
       level: this.level(),
+      grade: this.graded,
+      gaps: gapsOf(ctx),
     }
   }
 
   /**
-   * The sound check's beep (soundCheck.ts beepSamples) through the city's own mixer: it joins the master as the chime
-   * does, so the switch, the volume, the leveller and the limiter apply, and it leaves by the output everything else
-   * leaves by. False where nothing can sound (no gesture yet, switched off, the output asleep).
+   * The sound check's beep (soundCheck.ts beepSamples) through the city's own mixer: it joins what is said to the
+   * operator as the chime does, so the switch, the volume and the limiter apply, and it leaves by the output everything
+   * else leaves by. False where nothing can sound (no gesture yet, switched off, the output asleep).
    */
   beep(): boolean {
     const ctx = this.ctx, g = this.graph
@@ -2481,7 +2891,7 @@ export class Soundscape {
       const gain = ctx.createGain()
       gain.gain.value = BEEP.city
       src.connect(gain)
-      gain.connect(g.mix)
+      gain.connect(g.near)
       src.onended = () => { src.disconnect(); gain.disconnect() }
       src.start(ctx.currentTime + 0.01)
       return true
@@ -2560,7 +2970,7 @@ export class Soundscape {
       for (const p of g.fading) releasePeer(p)
       g.fading.length = 0
       // A shared context lives on for the other players: this graph leaves it instead.
-      if (this.held) try { g.exit.disconnect() } catch { /* already gone */ }
+      if (this.held) try { g.exit.disconnect(); g.ride?.ear.disconnect() } catch { /* already gone */ }
     }
     if (this.held && this.share) {
       this.held = false
@@ -2572,10 +2982,16 @@ export class Soundscape {
 
   private build(ctx: AudioContext): Graph {
     const now = ctx.currentTime
+    const grade = GRADES[this.grade]
     // Six speakers where the output has them and two were not asked for (speakers.ts); a host's own output node is two
     // channels, as ever. Their sounds are placed against the head in either space: the speakers stand round it.
     const six = !this.output && surroundOutput(ctx, this.want)
-    this.head = this.spaceHead ?? (six ? { on: false, cut: false, ring: true, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null)
+    // And so they are where the listener cannot be moved smoothly (Firefox gives it no AudioParams, only a call that
+    // sets it at once): the whole city would step with the picture, a jolt at every frame drawn. Its panners' own places
+    // move smoothly there as anywhere, so the listener stays where it is and they are given how each sound stands to it.
+    const l = ctx.listener
+    const moves = typeof (l as Partial<AudioListener>).positionX === 'object'
+    this.head = this.spaceHead ?? (six || !moves ? { on: false, cut: false, ring: six, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null)
     if (this.head) this.head.ring = six
     // A gentle safety limiter; its time constants stay at the defaults (3 ms in, 250 ms out).
     const limit = (): DynamicsCompressorNode => {
@@ -2587,11 +3003,29 @@ export class Soundscape {
     }
     const limiter = limit()
     if (!six) limiter.connect(this.output ?? ctx.destination)
-    const trim = six ? MASTER_TRIM * LEVEL.six : MASTER_TRIM
     const master = ctx.createGain()
-    master.gain.value = this.enabled ? volumeToGain(this.volume) * trim : 0
-    if (!six) leveller(ctx, master, limiter, this.small)
+    master.gain.value = this.enabled ? volumeToGain(this.volume) * MASTER_TRIM : 0
+    if (!six) master.connect(limiter)
     const exit: AudioNode = six ? sixWayOut(ctx, master, limiter, limit) : limiter
+    // Everything in the street and the cabin comes this way: the car's glass (its low-pass, open on foot), the
+    // leveller, and the step the city takes aside while somebody speaks, which starts from nothing: the first gesture
+    // brings the city up softly. The volume comes after them all.
+    const aside = ctx.createGain()
+    aside.gain.value = 0
+    aside.connect(master)
+    const cabin = filterOn(ctx)
+    cabin.type = 'lowpass'
+    cabin.frequency.value = CABIN.open
+    cabin.Q.value = 0.707
+    const ride = six ? levelledSix(ctx, cabin, aside) : null
+    if (!six) leveller(ctx, cabin, aside, this.small)
+    const bus: AudioNode = cabin
+    // What is said to the operator goes round it all: voices, the cues of who comes and what was marked, the chime.
+    // The volume and the limiter apply to them, and a small speaker's lift; the leveller, the cabin's low-pass and
+    // the city's stepping aside do not.
+    const near = ctx.createGain()
+    if (this.small) near.gain.value = LEVEL.small.near
+    near.connect(master)
     // The meter hears what the output is given. It runs on into the output through a gain of nothing: an engine that
     // only works the nodes on a path to the output works this one too.
     let meter: AnalyserNode | null = null
@@ -2609,17 +3043,11 @@ export class Soundscape {
     // on/off, the volume and the limiter apply while the car's low-pass and the street's room do not.
     const chimeGain = ctx.createGain()
     chimeGain.gain.value = CHIME.level
-    chimeGain.connect(master)
-    const cabin = ctx.createBiquadFilter()
-    cabin.type = 'lowpass'
-    cabin.frequency.value = CABIN.open
-    cabin.Q.value = 0.707
-    cabin.connect(master)
-    const bus: AudioNode = cabin
+    chimeGain.connect(near)
     // The room's reverberation, where the browser has a convolver: every group's send fans into it, and it returns to
     // the bus (muffled with everything else in the cabin). Without one the graph is exactly the dry graph.
     let convolver: ConvolverNode | null = null
-    if (typeof ctx.createConvolver === 'function') {
+    if (grade.tail > 0 && typeof ctx.createConvolver === 'function') {
       convolver = ctx.createConvolver()
       // The rendered impulse has unit energy: the sends alone set the wetness.
       try { convolver.normalize = false } catch { /* read-only in some engines: the tail is then a little louder */ }
@@ -2627,6 +3055,7 @@ export class Soundscape {
       else convolver.connect(bus)
     }
     const send = (from: AudioNode): Knob | null => (convolver ? sendFor(ctx, from, convolver) : null)
+    const model: PanningModelType = this.flat ? 'equalpower' : 'HRTF'
 
     const noise = ctx.createBuffer(1, SYNTH_RATE * 2, SYNTH_RATE)
     renderNoise(noise.getChannelData(0), 0x5eed)
@@ -2637,28 +3066,27 @@ export class Soundscape {
     renderDoor(SYNTH_RATE, door.getChannelData(0))
     let hrtf = true
     const voices: CarVoice[] = []
-    for (let j = 0; j < this.voiceCount; j++) {
+    for (let j = 0; j < Math.min(this.voiceCount, grade.voices); j++) {
       // Both of a car's places are heard through whatever stands between the car and the ear (BEHIND): one low-pass
       // and one level after the panners, open and at 1 for a car in plain view. The echo's send is taken after them:
       // what sets this street ringing is what got round the corner, not the car as it sounds in its own street.
-      const wall = ctx.createBiquadFilter()
+      const wall = filterOn(ctx)
       wall.type = 'lowpass'
       wall.frequency.value = BEHIND.open
       wall.Q.value = 0.707
       const wallGain = ctx.createGain()
       wall.connect(wallGain)
-      wallGain.connect(bus)
-      const pan = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
+      const pan = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head, model)
       hrtf &&= pan.hrtf
       pan.out.connect(wall)
-      const tail = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
+      const tail = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head, model)
       hrtf &&= tail.hrtf
       tail.out.connect(wall)
       // The echoes off the street's two facades (ECHO): everything the voice sounds, mixed once, through a delay line
       // a facade, each placed at the car's mirror image in its wall and heard through the same buildings as the car.
       // Their panners need no ear's detail: a wall is to one side or the other.
-      const echoIn = typeof ctx.createDelay === 'function' ? ctx.createGain() : null
-      const thin = echoIn ? ctx.createBiquadFilter() : null
+      const echoIn = grade.echoes && typeof ctx.createDelay === 'function' ? ctx.createGain() : null
+      const thin = echoIn ? filterOn(ctx) : null
       if (echoIn && thin) {
         thin.type = 'highpass'
         thin.frequency.value = ECHO.from
@@ -2679,7 +3107,7 @@ export class Soundscape {
       const osc = ctx.createOscillator()
       osc.setPeriodicWave(waves[first.id][0])
       osc.frequency.value = ENGINE.idleRpm * ENGINE.fundamental
-      const engineFilter = ctx.createBiquadFilter()
+      const engineFilter = filterOn(ctx)
       engineFilter.type = 'lowpass'
       engineFilter.Q.value = 0.9
       const engineGain = ctx.createGain()
@@ -2692,9 +3120,9 @@ export class Soundscape {
       const pipeOsc = ctx.createOscillator()
       pipeOsc.setPeriodicWave(waves[first.id][1]!)
       pipeOsc.frequency.value = ENGINE.idleRpm * ENGINE.fundamental
-      const formants = [ctx.createBiquadFilter(), ctx.createBiquadFilter()] as const
+      const formants = [filterOn(ctx), filterOn(ctx)] as const
       for (const f of formants) { f.type = 'peaking'; kRate(f.frequency) }
-      const pipeFilter = ctx.createBiquadFilter()
+      const pipeFilter = filterOn(ctx)
       pipeFilter.type = 'lowpass'
       pipeFilter.Q.value = 0.8
       const pipeNear = ctx.createGain(), pipeFar = ctx.createGain()
@@ -2710,7 +3138,7 @@ export class Soundscape {
       const hiss = ctx.createBufferSource()
       hiss.buffer = noise
       hiss.loop = true
-      const tyreFilter = ctx.createBiquadFilter()
+      const tyreFilter = filterOn(ctx)
       tyreFilter.type = 'bandpass'
       tyreFilter.Q.value = 0.6
       const tyreGain = ctx.createGain()
@@ -2719,7 +3147,7 @@ export class Soundscape {
       tyreFilter.connect(tyreGain)
       tyreGain.connect(pan.node)
       // Combustion's roughness: the same hiss through a band, its level riding the engine's own pulses.
-      const raspBand = ctx.createBiquadFilter()
+      const raspBand = filterOn(ctx)
       raspBand.type = 'bandpass'
       raspBand.Q.value = 0.9
       kRate(raspBand.frequency)
@@ -2739,7 +3167,7 @@ export class Soundscape {
       whineGain.gain.value = 0
       whineOsc.connect(whineGain)
       whineGain.connect(pan.node)
-      const squealFilter = ctx.createBiquadFilter()
+      const squealFilter = filterOn(ctx)
       squealFilter.type = 'bandpass'
       squealFilter.Q.value = TRAIN.squealQ
       const squealGain = ctx.createGain()
@@ -2749,7 +3177,7 @@ export class Soundscape {
       squealGain.connect(pan.node)
       // A crackle is a band of the noise let out at the tips for an instant, as loud as the pipe is and no quieter for
       // the engine having just come off its load; a sigh of air, or a door, is one more band, struck at the engine's place.
-      const popBand = ctx.createBiquadFilter()
+      const popBand = filterOn(ctx)
       popBand.type = 'bandpass'
       popBand.Q.value = TRAIN.popQ
       kRate(popBand.frequency)
@@ -2758,7 +3186,7 @@ export class Soundscape {
       hiss.connect(popBand)
       popBand.connect(popGain)
       popGain.connect(tail.node)
-      const airBand = ctx.createBiquadFilter()
+      const airBand = filterOn(ctx)
       airBand.type = 'bandpass'
       kRate(airBand.frequency)
       const airGain = ctx.createGain()
@@ -2771,6 +3199,8 @@ export class Soundscape {
       pipeOsc.start(now)
       whineOsc.start(now)
       hiss.start(now, (j * 0.37) % 2)
+      // A voice joins the bus and the room when it takes a car (plug()).
+      const wet = convolver ? sendInto(ctx, convolver) : null
       voices.push({
         pan, tail,
         freq: new Knob(kRate(osc.frequency), 0, 0.001),
@@ -2796,7 +3226,8 @@ export class Soundscape {
         pull: 0, rolled: 0, squeal: false, door: Number.NaN, cranked: false,
         sources: [osc, pipeOsc, whineOsc, hiss],
         car: -1, fading: false, switchAt: 0, gear: 0, speed: 0, accel: 0, scale: 1,
-        send: convolver ? sendFor(ctx, wallGain, convolver) : null, x: Number.NaN, z: Number.NaN, word: '', tyres: false, captionAt: -Infinity,
+        send: wet ? new Knob(wet.gain, 0.002) : null, out: wallGain, joins: wet ? [bus, wet] : [bus], plugged: false,
+        x: Number.NaN, z: Number.NaN, word: '', tyres: false, captionAt: -Infinity,
       })
     }
 
@@ -2805,15 +3236,15 @@ export class Soundscape {
     const beds: Bed[] = []
     const bedSend = convolver ? ctx.createGain() : null
     if (bedSend && convolver) { bedSend.gain.value = 0; bedSend.connect(convolver) }
-    for (let i = 0; i < this.bedCount; i++) {
-      const pan = new Spatial(ctx, MURMUR.refDistance, MURMUR.rolloff, this.head)
+    for (let i = 0; i < Math.min(this.bedCount, grade.beds); i++) {
+      const pan = new Spatial(ctx, MURMUR.refDistance, MURMUR.rolloff, this.head, model)
       hrtf &&= pan.hrtf
       pan.out.connect(bus)
       if (bedSend) pan.out.connect(bedSend)
       const input = ctx.createGain()
       input.gain.value = 0
       input.connect(pan.node)
-      beds.push({ pan, input, gain: new Knob(input.gain, 0.002), source: null })
+      beds.push({ pan, dx: Number.NaN, dz: Number.NaN, input, gain: new Knob(input.gain, 0.002), source: null })
     }
 
     // The city's air plays from the first moment, at a day's level until the first control pass says what hour it is:
@@ -2838,7 +3269,7 @@ export class Soundscape {
       return { pan, gain, source }
     })
 
-    const tonePan = new Spatial(ctx, APS.refDistance, APS.rolloff, this.head)
+    const tonePan = new Spatial(ctx, APS.refDistance, APS.rolloff, this.head, model)
     hrtf &&= tonePan.hrtf
     tonePan.out.connect(bus)
     const toneSend = send(tonePan.out)
@@ -2865,19 +3296,19 @@ export class Soundscape {
     const cueSend = convolver ? ctx.createGain() : null
     if (cueSend && convolver) { cueSend.gain.value = 0; cueSend.connect(convolver) }
     for (let i = 0; i < CUE.slots; i++) {
-      const pan = new Spatial(ctx, CUE.refDistance, CUE.rolloff, this.head)
+      const pan = new Spatial(ctx, CUE.refDistance, CUE.rolloff, this.head, model)
       hrtf &&= pan.hrtf
-      pan.out.connect(bus)
+      pan.out.connect(near)
       if (cueSend) pan.out.connect(cueSend)
       const gain = ctx.createGain()
       gain.connect(pan.node)
       cues.push({ pan, gain, source: null, until: -Infinity, kind: 'cue', x: Number.NaN, z: Number.NaN })
     }
 
-    const speechPan = new Spatial(ctx, SPEECH.refDistance, SPEECH.rolloff, this.head)
+    const speechPan = new Spatial(ctx, SPEECH.refDistance, SPEECH.rolloff, this.head, model)
     hrtf &&= speechPan.hrtf
-    speechPan.out.connect(bus)
-    const speechWall = ctx.createBiquadFilter()
+    speechPan.out.connect(near)
+    const speechWall = filterOn(ctx)
     speechWall.type = 'lowpass'
     speechWall.Q.value = 0.7
     speechWall.frequency.value = OCCLUSION.open
@@ -2895,15 +3326,13 @@ export class Soundscape {
       ? { convolver, key: '', pendingKey: null, swapAt: 0, refused: false, cache: new Map(), beds: new Knob(bedSend.gain, 0.002), tones: toneSend, cues: new Knob(cueSend.gain, 0.002) }
       : null
 
-    const l = ctx.listener
-    const params = typeof (l as Partial<AudioListener>).positionX === 'object'
-    const listener = params
-      ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
+    const listener = moves
+      ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001, 0, true))
       : null
     return {
-      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, trim, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
+      master: new Knob(master.gain, 0.0005), aside: new Knob(aside.gain, 0.002), ride, cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
-      mix: master,
+      near,
     }
   }
 
@@ -2947,31 +3376,18 @@ export class Soundscape {
       head.on = true
       return
     }
-    if (k) {
-      if (Number.isNaN(at[0])) { k[0].jump(x, now); k[1].jump(y, now); k[2].jump(z, now) }
-      else { k[0].glide(x, now, 0.03); k[1].glide(y, now, 0.03); k[2].glide(z, now, 0.03) }
-      // A glide between orientations 90° or more apart sweeps the forward vector through (or near) zero
-      // length, where the panners' azimuth is undefined: camera cuts (entering a car) jump instead.
-      const cut = !(b[0] * at[3] + b[1] * at[4] + b[2] * at[5] > 0)
-      for (let i = 0; i < 6; i++) {
-        if (cut) k[3 + i].jump(b[i], now)
-        else k[3 + i].glide(b[i], now, 0.012)
-        at[3 + i] = b[i]
-      }
-      at[0] = x; at[1] = y; at[2] = z
-      return
+    if (!k) return
+    if (Number.isNaN(at[0])) { k[0].jump(x, now); k[1].jump(y, now); k[2].jump(z, now) }
+    else { k[0].glide(x, now, 0.03); k[1].glide(y, now, 0.03); k[2].glide(z, now, 0.03) }
+    // A glide between orientations 90° or more apart sweeps the forward vector through (or near) zero
+    // length, where the panners' azimuth is undefined: camera cuts (entering a car) jump instead.
+    const cut = !(b[0] * at[3] + b[1] * at[4] + b[2] * at[5] > 0)
+    for (let i = 0; i < 6; i++) {
+      if (cut) k[3 + i].jump(b[i], now)
+      else k[3 + i].glide(b[i], now, 0.012)
+      at[3 + i] = b[i]
     }
-    const l = ctx.listener
-    if (!(Math.abs(x - at[0]) + Math.abs(y - at[1]) + Math.abs(z - at[2]) <= 0.01) && representable(x) && representable(y) && representable(z)) {
-      at[0] = x; at[1] = y; at[2] = z
-      l.setPosition(x, y, z)
-    }
-    let turn = 0
-    for (let i = 0; i < 6; i++) turn += Math.abs(b[i] - at[3 + i])
-    if (!(turn <= 0.002)) {
-      for (let i = 0; i < 6; i++) at[3 + i] = b[i]
-      l.setOrientation(b[0], b[1], b[2], b[3], b[4], b[5])
-    }
+    at[0] = x; at[1] = y; at[2] = z
   }
 
   /**
@@ -2986,6 +3402,7 @@ export class Soundscape {
     v.tyres = false
     v.squeal = false
     if (next < 0 || next >= cars.length) { v.car = -1; return }
+    this.plug(v, true)
     const c = cars[next]
     const speed = Math.abs(c.speed)
     const kind = c.kind ?? 0
@@ -3110,7 +3527,6 @@ function stopQuietly(s: AudioScheduledSourceNode, when?: number): void {
   try { s.stop(when) } catch { /* already stopped */ }
 }
 
-/** A reverb send: `from` → a gain at nothing (a-rate, so it fades smoothly) → the convolver. */
 /**
  * Whether `ctx`'s output is to be driven as six speakers (speakers.ts speakerCount), and set up as that if so: six
  * channels, read as speakers. False wherever anything the six-speaker graph is made of is missing, and where the
@@ -3134,34 +3550,55 @@ function surroundOutput(ctx: AudioContext, want: 'auto' | 'stereo'): boolean {
 const METERED = new Float32Array(METER)
 
 /**
- * The master's way out to two speakers: through the leveller into the limiter (LEVEL). A small speaker has its lows
- * taken off before the leveller and its level lifted after it.
+ * The city's way to two speakers: `from`, through the leveller (LEVEL), into `to`. A small speaker has its lows taken
+ * off before the leveller and its level lifted after it.
  */
-function leveller(ctx: AudioContext, master: GainNode, limiter: DynamicsCompressorNode, small: boolean): void {
-  let from: AudioNode = master
+function leveller(ctx: AudioContext, city: AudioNode, to: AudioNode, small: boolean): void {
+  let from: AudioNode = city
   if (small) {
-    const lows = ctx.createBiquadFilter()
+    const lows = filterOn(ctx)
     lows.type = 'highpass'
     lows.frequency.value = LEVEL.small.cut
     lows.Q.value = 0.707
     from.connect(lows)
     from = lows
   }
+  const level = levellerNode(ctx)
+  from.connect(level)
+  const lift = ctx.createGain()
+  lift.gain.value = small ? LEVEL.small.lift : LEVEL.lift
+  level.connect(lift)
+  lift.connect(to)
+}
+
+/**
+ * The leveller of six speakers: `city` through one gain into `to`. The node that levels two channels takes no more than
+ * two, and one for each pair of speakers would lean every loud sound toward the quieter pair. So one listens to the
+ * city folded into two, unheard, and what it takes off is taken off all six at once by the control pass (control()).
+ */
+function levelledSix(ctx: AudioContext, city: AudioNode, to: AudioNode): Ride {
+  const gain = ctx.createGain()
+  gain.gain.value = LEVEL.six
+  city.connect(gain)
+  gain.connect(to)
+  const ear = levellerNode(ctx)
+  city.connect(ear)
+  const unheard = ctx.createGain()
+  unheard.gain.value = 0
+  ear.connect(unheard)
+  unheard.connect(ctx.destination)
+  return { gain: new Knob(gain.gain, 0, 0.01), ear }
+}
+
+/** The leveller itself, set as LEVEL says. */
+function levellerNode(ctx: AudioContext): DynamicsCompressorNode {
   const level = ctx.createDynamicsCompressor()
   level.threshold.value = LEVEL.threshold
   level.knee.value = LEVEL.knee
   level.ratio.value = LEVEL.ratio
   level.attack.value = LEVEL.attack
   level.release.value = LEVEL.release
-  from.connect(level)
-  from = level
-  if (small) {
-    const lift = ctx.createGain()
-    lift.gain.value = LEVEL.small.lift
-    from.connect(lift)
-    from = lift
-  }
-  from.connect(limiter)
+  return level
 }
 
 /**
@@ -3203,7 +3640,7 @@ function sixWayOut(ctx: AudioContext, master: GainNode, front: DynamicsCompresso
   master.connect(low)
   let from: AudioNode = low
   for (let i = 0; i < 2; i++) {
-    const under = ctx.createBiquadFilter()
+    const under = filterOn(ctx)
     under.type = 'lowpass'
     under.frequency.value = SPEAKERS.sub.cut
     under.Q.value = 0.707
@@ -3248,13 +3685,32 @@ function allRound(ctx: AudioContext, convolver: ConvolverNode, bus: AudioNode): 
   round.connect(bus)
 }
 
-function sendFor(ctx: AudioContext, from: AudioNode | readonly AudioNode[], convolver: ConvolverNode): Knob {
+/** A reverb send's gain, at nothing (a-rate, so it fades smoothly), into the convolver. */
+function sendInto(ctx: AudioContext, convolver: ConvolverNode): GainNode {
   const g = ctx.createGain()
   g.gain.value = 0
-  for (const node of from instanceof Array ? from : [from as AudioNode]) node.connect(g)
   g.connect(convolver)
+  return g
+}
+
+/** A reverb send: `from` → its gain → the convolver. */
+function sendFor(ctx: AudioContext, from: AudioNode, convolver: ConvolverNode): Knob {
+  const g = sendInto(ctx, convolver)
+  from.connect(g)
   return new Knob(g.gain, 0.002)
 }
+
+/** How many channels the room is worked out in: two, or everything folded into one (half the work). */
+function narrow(convolver: ConvolverNode, channels: number): void {
+  if (channels !== 1) return
+  try {
+    convolver.channelCount = 1
+    convolver.channelCountMode = 'explicit'
+  } catch { /* an engine that will not: the room stays as wide as what is sent into it */ }
+}
+
+/** A reading of the browser's in seconds, or 0 where it gives none. */
+const seconds = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 
 /** Every level of a car voice: what fades to nothing before the voice changes car, and starts from nothing on the next. */
 function gainsOf(v: CarVoice): readonly Knob[] {

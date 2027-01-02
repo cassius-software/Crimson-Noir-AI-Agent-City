@@ -773,3 +773,47 @@ What this does not settle: a web search and a list are not a clearance search. B
 any part name is put on something sold (a pack, a poster, a shop page), counsel should run them through the
 registers in classes 9 and 41 (games) and 12 (vehicles and their parts). Trade dress is a separate question from
 names: if a later slice draws bodies or parts closer to particular production cars, that needs its own look.
+
+## 10. The Ontario law review (26 December 2026)
+
+The owner asked for deep customization of homes, cars, characters and agents, a swipe keyboard, personalities drawn
+from Jung, two well-known type tests and the Chinese zodiac, a security toolkit, a stronger grind, a region that looks
+like the real one and a headset mode, and in the same message that all of it follow the law in Toronto, Ontario. The
+review is a report to the owner, held outside this repository. It is a risk review, **not legal advice**. Main holds
+nothing it rates high. What it changed here:
+
+- **Names (§8).** The gate's list knew none of the names that message could bring in. It now knows eighteen more groups:
+  personality tests and their publishers; other keyboards; security distributions and tools; claims to be, or to
+  match, UNIX or Linux; property associations' certification marks and listing sites; transit agencies, a toll road
+  and police services, whose names public bodies hold as official marks; headset games and films; other assistants;
+  interface styles; more games, car makers and models; fashion, watch and cosmetics makers; and furniture, paint and
+  colour makers. Names that are also plain words or units match in their own case only (`caseSensitive`), and names no
+  pattern can tell from plain prose are left to a reader, as in §9.
+- **Claims.** A second list, `claims`, refuses words no test can back: no bugs at all, security that cannot be broken,
+  every platform. A statement about performance needs an adequate and proper test before it is made (Competition Act,
+  s. 74.01(1)(b)), and it is the seller who has to prove the test. What was asked for as a goal ("hyper realistic", "sim
+  to real") stays a goal in these documents and is not a line for a shop page until a test supports it.
+- **The map's credits.** Each of the three open government licences has one condition: its attribution statement and,
+  where possible, a link. The Toronto statement was a paraphrase and none had its link. `NOTICE.md` and
+  `tools/world/compile.mjs` now carry each statement word for word with its address (the shipped pack takes the new
+  lines the next time it is compiled), and the page check's list of reviewed hosts names the three. Still open: no
+  screen shows them, in any build.
+- **Trademarks.** `NOTICE.md` now gives Linux the sentence its owner asks for, and names nine more products the
+  documents mention.
+- **Two sentences that said too much.** The README said no prompt leaves the machine and the manual that no provider
+  can. The page sends none, but a Claude gateway the player runs passes prompts to the Claude API (and Ollama does with
+  a cloud model the player picks). Both now say so.
+- **The 14A screen's gravest gap.** The screen let a line through that put someone under 18 beside sex or nakedness,
+  because each of the words is an ordinary one. In Canada the Criminal Code (s. 163.1) covers such writing as it covers
+  a picture. It now refuses them, in English and in some twenty languages as they are typed in Latin letters
+  (`02_Define_The_Rules/conductLexicon.ts` `CONDUCT_MINORS`). It is still a list of words: it cannot judge a line that
+  says the same in others, and the model's own judgement stays the second layer.
+- **Two warnings where something real can be lost or hurt.** The command that writes the OS image erases the drive it is
+  pointed at, and its instructions now say so. The first `robot arm` for a machine that is not simulated sends nothing
+  and answers with a caution; the same command again arms (`robotLink.ts` `ARM_CAUTION`). The bridge has still never
+  been run on a physical machine.
+
+For counsel, and not settled by any of this: a search for the product's name, which is written five ways, and for
+Sloane's; how far copyright protects code and pictures made mostly by an AI assistant; terms of sale and a privacy
+notice, neither of which exists; the reading of the gate's list itself, which knows only the names on it and cannot
+judge a picture, a shape or an invented name that someone else already uses.

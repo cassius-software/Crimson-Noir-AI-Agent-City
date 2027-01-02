@@ -17,6 +17,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The licence gate knows the names the new features could bring in, and refuses claims no test can back.** Eighteen
+  groups of other owners' names join the list that every change is read against (personality tests, other keyboards,
+  security tools, property marks, transit and police services, headset games, assistants, interface styles, more games
+  and car makers, fashion and cosmetics, furniture and paint), and a second list refuses absolute promises about quality
+  and security. Both read every text file. Main holds none of them (`tools/license/policy.json`, `docs/ip-audit.md`
+  section 10).
+- **A caution before a real robot is armed.** The first `robot arm` for a robot that is not simulated sends nothing:
+  it says that the city is about to move a real machine, to keep a physical stop within reach and people clear, and
+  that this software is not a safety system. The same command again arms. A `sim:` robot arms at once, as before. The
+  bridge has still never been run on a physical machine.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
@@ -52,6 +62,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **The sound check counts the gaps in the city's sound, and comes back after a walk.** A sound whose work takes
+  longer than it plays breaks off and comes back, many times a second, while its state reads `running` and its meter
+  a good level: the report made it look healthy. It now carries the browser's own count of the gaps since the city's
+  sound began (`AudioContext.playbackStats`, in Chrome from 146; a browser that keeps no count is said to keep none)
+  and the frames a second and the quality tier the city is drawn at, and it is read again as the city comes up under
+  the card. What the sound costs shows only while the city is walked and driven through, so on a visit that asked for
+  the check a Sound check button stands under the HUD's header: it opens the card again where it was closed, its
+  answers kept, and says in plain words how often the sound broke off since then. The browser job opens the card
+  again that way on its Android phone and reads the count (`controls`, `soundChecked`).
 - **The web copy asks once before it gets Sloane's model by itself.** Once the city is on screen, before the page's
   first download by itself of the model the site serves, one line at the top of the screen asks
   (`src/07_Execute_Actions/ModelAskBar.tsx`, the words from `src/09_Cognition/modelConsent.ts` `askLine`): "Get
@@ -268,6 +287,22 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The 14A screen refuses a line that puts someone under 18 beside sex or nakedness.** It let such lines through: each
+  of the words is an ordinary one, and only a few pairs were listed. Now a child, a teenager or an age under 18 beside a
+  word for either is refused whatever the line is about, however the age is written ("12-year-old", "12yo", "under 16")
+  and whatever small words stand between, in English and, as they are typed in Latin letters, in some twenty other
+  languages (`conductLexicon.ts` `CONDUCT_MINORS`; drafted for this change, read by no native speaker). What a parent, a
+  school, a survey or a helpline says still passes. The test puts 651 lines together from their parts and holds them
+  refused, beside 34 ordinary lines that must pass. None of the 430,000 lines of text in this repository is newly
+  refused, and five of 243,365 sentences from public collections of English news, novels, film reviews and chat are, all
+  five in film reviews. The list is 950 phrases longer and costs a page no more to read, because
+  the forms of a word are worked out once. It is still a list: a line that says the same in other words is left to the
+  model's own judgement.
+- **Notices and sentences that a review against Ontario and federal law found short.** The map's three open government
+  licences are credited word for word, each with its address; Linux is credited as its owner asks, and nine other
+  products are named; the README and the manual say that a Claude gateway the player runs passes prompts to the Claude
+  API; and the instructions for writing the OS image say that it erases the whole drive. No screen shows the credits
+  yet.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
@@ -313,8 +348,49 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     it and behind a bar with Reload and Later where someone has. A page from before pages could say so is loaded
     again by the worker (`tools/web/pwa.mjs` `inPage`, `renew`).
   What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
-  checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
-  owner's phone is the test.
+  checks in headless Chrome. What it does not: how any of it sounds on a real phone. The owner has heard it since,
+  and found it too loud and broken up: the next entry.
+- **The city is quieter, and in Chrome its sound takes about a third of the work it did.** Its first listener (the
+  owner, 2026-12-26) found it too loud and choppy. Each cause was measured on the page as it was published.
+  - *Too loud.* Measured as broadcasters measure loudness (ITU-R BS.1770), the mixer above brought a phone to -17
+    LUFS in a quiet street and to -8 flat out at the wheel, where a broadcast programme sits at -23 and recommendations
+    from within the game industry for something held in the hand run from -18 to -16. The volume stood before the
+    leveller, which gave most of it back: half the volume took 3 dB off a drive. And the leveller pushed the whole
+    street down at every chirp of a walk signal. It is gentler and slower to act now (`LEVEL`), the volume comes after
+    it and half of it is 12 dB less whatever plays, and the first press brings the city up softly. A phone comes to -28
+    in a quiet street and -15 flat out, headphones and full speakers to -31 and -19 (they had -23 and -12). Six
+    speakers, which had no leveller and reached -3, share one for all six and come to -31 and -18.
+  - *Choppy, by the work.* The city's sound took 21 to 27 % of a server's 2.3 GHz core. A sound worked out too late is
+    a gap: with the page's sound held to a quarter of such a core, about what a phone's small one gives, Chrome counted
+    378 gaps on a walk, more than half of it silent. Three of the parameters of every placed sound were left to be read
+    for each sample, which is seven to seventeen times the work, and voices with no car were worked out all the same,
+    in silence. All of the sound now takes 6 to 9 % there (in Firefox what it took before, 13 to 17 %). Android starts
+    with a lighter grade of it, at 3 to 5 % (three cars with a voice, two beds of the crowd, no echoes off the facades,
+    a short room), and Chrome counts no gap on the same walk, nor on a drive, at a quarter of a core or at a sixteenth. Any device that turns out to lose sound is given
+    less of it as it plays, a grade at a time (`GRADES`, `WATCH`). `?sound=full`, `?sound=light` and `?sound=least`
+    choose; `audio` and the sound check's report say which it is.
+  - *Choppy, by the picture's pace.* Every level, place and rev was set once a drawn frame and was there long
+    before the next, so a page at five frames a second gave every sound a stair to climb. A value now goes in a line
+    that arrives as the next frame is due (`PACE`). In Firefox, whose listener can only be set at once, the whole city
+    jolted with every frame; its sounds are now placed against the head, and move smoothly.
+  - *Room for a voice.* While a line is spoken through the city's mixer (a person's in the street, a provider's voice)
+    the city steps back, 9 dB on foot and 12 in a car, and comes back once they have been quiet for a moment; what is
+    said no longer passes the leveller or the driver's own cabin. `Soundscape.makeRoom` does the same for a voice that
+    sounds elsewhere; the browser's own voice, a peer's and the open microphone are to be joined to it next. On a phone
+    whose open microphone hears its own loudspeaker (Android) the city comes back slowly, over 4 to 6 seconds: a street
+    that swells at once was taken for somebody talking, and reading it as words takes the time the sound needs.
+  What was measured is the real sound graph, rendered offline in Chrome from frames logged on the running page, and the
+  running page itself in headless Chrome. What was not: how it sounds on a phone. The owner's is the test.
+- **The sound check opens on a first visit, and a beep nobody played is not called silent.** `?soundcheck` was read
+  only by the city's own shell, so a browser new to the city showed the onboarding's questions and no check, and the
+  first walk after them speaks its lines aloud, over the beeps. On a visit that asks for the check neither is shown
+  and nothing of either is saved: the next visit is a first visit still. Sloane is not heard over it either, and her
+  name field, which opens as the city comes up behind the card, no longer takes the keyboard from it: what asks for
+  the keyboard meanwhile has it once the card is closed. Where the city's own beep was skipped because the city was
+  still starting, the verdict said that its mixer was silent; it now says that the beep has not been played, and
+  offers it again once the city is up. And the city's output, which the first press makes, is waited for as long as
+  the check's other outputs are (2.5 s; it had 0.4 s). The browser job opens the check on two first visits, on a phone
+  without WebGPU and on a desktop with it (`fail`).
 
 ## [1.3.0-stable-beta] - 2026-12-24
 
