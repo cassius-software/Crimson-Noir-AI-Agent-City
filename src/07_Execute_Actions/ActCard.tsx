@@ -35,9 +35,10 @@ const SAFE_PADDING = {
 
 /**
  * The clamp note in plain words: `clamped from 9` on `light haze 4` reads `(the model asked for 9; the most it goes is
- * 4)`, and a value raised to a dial's floor reads `the least it goes is`. Any other note is shown as it came.
+ * 4)`, and a value raised to a dial's floor reads `the least it goes is`. Any other note is shown as it came. Read by
+ * App.tsx too, which puts the same question to a headset's wearer.
  */
-function noteWords(act: PendingAct): string | null {
+export function noteWords(act: PendingAct): string | null {
   if (!act.note) return null
   const asked = Number(act.note.match(/^clamped from (-?\d+(?:\.\d+)?)$/)?.[1])
   const got = Number(act.canonical.slice(act.canonical.lastIndexOf(' ') + 1))

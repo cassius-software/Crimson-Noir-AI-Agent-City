@@ -86,7 +86,8 @@ test('the engine: the homes kept with their names and addresses; E (unless a car
   assert.ok(src.includes("if (input.take('interact') && !this.browse(true) && !this.openHome(true)) { this.doorPressedAt = performance.now(); this.interact() }"), 'only a press that went to a door is stamped (progress.ts)')
   assert.ok(src.includes("if (input.take('browse') && !this.browse()) this.openHome()"))
   const open = between(src, ' openHome(interact = false): boolean {', ' setHomeCard(')
-  assert.ok(open.includes('if (this.halted || this.disposed || !this.onHome || st.driving >= 0 || this.rig.headset) return false'), 'on foot, out of a headset (the card is the page\'s), in a city that runs')
+  assert.ok(open.includes('if (this.halted || this.disposed || !this.onHome || st.driving >= 0) return false'), 'on foot, in a city that runs')
+  assert.ok(open.includes("if (this.rig.headset) { this.toast('Home', 'Its card opens on the page, not in the headset.'); return false }"), 'out of a headset (the card is the page\'s), and the wearer is told')
   assert.ok(open.includes('const h = this.homeRoomAt(st.avatar.x, st.avatar.feetY, st.avatar.z)'), 'the room the avatar stands in: a hall, or a sky floor up its tower')
   const roomAt = between(src, ' private homeRoomAt(x: number, feetY: number, z: number): number {', ' private homeOfRoom(')
   assert.ok(roomAt.includes('const home = homeAt(this.homes, x, z) const sky = this.homes.find((h) => h.home === home)?.sky return sky && feetY > sky.y / 2 ? skyRoom(home) : home'), 'over half the floor\'s height, the sky floor\'s room')
@@ -171,7 +172,7 @@ test('App: one home card state; the engine and the chip open it; input suspended
   assert.ok(src.includes('engineRef.current?.input.suspend(lookOpen || storeOpen !== null || homeOpen !== null || termOpenRef.current)'))
   assert.ok(src.includes('}, [lookOpen, storeOpen, homeOpen])'))
   assert.ok(src.includes('if (termOpenRef.current || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null) e.input.suspend(true)'), 'an engine that arrives under an open card starts suspended')
-  assert.ok(src.includes("if (open) { setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); walkRef.current.note('console') }"), 'the console opening puts the card away (and the first walk hears of it)')
+  assert.ok(src.includes("if (open) { setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setNotice(null); walkRef.current.note('console') }"), 'the console opening puts the card away (and the first walk hears of it)')
   assert.ok(src.includes("if (homeOpenRef.current !== null && ((s.customer.home?.room ?? -1) !== homeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeHome()"), 'out of the room (up or down the tower too) or into a headset, the card goes')
   assert.ok(src.includes("ride: (room: number) => (engine.goFloor(room) ? null : engine.floorWhere(room)?.why ?? 'This home has no sky floor in this map'),"), 'the ride through the engine, or why not')
   assert.ok(src.includes('{engine && hud && !termOpen && homeOpen === null && ( <TouchControls'), 'no touch controls under the card')
@@ -283,7 +284,7 @@ test('the engine: furnishing only for the owner, on foot inside the home, out of
   const hold = 'if (this.furnishHome !== null) { input.yaw = this.furnishYaw; input.pitch = this.furnishPitch }'
   before(loop, 'input.poll(dt)', hold, 'after the poll that turned it')
   before(loop, hold, 'readControls(input, driving >= 0, foot, drive)', 'before the figure\'s heading is read from the yaw')
-  before(loop, hold, 'this.rig.onFoot(cam, av.x, av.feetY, av.z, input.yaw, input.pitch, dt)', 'and before the rig reads the look')
+  before(loop, hold, 'this.rig.onFoot(cam, av.x, av.feetY, av.z, input.yaw, input.pitch, dt, walking)', 'and before the rig reads the look')
   assert.equal((raw.match(/this\.furnishHome = /g) ?? []).length, 2, 'begun in one place, ended in one place')
   // Ended at once once refused: the card's end, a network room, a headset, the deed gone.
   const frame = between(raw, '  frame(nowMs: number): void {', '  /** One drawn frame')

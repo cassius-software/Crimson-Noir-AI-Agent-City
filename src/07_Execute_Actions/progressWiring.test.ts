@@ -46,7 +46,7 @@ const RECRUITMENT = read('../08_Swarm/recruitment.ts')
 const FRAME = between(ENGINE, '  frame(nowMs: number): void {', '  /** One drawn frame')
 const RECEIVED = method(ENGINE, 'private received(s: StepState, prev: StepState): void {')
 const ENTERED = between(RECEIVED, "if (ev.e === 'entered') {", "} else if (ev.e === 'exited') {")
-const TOGGLE_XR = method(ENGINE, 'toggleXr(): void {')
+const START_XR = method(ENGINE, 'startXr(mode: XrSessionMode): Promise<string> {')
 const CHECK_CUE = method(ENGINE, 'checkCue(degree: number, label?: string): void {')
 /** The effect that builds the city around the engine (its frame loop, the engine's wiring, its teardown). */
 const EFFECT = between(APP, '    const canvas = canvasRef.current\n', '  // The boot\'s failure first')
@@ -89,10 +89,10 @@ test('engine: the deeds are player 1\'s presses and boarding, never a setter the
   const deeds = count(ENGINE_CODE, /this\.deed\(/g)
   const inFrame = count(code(FRAME), /this\.deed\(/g)
   const inEntered = count(code(ENTERED), /this\.deed\(/g)
-  const inXr = count(code(TOGGLE_XR), /this\.deed\(/g)
+  const inXr = count(code(START_XR), /this\.deed\(/g)
   assert.equal(inFrame, 4, 'the two clock keys, the ghost key and the rain key')
   assert.equal(inEntered, 1, 'the boarding')
-  assert.equal(inXr, 1, 'a headset from the touch menu')
+  assert.equal(inXr, 1, 'a headset, from the safety notice\'s Start')
   assert.equal(deeds, inFrame + inEntered + inXr, 'and nowhere else')
   for (const sig of ['setGhost(on: boolean): string {', 'setMatrix(on: boolean): string {', 'debugSetHour(h: number): void {', 'cityKnobs(): CityKnobs {', 'interact(): void {', 'private xrHost(): XrHost {', 'checkCue(degree: number, label?: string): void {']) {
     assert.doesNotMatch(code(method(ENGINE, sig)), /\bdeed\(|onDeed/, `${sig} earns nothing`)
@@ -109,7 +109,7 @@ test('engine: the deeds are player 1\'s presses and boarding, never a setter the
   assert.doesNotMatch(method(ENGINE, 'interact(): void {'), /doorPressedAt/)
   assert.equal(count(ENGINE_CODE, /this\.doorPressedAt = performance\.now\(\)/g), 1)
   assert.match(ENTERED, /if \(!ev\.room && performance\.now\(\) - this\.doorPressedAt < DOOR_DEED_MS\) \{\n\s+this\.doorPressedAt = -Infinity\n\s+this\.deed\('piloting'\)/, 'a room\'s correction never pays, and one press pays one boarding')
-  assert.match(TOGGLE_XR, /if \(!this\.xr\.presenting\) this\.toast\('Headset', line\)\n\s+else this\.deed\('optics'\)/)
+  assert.match(START_XR, /if \(!this\.xr\.presenting\) this\.toast\('Headset', line\)\n\s+else this\.deed\('optics'\)/)
   // A host's error never breaks the frame.
   assert.match(method(ENGINE, 'private deed(skill: OperatorSkill): void {'), /try \{ this\.onDeed\?\.\(skill\) \} catch \(e\) \{ this\.errors\.push\(`progress: /)
 })
@@ -139,7 +139,7 @@ test('App: one keeper listener cues every success and is taken back on a halt an
   }
   assert.match(EFFECT, /unfollow = \(\) => \{ unfollowMemory\(\); unmirror\(\); roster\.keepOnly\(\[\]\) \}/, 'unfollow is unchanged')
   // The HUD's chip: from the loop, read off the plain cue, before the snapshot goes to React.
-  const loop = between(EFFECT, 'const loop = (now: number) => {', 'raf = requestAnimationFrame(loop)')
+  const loop = between(EFFECT, 'const beat = (now: number) => {', 'const loop = (now: number) => {')
   assert.match(loop, /s\.supplier\.progress = hudProgress\(pageProgress\(\), cue, now\)/)
   before(loop, 's.supplier.progress = hudProgress(', 'setHud(s)', 'on the snapshot React sees')
   assert.equal(count(APP_CODE, /\bhudProgress\(/g), 1)

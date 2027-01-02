@@ -137,7 +137,7 @@ test('which commands earn: doing something does, reading the city does not', () 
     ['act', ['ok'], 4], ['swarm', ['run fix the build'], 4], ['recruit', ['rally', '12'], 4], ['ask', ['rust: why'], 4],
     ['ask', ['rust,go: why'], 4], ['ping', ['go'], 4],
     ['say', ['design: hello'], 5], ['sloane', ['say hello'], 5],
-    ['rain', ['on'], 6], ['ghost', ['off'], 6], ['time', ['21:00'], 6], ['xr', ['vr'], 6], ['record', ['start'], 6],
+    ['rain', ['on'], 6], ['ghost', ['off'], 6], ['time', ['21:00'], 6], ['record', ['start'], 6],
     ['look', ['preset', 'navy', 'suit'], 7], ['look', ['random'], 7],
     ['car', ['paint', 'crimson'], 7], ['car', ['buy', 'spoiler', 'lip'], 7], ['car', ['preset', 'track'], 7], ['car', ['reset'], 7],
   ]
@@ -150,7 +150,9 @@ test('which commands earn: doing something does, reading the city does not', () 
     // The arrival earns Swarm command and an understood spoken request earns Acoustics and voice (earnFromRecruiter).
     ['recruit', ['rust']], ['recruit', ['listen']], ['ask', []], ['ask', ['provider claude']],
     ['ask', ['connect claude http://127.0.0.1:1']], ['ask', ['server http://127.0.0.1:11434']], ['ping', []], ['ping', ['clear']],
-    ['say', ['voice anna']], ['sloane', ['voices']], ['rain', []], ['ghost', []], ['time', []], ['xr', []], ['xr', ['off']],
+    ['say', ['voice anna']], ['sloane', ['voices']], ['rain', []], ['ghost', []], ['time', []],
+    // A headset's words only bring up its safety notice: the session earns as it starts (engine.ts startXr).
+    ['xr', []], ['xr', ['off']], ['xr', ['vr']], ['xr', ['ar']], ['xr', ['notice']],
     ['record', ['stop']], ['look', []], ['look', ['show']], ['car', []], ['car', ['show']], ['car', ['parts', 'rim']], ['car', ['style', 'coupe']], ['help', []], ['stats', []], ['progress', []], ['progress', ['reroll']],
     ['goal', ['fix the build']], ['operator', ['unlock']], ['map', ['city']], ['haptics', ['off']],
   ]

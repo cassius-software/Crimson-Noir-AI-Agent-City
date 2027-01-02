@@ -1048,19 +1048,39 @@
           ]
         },
         "start": {
-          "state": "none",
-          "note": "No browser enters a headset session in any workflow. Node tests on a fake session cover only the request, its refusals and its end.",
-          "needs": "A headset browser that binds WebXR to WebGPU, on a real headset; the manual says none has run it."
+          "state": "partial",
+          "note": "Chrome on a runner, inside an emulated headset: the notice, the session, a picture in each eye, both ways out. Nothing of a real headset is shown.",
+          "needs": "A headset browser that binds WebXR to WebGPU, on a real headset; the manual says none has run it.",
+          "proofs": [
+            {
+              "what": "In an emulated headset the safety notice comes first: Not now asks for no session, Start asks for one inside the press.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "xr: the safety notice comes first: Not now asks the browser for nothing",
+              "via": "ci-browser"
+            },
+            {
+              "what": "The session starts on the page's own WebGPU device and exactly the features the city wants were asked for.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "xr: the session starts, the page reads vr, and exactly the wanted features were asked for",
+              "via": "ci-browser"
+            },
+            {
+              "what": "Each eye's texture, read back, holds what the flat page shows from the same place, near things in front of far ones.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "xr: each eye shows what the flat page shows from the same place",
+              "via": "ci-browser"
+            }
+          ]
         },
         "keys": {
           "state": "none",
-          "note": "The console's xr vr, typed, is one of the two ways into a session (the other is the menu's Headset item). No check presses a key in a headset browser.",
-          "needs": "A headset browser with a keyboard: xr vr typed in the console starting the session, and the keys read while it presents."
+          "note": "The console's xr vr and the menu's Headset item only bring up the safety notice; its Start begins the session. No check presses a key in a headset browser.",
+          "needs": "A headset browser with a keyboard: xr vr typed in the console, Start pressed on the notice, and the keys read while the session presents."
         },
         "touch": {
           "state": "partial",
-          "note": "Hands, pinches and screen taps stand in for touch. Node tests feed fake hand poses to the page's mapper and see a tap or a walk. No browser, no session.",
-          "needs": "A real headset with hand tracking; a browser run with a fake session would show the wiring, not the tracking.",
+          "note": "Hands, pinches and screen taps stand in for touch. Node tests feed fake hand poses to the page's mapper. The emulated headset has controllers only.",
+          "needs": "A real headset with hand tracking; hands added to the emulated headset would show the wiring, not the tracking.",
           "proofs": [
             {
               "what": "A Node test feeds fake hand poses to the page's headset mapper: a quick still pinch is a tap, a slow or moved one is not.",
@@ -1078,14 +1098,20 @@
         },
         "pad": {
           "state": "partial",
-          "note": "Node tests only: fake headset controllers are fed to the page's mapper, which walks, turns, drives and pings. No browser, no session, no headset.",
-          "needs": "Real headset controllers in a headset browser; a script standing in for the session in Chrome would show the wiring only.",
+          "note": "In an emulated headset the sticks turn and walk the body and a button opens the menu. Node tests feed every controller shape. No real controller.",
+          "needs": "Real headset controllers in a headset browser.",
           "proofs": [
             {
-              "what": "A Node test sorts fake input sources: tracked controllers with axes are controllers; hands, styluses, screens, gazes and pinches are pointers.",
-              "file": "src/04_Connect_Hardware/xrInput.test.ts",
-              "text": "controllers are xr-standard tracked pointers with axes; hands, styluses, screens, gazes and pinches are pointers",
-              "via": "ci-page"
+              "what": "In an emulated headset a flick of the right stick turns the body, and the view with it, by one step.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "xr: a flick of the right stick turns the body, and the view with it, one step of",
+              "via": "ci-browser"
+            },
+            {
+              "what": "In an emulated headset the left stick walks the body where the head looks, and it stands when the stick is let go.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "xr: the left stick pushed forward walks the body where the head looks",
+              "via": "ci-browser"
             },
             {
               "what": "A Node test shows every known controller shape, paired or alone, can walk, turn, enter and leave a car, ping and drive.",
@@ -1103,9 +1129,15 @@
         },
         "scale": {
           "state": "partial",
-          "note": "Node tests only (source checks, fakes): under a headset the post chain is off, every frame is shown, the on-screen keys fold. No headset profile row or wording.",
-          "needs": "A headset with WebXR and WebGPU: none of it has run on one, and a stand-in would need the WebGPU binding the session asks for.",
+          "note": "Post chain off, every frame shown, on-screen keys folded: Node tests. The emulated headset has no timing, so nothing of the quality tier. No profile row.",
+          "needs": "A headset with WebXR and WebGPU: none of it has run on one, and the emulated one says nothing of how fast a frame is.",
           "proofs": [
+            {
+              "what": "In an emulated headset the frames come on the session's own loop and the flat canvas is not drawn meanwhile.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "xr: frames arrive on the loop of the session, and the flat canvas is not drawn meanwhile",
+              "via": "ci-browser"
+            },
             {
               "what": "A Node test reads the engine source: under a headset the post chain is off and the frame pacer passes every frame through.",
               "file": "src/07_Execute_Actions/xrWiring.test.ts",

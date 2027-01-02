@@ -3601,12 +3601,21 @@ test('robot: the list, demo, mode, set, disarm, remove and the relay status at a
   assert.match(texts(run('robot cell', region, []))[0], /no rooms on this map/)
 })
 
-test('xr: the status line at once; vr, ar and off reach the bridge inside the keypress and report later; a bridge throw is an error line; anything else is refused', async () => {
+test('xr: the status line at once; every word reaches the bridge inside the keypress, and what the host says at once (the safety notice is up) or later (it has left) is printed; a bridge throw is an error line; anything else is refused', async () => {
   const b = fake()
   assert.deepEqual(texts(run('xr', b, [])), ['headset off: vr available (xr vr)'])
   assert.deepEqual(kinds(run('xr', b, [])), ['out'])
   assert.deepEqual(b.calls, ['xr -', 'xr -'])
   b.calls.length = 0
+  // The city answers at once: its safety notice comes up on the page, and the notice's own Start asks the browser.
+  b.xrResult = 'waiting: read the safety notice on the page, then press Start'
+  const first = run('xr vr', b, [])
+  assert.deepEqual(first.lines, [{ kind: 'out', text: 'headset waiting: read the safety notice on the page, then press Start' }])
+  assert.equal(first.pending, undefined)
+  for (const word of ['notice', 'recentre']) run(`xr ${word}`, b, [])
+  assert.deepEqual(b.calls, ['xr vr', 'xr notice', 'xr recentre'])
+  b.calls.length = 0
+  // A host that asks the browser itself reports later.
   b.xrResult = Promise.resolve('vr: on')
   const r = run('xr vr', b, [])
   assert.deepEqual(b.calls, ['xr vr'], 'asked before run() returns: the user activation')
@@ -3626,13 +3635,13 @@ test('xr: the status line at once; vr, ar and off reach the bridge inside the ke
   assert.equal(refused?.[0].kind, 'err')
   assert.match(refused?.[0].text ?? '', /^headset: .*no device/)
   assert.deepEqual(b.calls, ['xr vr', 'xr off', 'xr off', 'xr ar'])
-  for (const l of ['xr maybe', 'xr vr now', 'xr on']) {
+  for (const l of ['xr maybe', 'xr vr now', 'xr on', 'xr recenter']) {
     const bad = run(l, b, [])
     assert.ok(isErr(bad), l)
-    assert.match(texts(bad).join('\n'), /usage: xr \[vr\|ar\|off\]/)
+    assert.match(texts(bad).join('\n'), /usage: xr \[vr\|ar\|off\|notice\|recentre\]/)
   }
   assert.equal(b.calls.length, 4, 'a refused line touches nothing')
-  assert.deepEqual(complete('xr '), ['xr ar', 'xr off', 'xr vr'])
+  assert.deepEqual(complete('xr '), ['xr ar', 'xr notice', 'xr off', 'xr recentre', 'xr vr'])
   assert.ok(isErr(run('xr', offlineBridge(BRAND), [])), 'the offline bridge: an error line, no exception')
 })
 

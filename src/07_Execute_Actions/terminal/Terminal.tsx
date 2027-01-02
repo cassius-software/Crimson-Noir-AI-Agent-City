@@ -421,6 +421,9 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
         }
       }
       if (!openRef.current) return
+      // The headset's safety notice (HeadsetNotice.tsx) lies over all of the console that asked for it: Esc and the rest
+      // are the notice's until it has gone.
+      if (document.querySelector('[data-headset-notice]')) return
       const live = liveFrame.current !== null
       if (e.key === 'Escape' || (live && stopsLive(e, inputRef.current))) {
         if (e.key === 'Escape' && !live && fullRef.current) return // full screen: Esc has nothing to close

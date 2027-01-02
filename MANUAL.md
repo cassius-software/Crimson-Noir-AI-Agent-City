@@ -1036,43 +1036,164 @@ worker's character controller, not a camera). There is no orbit, chase or detach
 
 ## Headsets (WebXR)
 
-The city runs on a WebXR headset through the page's own WebGPU device (`07_Execute_Actions/xrSession.ts`, three's
-`renderer.xr` and its `XRGPUBinding`), where a browser binds WebXR to WebGPU: Chromium on a headset's Android and
-visionOS Safari are the candidates. **None of it has been run on a physical headset**: it is written against three
-0.186 and the WebXR specifications and proved against fakes in Node, and the depth convention a browser gives a
-WebGPU session's projection matrices, the pinch timing of a gaze-and-pinch headset and the passthrough blend have
-not been seen. Where the browser offers no immersive session the whole path is inert: the console's `xr` says so
-(`unsupported`), and the touch menu shows no Headset item.
+**Experimental: none of it has been run on a physical headset.** The city runs on a WebXR headset through the page's
+own WebGPU device (`07_Execute_Actions/xrSession.ts`, three's `renderer.xr` and its `XRGPUBinding`), where a browser
+binds WebXR to WebGPU: Chromium on a headset's Android and visionOS Safari are the candidates. It is written against
+three 0.186 and the WebXR specifications. Its parts are proved against fakes in Node, and on every change the browser
+smoke's `xr` scenario puts on, wears and takes off an emulated headset in desktop Chromium (the last item below). That
+shows the wiring and the picture and nothing that a real device or a person brings: the depth convention a browser
+gives a WebGPU session's projection matrices, the pinch timing of a gaze-and-pinch headset, the passthrough blend, the
+frame rate, how a pulse feels and how a body takes half an hour of it have not been seen. Where the browser offers no
+immersive session the whole path is inert: the console's `xr` says so (`unsupported`), and the touch menu shows no
+Headset item. `docs/headset.md` has the studies behind the choices below, what nobody has checked, and how a first test
+with people could be run.
 
-- **Entering and leaving.** `xr` in the console prints the status: what the browser offers (`off: vr available
-  (xr vr)`), or the session's mode and what it holds (`vr: 2 controllers`); `xr vr` or `xr ar` asks for the session
-  and `xr off` leaves it; on a touch screen the menu's **Headset** item does the same, VR where it is offered, else
-  AR. A browser grants a session only inside the tap or the key press, so both ask synchronously; the page asks for
-  the `webgpu` feature and, optionally, a floor-level reference space (a plain local one where it is withheld) and hand
-  tracking. Split screen and a headset
-  do not mix (`no headset while the screen is split`). A passthrough or see-through session shows `(passthrough)`.
-- **The picture.** While presenting, the headset's own loop drives the frame (the page's animation frames are let
-  go), every frame is shown (the cinema pacer's 24 a second is suspended), the post-processing chain and the ghost
-  view are off (they present one image; a headset wants two eyes), and the canvas is not resized. Each eye's
-  projection is rewritten as the page's own, the browser's frustum in WebGPU clip space with reversed depth between
-  the camera's near and far, since three copies the browser's matrices raw under a headset and skips its
-  reversed-depth fix-up; the union of the eyes, four degrees wider on every side, is what the engine and three's own
-  XR camera cull with.
-- **The head.** The rig stands at the feet (on foot) or the composed height under the driver's eye point (in a car),
-  turned the body's way; the headset's pose is composed onto it, so a seated or a standing player's eyes land where
-  the mouse's would. The pose read back is the headset's: yaw, pitch unclamped, roll on the camera. The stick's
-  forward is where the headset looks, not where the body stands.
+- **The safety notice.** The menu's **Headset** item and the console's `xr vr` and `xr ar` do not start a session. They
+  bring up a notice on the page (`headsetNotice.ts`, `HeadsetNotice.tsx`), and its `I understand. Start` is the one way
+  in. It comes up before every session and no agreement is stored, because whoever puts the headset on next may not be
+  the one who read it last. It says that the mode is experimental and has not been tested on a real headset; that
+  flashing lights and patterns can cause seizures, even in people who have never had one, so to ask a doctor first if
+  you have epilepsy or have had a seizure, and to stop at once if your sight or awareness changes; that moving in a
+  headset can cause nausea, dizziness, a headache or sore eyes, so to stop as soon as you feel unwell and not to drive a
+  real car until you feel normal; that you will not see the room, so to clear the floor and keep the headset's boundary
+  on, or to sit down, and to sit down to drive; that loud sound can harm your hearing, so to set the volume low first;
+  to take a break every 30 minutes; that it is not for children under 13 or under the headset's own age limit; and that
+  taking the headset off stops it. One press further it says what the mode reads (two items below). It is in English
+  whatever the page's language, since the catalogs' translations are unreviewed and a warning that says the wrong thing
+  is worse than one in the wrong language. `xr notice` shows it again. A short form of four lines stands in front of the
+  wearer at the start of every session, for twelve seconds of the time in which it can be read: they do not run while
+  the view is black, while the headset is off the head or while its own menu lies over the city. It comes again for
+  whoever puts the headset on after nobody wore it for ten seconds, and from the wearer's own menu (`Safety notice`),
+  and nothing stands beside it but whether an open microphone is live. The words come from research and no lawyer has
+  reviewed them. If you feel unwell, take the headset off.
+- **Entering and leaving.** `xr` in the console prints the status: what the browser offers
+  (`off: vr available (xr vr)`), or the session's mode and what it holds (`vr: 2 controllers`). `xr off`, the menu's
+  item again, the second row of the wearer's own menu and the headset's own ways all leave. The menu's item asks for VR
+  where it is offered, else AR. A browser grants a session only inside a tap, a click or a key press, so the notice's
+  Start asks inside its own press (a pad's button is no such press, and the pad's menu says so), and an open console
+  says how that went, a refusal in the browser's own words. The page asks for the `webgpu` feature and, optionally, a
+  floor-level reference space (a plain local one where it is withheld), and for nothing else: no hand joints and no
+  outline of the room. Split screen and a headset do not mix (`no headset while the screen is split`). A passthrough or
+  see-through session shows `(passthrough)`; the city paints its own sky and ground over the whole view in either. A
+  city that halts ends the session, so nobody is left inside a picture that has stopped. While the headset is off the
+  head and its session goes on, the page is the page again for whoever sits at it: its HUD is drawn a few times a
+  second, and an agent's question comes up on its own card.
+- **What is read, kept and sent.** The movements of the head and the hands are used on this device alone, to draw the
+  view, to move you and to point. No pose and no height is stored or sent. What is stored is the nine choices of the
+  comfort settings below (`civic-simulation:headset:v1` in the page's storage). In a shared room, or while a recording
+  runs, the body's place goes further than the page, so there it stands where the sticks and the keys leave it: it does
+  not come after the wearer's own steps, and a recentre does not turn it to where they look. A recording's rows carry
+  the body's eye and not the wearer's. One thing that is worked out from the head does go that way: a walk by stick or
+  pinch goes where you look, so in a shared room, or in a recording you make, the way you walk shows the way you faced,
+  as it does from a flat screen. The notice says so too.
+- **The picture.** While presenting, the headset's own loop drives the frame (the page's animation frames are let go),
+  every frame is shown (the cinema pacer's 24 a second is suspended), the post-processing chain and the ghost view are
+  off (they present one image; a headset wants two eyes), and the canvas is not resized. Rain mode is put away as a
+  session begins, refused during it (the key, a script and the console are told so, and an agent's `rain` counts as
+  failed) and given back after it: a single point of it was counted flashing up to six times in a second, where this
+  mode allows three however small the point is (**The flash rule**, below). Each eye's projection is rewritten as the
+  page's own, the browser's frustum in WebGPU clip space with reversed depth between the camera's near and far, since
+  three copies the browser's matrices raw under a headset and skips its reversed-depth fix-up; the union of the eyes,
+  four degrees wider on every side, is what the engine and three's own XR camera cull with.
+- **In the body** (`head.ts`, `xrComfort.ts`). The first pose of a session is captured: the wearer begins over the
+  body's feet, looking the way the page looked. From there every step, lean and duck is the view's own, at the wheel as
+  on foot. A wearer who walks in their own room walks in the city: once the head is 25 cm from over the body, and the
+  sticks are at rest, the body walks after it and stops within 6 cm of it, and nothing the wearer sees moves while it
+  does. A wall stops the body and not the eyes. Taking a seat captures the head at the driver's eye, facing the
+  windscreen whichever way the wearer stood, and stepping out captures it on the pavement; so does whatever sets the
+  body or its car down elsewhere in one go (a teleport, a room's correction, a car that is righted). A head more than 75
+  cm from the body for a second (where the body could not follow), or 35 cm higher or lower where the view's height is
+  the body's, is captured again; so is one that asks for it: the menu's `Recentre`, `xr recentre`, or the headset's own.
+  A capture that moves the view is hidden behind a dip to black, once a second at most. One that black cannot hide waits
+  for its turn under the flash rule: until then the wearer stays where they were, and only their own head moves the
+  view. A frame with no pose (tracking lost) keeps the last view and measures nothing. The pose read back is the
+  headset's: yaw, pitch unclamped, roll on the camera. The stick's forward is where the headset looks, not where the
+  body stands, and it holds while the wearer looks straight up or down.
+- **Standing or sitting.** With `Posture` on Automatic a head lower than 1.35 m above the headset's floor, whenever it
+  is captured, is taken for a seated wearer's (a chair, a wheelchair, a bed) and the view stands at the body's own eye
+  height; any other keeps the wearer's own height. The menu can say `Standing` or `Seated` instead. A session not
+  granted a floor-level space runs in a plain local one, whose origin is where the head began, and stands at the
+  body's eye height too.
+- **Words inside the headset** (`xrPlate.ts`, `xrWearer.ts`, drawn by `xrView.ts`). None of the page's panels is seen in
+  a headset, so what a wearer must know is drawn in the city, on a plate a little under the line of sight: the short
+  safety form, a question's words, the newest notice (the page's toasts), what the hand's press would do
+  (`Enter the car: trigger`, in the words of what is held: the controllers, bare hands, a pad), up to three captions,
+  whether the microphone is live or muted, and that it is time for a break. A press that can do nothing in a headset
+  says so there: a door with none in reach, a talk with a passer-by, the on-screen keys, a shop's or a home's card. With
+  nothing to say there is no plate. On foot it stands still in the wearer's room and comes round after them when they
+  have turned or stepped well away, sat down or stood up; at the wheel it belongs to the car, with the speed, the gear
+  and the limit under it. It follows the page's caption size (`access captions normal|large|huge`) and contrast
+  settings, and with the system's wish for less motion it goes to its place at once instead of gliding there. The
+  captions are the page's own lines, so they end where the sound engine does not run (`audio off`); with `audio 0` they
+  stay.
+- **The wearer's menu** (`xrMenu.ts`). The left controller's lower face button opens and closes it; where there is none,
+  the left squeeze held for 0.7 s on foot; with a controller alone, its lower face button (else its squeeze, on foot)
+  held as long; with bare hands or a gaze and a pinch, a pinch held still as long; on a screen or a gaze button, a long
+  press; and a pad's menu button. The plate says which, after the safety form. At the wheel the squeeze is a brake, so a
+  controller with no lower face button opens the menu only on foot: stop and step out, or take the headset off. It comes
+  up where the wearer looks and stays there: `Resume`, `Leave the headset` (second, so that somebody who feels unwell
+  has it one push and a press away; a gaze that rested there as the menu came up does not light it), `Recentre`,
+  `Captions`, `Microphone` (mutes and unmutes one that is on; one that is off is turned on from the page), the nine
+  comfort settings, the clock an hour back or forward, and `Safety notice`. A stick moves the highlight, a trigger takes
+  the row, an upper face button puts the menu away; a hand takes the row its wearer looks at with a pinch. After a press
+  that was taken the next counts a third of a second later. A long list comes in pages, and `More above` and
+  `More below` turn them. From the press that asks for it until it is put away, while the headset's own menu lies over
+  the city, and while the headset is off the head, the body stands, a car is braked and no press reaches the city, but
+  for the microphone's mute, which works behind the menu too. Put away, it takes no press from that moment and leaves
+  the picture within a second, as the flash rule lets it. What is still held then does nothing until it has been let go
+  once, except a brake held at speed, which goes on braking.
+- **A question in the headset.** An agent's action that waits for your OK (see the action card) comes up on the same
+  menu, `Refuse` first and highlighted, with its words right over the answers wherever the wearer looks. A press in the
+  first half second after it came up picks nothing, since it was meant for a door or a ping, nor does any press before
+  its words can be read, and a gaze that merely rested where `Allow` appears does not highlight it. One that comes while
+  the safety form stands, or while the wearer cannot see the city, waits until they can read it. Put away, it is
+  refused. One still open as the session ends is the page's card again.
+- **Comfort settings** (`xrComfort.ts`), changed in the wearer's menu and kept between visits:
+
+  | Setting | Choices | At first | Why |
+  |---|---|---|---|
+  | Posture | Automatic, Standing, Seated | Automatic | On their feet a wearer keeps their own eye height, by which people judge distance (Leyrer et al. 2015); one who sits is lifted to the height of the people round them, and by that study may judge distances short |
+  | Snap turn | 15, 22.5, 30 or 45 degrees | 30 | Snaps gave lower sickness scores than smooth turning (Farmani and Teather 2020), so nothing turns a wearer smoothly: not a pad, a mouse or a finger on the page either |
+  | Walking speed | 1.0, 1.4 or 2.0 m/s | 1.4 | In a headset city nausea rose with speed from 3 to 10 m/s (So, Lo and Ho 2001) |
+  | Running speed | 2.8 or 5.2 m/s | 2.8 | The same |
+  | Fade on view jumps | On, Off | On | A seat, a recentre and the start of a session move the view at once |
+  | Fade on snap turns | On, Off | Off | A dip changes the brightness of the whole view |
+  | Smooth kerbs and steps | On, Off | On | A step of the view that the wearer did not make |
+  | Vibration | Off, Alerts only, Full | Full | A pulse with the sight of a contact raised the sense of being there (Gibbs et al. 2022) |
+  | Break reminder | Off, 20, 30 or 45 minutes | 30 | Nausea still rose after 30 minutes (So, Lo and Ho 2001) |
+
+  The studies chose where the defaults start; none of them tried this city, and nobody has tried these defaults on a
+  headset. A dip is black at once and clears within 0.4 s, and no other begins within a second of it. A session starts
+  black and stays so until the headset has seen where the head is and the first frames of the city, which build what it
+  is drawn with, have passed, or for three seconds at most; then it eases clear.
+- **The flash rule.** In a headset no place in the view is made another picture more than three times in any second by
+  anything this mode draws, turns or moves, however small the place is; a dip to black comes on top, once a second at
+  most. That is stricter than the web's own rule (`docs/headset.md`, part 5, has both and what was counted). So three
+  snap turns are made in a second at most, a third of a second apart, and those of quicker flicks are made together in
+  the next. The clock, put on or back by a hand, a script or a typed `time`, moves the light of the city as often as
+  that allows, hours that were asked for meanwhile in one go. A car's door pressed again and again waits its turn, and
+  so does wherever a room or a program puts the body. New words on the plate show at once, within half a second, or with
+  the next turn. The rule does not hold what the wearer's own head sweeps past, what walking and driving pass, or the
+  city's own small signals (a service vehicle's beacon, an aircraft's light). It lowers a risk and does not end it: the
+  numbers were counted on a flat picture, nobody has measured what an eye gets in a headset, and it is no certified
+  test.
+- **Touch** (`04_Connect_Hardware/xrHaptics.ts`). A controller with an actuator pulses for a refusal, a car's door, a
+  snap turn, a ping, a row of the menu, a notice or a question, a body passed through or a contact, and hums while the
+  speed limiter holds the wheels. `Alerts only` keeps the refusal, the notice and the contact. Everything a pulse says
+  is also seen or heard. `haptics off` stills them all.
 - **Controllers** (`04_Connect_Hardware/xrInput.ts`). A controller is a tracked pointer with the `xr-standard`
   mapping and at least one pair of axes. The 46 profiles of the WebXR input profiles registry come down to three kinds:
   a thumbstick with up to two face buttons (some with a touchpad as well), a touchpad with no thumbstick (a pair of
   wands), and a single pointing controller with a touchpad. Each kind works as a pair and alone, in either hand.
-  - **A pair.** The left stick, or the left touchpad while a thumb is on it, walks and steers; its click latches a run,
-    and a thumb at the touchpad's rim runs. The left squeeze is the handbrake, the left trigger pings, and the upper
-    left face button rights the car at the wheel. The right stick snap-turns the body 30° per flick on foot (re-armed
-    when it comes back); a right touchpad on a controller with no thumbstick turns with a click to either side. The
-    right trigger accelerates, the right squeeze brakes, the lower face button pings, the upper one enters or leaves a
-    car, and the right stick's click is the microphone's mute. On a right controller with no upper face button, its
-    touchpad's click enters or leaves a car, and on foot its trigger does what is at hand.
+  - **A pair.** The left stick, or the left touchpad while a thumb is on it, walks and steers; its click latches a
+    run, and a thumb at the touchpad's rim runs. The left squeeze is the handbrake, the left trigger pings, and the
+    upper left face button rights the car at the wheel. The lower left face button is the wearer's menu (on a left
+    controller with none, the squeeze held for 0.7 s on foot). The right stick snap-turns the body on foot, one step
+    per flick (30°, or the wearer's choice; re-armed when it comes back); a right touchpad on a controller with no
+    thumbstick turns with a click to either side. The right trigger accelerates, the right squeeze brakes, the lower
+    face button pings, the upper one enters or leaves a car, and the right stick's click is the microphone's mute. On
+    a right controller with no upper face button, its touchpad's click enters or leaves a car, and on foot its trigger
+    does what is at hand.
   - **Alone** (any hand, or none). Its stick or touchpad walks forward and back. A stick pushed sideways snap-turns (a
     push in between is one or the other, never a strafe); a touchpad with no thumbstick turns only with a click to
     either side, so a thumb resting at the edge is never a second turn, and its centre click does what is at hand. A
@@ -1085,7 +1206,7 @@ not been seen. Where the browser offers no immersive session the whole path is i
   - **Out of a car.** The upper face button, a touchpad's click, a pinch, and the held click (the left hand's stick or
     touchpad click, or the stick's click of a lone controller with no upper face button, held for a second while the
     car stays stopped) step out. Each is refused while the car is faster than 1.5 m/s: the controller that asked
-    gives a short buzz where its browser can, and the monitor shows a toast (`Stop the car to step out`); a held click
+    gives a short buzz where its browser can, and the plate and the page say `Stop the car to step out`; a held click
     is refused once it has been held a second at speed, then waits for the car to stop. In the headset every refusal,
     a hand's included, sounds a short falling two-note chime (captioned `[chime: step out, refused]`). A trigger
     still held from opening the door, held as a controller wakes at the wheel, or held as a lone controller takes on
@@ -1099,33 +1220,44 @@ not been seen. Where the browser offers no immersive session the whole path is i
   - On foot the sticks walk where the headset looks, not where the body stands. A button held as a controller wakes
     or comes back is no press. A latched run goes when no controller left can unlatch it (put down for hands, or a
     lone touchpad). A standard pad held inside a headset walks where the headset looks too, and its right stick
-    snap-turns instead of turning smoothly (it never tilts: the headset owns the pitch). Their edges join the pad's,
-    under the same shield (a card waiting for your OK keeps the buttons).
+    snap-turns instead of turning smoothly (it never tilts: the headset owns the pitch). Their edges join the pad's.
 - **Hands, gaze and pinch, styluses, screens.** Anything that is not a controller (an articulated hand and its pinch,
   a gaze-and-pinch headset's transient pointer, a controller with no axes, a stylus, a phone's screen, a gaze button)
-  is read through the session's select events. A quick, still pinch (under 0.4 s and 2.5 cm) is a tap: a car's door
-  in reach, else a ping where the head looks, and out of a car only once it has slowed as above. Holding a pinch and
+  is read through the session's select events. A quick, still pinch (under 0.4 s and 2.5 cm) is a tap: a car's door in
+  reach, else a ping where the head looks, and out of a car only once it has slowed as above. Holding a pinch and
   drawing the hand away walks the way the hand moved: half speed from 6 cm, full from about 11.5 cm, a run past 21 cm.
-  The draw is measured from the neck (the eyes less their offset from it, turned with the head), so a lean, a nod or
-  a look around does not walk, and it is judged against the way the head faced when the drag began, so a glance aside
+  The draw is measured from the neck (the eyes less their offset from it, turned with the head), so a lean, a nod or a
+  look around does not walk, and it is judged against the way the head faced when the drag began, so a glance aside
   mid-drag changes nothing: within 50° of that forward or back it walks, further round and past 8 cm sideways it
-  snap-turns once. At the wheel the draw steers and drives. One pinch walks at a time; a second can still tap, and
-  when the first is let go the second starts afresh. A hand or a head that drops out of tracking stands the drag
-  still: back within a quarter of a second it resumes where it was, at the same speed and with no second snap, unless
-  the hand comes back on the far side of the way it was heading, which counts as a pass through the middle (it stands,
-  or steps up afresh the new way); gone longer the pinch is spent and walks no more until it is pinched again. A
-  pinch that is cancelled, whose source leaves, or that is held through the headset's menu or a recentre is dropped,
-  with no tap. A screen's tap and a gaze press always tap (they never walk). Not covered: a lone controller has no
+  snap-turns once. A pinch kept still for 0.7 s or longer and let go is the wearer's menu. At the wheel the draw
+  steers and drives. One pinch walks at a time; a second can still tap, and when the first is let go the second starts
+  afresh. A hand or a head that drops out of tracking stands the drag still: back within a quarter of a second it
+  resumes where it was, at the same speed and with no second snap, unless the hand comes back on the far side of the
+  way it was heading, which counts as a pass through the middle (it stands, or steps up afresh the new way); gone
+  longer the pinch is spent and walks no more until it is pinched again. A pinch that is cancelled, whose source
+  leaves, or that is held through the headset's menu or a recentre is dropped, with no tap. A screen's tap and a gaze
+  press tap, or held for 0.7 s bring up the wearer's menu (they never walk). Not covered: a lone controller has no
   mute or car reset, and one with no upper face button no handbrake; a pinch's ping still aims along the head; hand
   microgestures are not read.
-- **The floor.** A session not granted a floor-level space runs in a plain local one, whose origin is where the head
-  began, and the rig lifts its floor by the body's eye height so the eyes stay at standing height.
 - **`hal` lists them** as rows of the `xr` transport while the session runs (`Tracked controller (left)`, `Gaze and
   pinch`, `Tracked hand (right)`), each resolved by the device resolver's headset stage; they cannot be paired, the
   session brings them. The HUD's hardware lines and the namespace's `Hardware/Cell/Bus/xr` topic carry the state
   (`unsupported`, `off`, `entering`, `vr`, `ar`).
 - **The adapter.** Where a headset session is possible the page asks for its WebGPU adapter as `xrCompatible` first
   (the binding wants one) and plainly if that is refused; elsewhere nothing changes.
+- **Not there yet.** Typing inside the headset (the console, a chat line and a name are typed on the page); talking with
+  the people of the city; the page's cards (a shop's catalogue and a home's card say that they open on the page); the
+  wearer's hands or controllers drawn in the city; an inside to the cars; anti-aliasing; a setting that thins out
+  flashing lights; hand gestures beyond a pinch.
+- **What the check shows** (`tools/browser/smoke.mjs`, the `xr` scenario; `tools/browser/headset.mjs`). A WebXR
+  emulator, in front of the test's own page and never in the built one, stands in for the headset. The page says a
+  headset is possible; the notice comes up and only its Start asks for a session, with exactly the features above;
+  frames come on the session's loop and the flat canvas is let go; each eye holds a picture of the city, and the two
+  differ as two eyes do; a flick of the right stick turns the body one step, a turned head turns the view and not the
+  body, and the left stick walks where the head looks; the safety form and the wearer's menu come up inside; leaving
+  from the page and from the headset gives the flat page back, and the headset goes on a second time. A software
+  renderer draws it, seconds a frame. It shows nothing of a real headset: no tracking, lenses, compositor, timing or
+  controller.
 
 ## Split screen
 
@@ -2467,7 +2599,7 @@ maximised stood scrolled up at an older line until the next Enter.
 - The core commands, as `help` prints them: `help [command]`, `stats [--once]`, `laws`, `kernel`,
   `topic [list [<filter>]|get <topic>|tree [<prefix>]|watch [<filter>]]`,
   `feature [list|top <k>|watch|<NAME>|person <n>|people|steer <NAME> <-1..1>|clamp <NAME> <0..1>|release <NAME>|reset|prompt|about]`,
-  `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off]`, `render [on|off]`,
+  `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off|notice|recentre]`, `render [on|off]`,
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
   `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`,
   `lang [list|auto|<tag>]`,
@@ -3064,12 +3196,12 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   unlock set in the same record and the same save, so a purchase never takes the credits without the item.
 - **What earns.** At the console: `noir`, `r0` and `run` for computers, the robots' commands for robotics,
   `harness run` and the verifications for security, `recruit rally`, asking, `swarm run`, `act ok` and pings for swarm
-  command, `say` and `sloane say` for voice, `rain`, `ghost`, `time`, `xr` and `record start` for optics, `look` for
+  command, `say` and `sloane say` for voice, `rain`, `ghost`, `time` and `record start` for optics, `look` for
   commerce. In the city: boarding a car with the door key (piloting); someone you recruited arriving, however you
   asked (swarm command, from the round's reaction, so `recruit <skill>` and `recruit listen` earn nothing themselves);
   a spoken request the recruiter understood (voice); the clock keys, the rain key, the ghost key when the view shows
-  or goes, and the touch menu's Headset (optics); and the wardrobe card's first real change of a visit (commerce). A
-  script's, a harness's or an agent's act earns nothing, and neither does a key held down.
+  or goes, and a headset session that starts, asked for from the menu or from the console (optics); and the wardrobe
+  card's first real change of a visit (commerce). A script's, a harness's or an agent's act earns nothing, and neither does a key held down.
 - **Cues.** Every success and critical success, at the console or in the city, plays a short chime in your ears
   (an arpeggio, or a chord for a critical success, captioned as `[chime: Piloting, success]`), taps a controller once
   or twice on its rumble while no guardrail holds it, the screen is not split and the page is shown, vibrates a phone
@@ -7128,7 +7260,7 @@ does not always name who ran it.
 | Web copy: Safari on a Mac | yes | yes | in part | no | n/a | no | in part | no | no |
 | Web copy: a browser on an Android phone | yes | yes | in part | in part | in part | in part | in part | in part | by hand |
 | Web copy: Safari on an iPhone or iPad | yes | yes | in part | in part | in part | in part | in part | no | no |
-| Web copy: a headset's browser (WebXR) | yes | yes | no | no | in part | in part | in part | no | no |
+| Web copy: a headset's browser (WebXR) | yes | yes | in part | no | in part | in part | in part | no | no |
 | Windows app, x64 | yes | in part | no | no | no | no | in part | in part | by hand |
 | Windows app, arm64 | yes | in part | no | no | no | no | in part | no | no |
 | Linux app, x64 | yes | yes | in part | in part | no | no | in part | yes | no |
@@ -7162,7 +7294,7 @@ The words:
 - **no**: nothing shows it; the note says what would.
 - **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (284 proofs for 17 platforms; 7 more are
+Every "yes" and "in part" names its check in `tools/verify/support.json` (289 proofs for 17 platforms; 7 more are
 sentences that record a run on a real device), and a test fails when a named line is renamed or removed, or is
 commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each
 check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a
@@ -7384,37 +7516,43 @@ plain yes.
 - Package checked: yes. On main only: after each publish and hourly, a sync check compares the published copy's
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
-- Started: no. No browser enters a headset session in any workflow. Node tests on a fake session cover only the
-  request, its refusals and its end. What would show it: A headset browser that binds WebXR to WebGPU, on a real
-  headset; the manual says none has run it.
-- Keys and mouse: no. The console's xr vr, typed, is one of the two ways into a session (the other is the menu's
-  Headset item). No check presses a key in a headset browser. What would show it: A headset browser with a keyboard:
-  xr vr typed in the console starting the session, and the keys read while it presents.
+- Started: in part. Chrome on a runner, inside an emulated headset: the notice, the session, a picture in each eye,
+  both ways out. Nothing of a real headset is shown. Still to show: A headset browser that binds WebXR to WebGPU, on
+  a real headset; the manual says none has run it. Shown by: `tools/browser/smoke.mjs`, `xr: the safety notice comes
+  first: Not now asks the browser for nothing`, `xr: the session starts, the page reads vr, and exactly the wanted
+  features were asked for`, `xr: each eye shows what the flat page shows from the same place` (all run by `ci.yml`,
+  job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
+- Keys and mouse: no. The console's xr vr and the menu's Headset item only bring up the safety notice; its Start
+  begins the session. No check presses a key in a headset browser. What would show it: A headset browser with a
+  keyboard: xr vr typed in the console, Start pressed on the notice, and the keys read while the session presents.
 - Touch: in part. Hands, pinches and screen taps stand in for touch. Node tests feed fake hand poses to the page's
-  mapper and see a tap or a walk. No browser, no session. Still to show: A real headset with hand tracking; a browser
-  run with a fake session would show the wiring, not the tracking. Shown by:
-  `src/04_Connect_Hardware/xrInput.test.ts`, `a quick still pinch is a tap; a slow one, a moved one, one that lost
-  its pose` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`);
-  `src/07_Execute_Actions/xrSession.test.ts`, `a phone screen and a gaze button tap on any press` (run by `ci.yml`,
-  job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`).
-- Gamepad: in part. Node tests only: fake headset controllers are fed to the page's mapper, which walks, turns,
-  drives and pings. No browser, no session, no headset. Still to show: Real headset controllers in a headset browser;
-  a script standing in for the session in Chrome would show the wiring only. Shown by:
-  `src/04_Connect_Hardware/xrInput.test.ts`, `controllers are xr-standard tracked pointers with axes; hands,
-  styluses, screens, gazes and pinches are pointers`, `every registry controller shape, as a pair and alone in either
-  hand or none, can walk, turn`, `a pair drives: right trigger throttles, squeeze brakes, the lower face button
-  pings, the upper enters` (all run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test,
-  the agent`).
-- Auto-scaling: in part. Node tests only (source checks, fakes): under a headset the post chain is off, every frame
-  is shown, the on-screen keys fold. No headset profile row or wording. Still to show: A headset with WebXR and
-  WebGPU: none of it has run on one, and a stand-in would need the WebGPU binding the session asks for. Shown by:
-  `src/07_Execute_Actions/xrWiring.test.ts`, `under a headset: the canvas resize waits, the post chain and the ghost
-  are off, the pacer passes every frame through` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the
-  build, the smoke test, the agent`); `src/07_Execute_Actions/cinema.test.ts`, `pacer passthrough: every tick is
-  presented (a headset shows each of its frames)` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the
-  build, the smoke test, the agent`); `src/04_Connect_Hardware/keysWiring.test.ts`, `a card that must be answered
-  first closes the pad` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the
+  mapper. The emulated headset has controllers only. Still to show: A real headset with hand tracking; hands added to
+  the emulated headset would show the wiring, not the tracking. Shown by: `src/04_Connect_Hardware/xrInput.test.ts`,
+  `a quick still pinch is a tap; a slow one, a moved one, one that lost its pose` (run by `ci.yml`, job `page`, `tsc,
+  oxlint, the test suite, the build, the smoke test, the agent`); `src/07_Execute_Actions/xrSession.test.ts`, `a
+  phone screen and a gaze button tap on any press` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the
+  build, the smoke test, the agent`).
+- Gamepad: in part. In an emulated headset the sticks turn and walk the body and a button opens the menu. Node tests
+  feed every controller shape. No real controller. Still to show: Real headset controllers in a headset browser.
+  Shown by: `tools/browser/smoke.mjs`, `xr: a flick of the right stick turns the body, and the view with it, one step
+  of`, `xr: the left stick pushed forward walks the body where the head looks` (all run by `ci.yml`, job `browser`,
+  `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`);
+  `src/04_Connect_Hardware/xrInput.test.ts`, `every registry controller shape, as a pair and alone in either hand or
+  none, can walk, turn`, `a pair drives: right trigger throttles, squeeze brakes, the lower face button pings, the
+  upper enters` (all run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the
   agent`).
+- Auto-scaling: in part. Post chain off, every frame shown, on-screen keys folded: Node tests. The emulated headset
+  has no timing, so nothing of the quality tier. No profile row. Still to show: A headset with WebXR and WebGPU: none
+  of it has run on one, and the emulated one says nothing of how fast a frame is. Shown by:
+  `tools/browser/smoke.mjs`, `xr: frames arrive on the loop of the session, and the flat canvas is not drawn
+  meanwhile` (run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak,
+  lite, the console alone`); `src/07_Execute_Actions/xrWiring.test.ts`, `under a headset: the canvas resize waits,
+  the post chain and the ghost are off, the pacer passes every frame through` (run by `ci.yml`, job `page`, `tsc,
+  oxlint, the test suite, the build, the smoke test, the agent`); `src/07_Execute_Actions/cinema.test.ts`, `pacer
+  passthrough: every tick is presented (a headset shows each of its frames)` (run by `ci.yml`, job `page`, `tsc,
+  oxlint, the test suite, the build, the smoke test, the agent`); `src/04_Connect_Hardware/keysWiring.test.ts`, `a
+  card that must be answered first closes the pad` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the
+  build, the smoke test, the agent`).
 - Default model: no. No headset browser runs in any workflow, so nothing shows the model fetched or answering there.
   What would show it: A headset browser fetching the site's model and answering, seen by a person or on a device
   farm.

@@ -84,7 +84,7 @@ test('V and the right stick\'s click are the mute (M is rain mode, L3 the run la
   assert.match(ENGINE, /input\.poll\(dt\)\n(?:\s*\/\/[^\n]*\n)*\s*const mute = input\.take\('mute'\)\n(?:\s*\/\/[^\n]*\n)*\s*if \(this\.homeCard !== null \|\| this\.drainNext\) \{ input\.drain\(\); this\.drainNext = false \}/)
   assert.match(ENGINE, /if \(mute\) this\.onMute\?\.\(\)/)
   assert.doesNotMatch(ENGINE, /from '\.\.\/04_Connect_Hardware\/microphone\.ts'|new Microphone\(/, 'the engine never holds the microphone')
-  assert.match(APP, /e\.onMute = onMic/)
+  assert.match(APP, /e\.onMute = \(\) => \{\n\s+if \(e\.worn && !micIsOpen\(mic\.phase\) && mic\.phase !== 'opening' && mic\.phase !== 'muted'\) e\.toast\('Microphone', 'Turn it on from the page first\.'\)\n\s+else onMic\(\)\n\s+\}/, 'the press is the pill\'s own, except that a wearer is never put a browser\'s question they cannot see')
   assert.match(MENU_ITEMS, /\{ id: 'mic', label: tr\('menu\.mic'\), on: host\.mic === true, run: \(\) => input\.press\('mute'\) \}/, 'the touch Menu\'s item is the same press')
   assert.match(APP, /mic: hud\.supplier\.voice \? micIsOpen\(hud\.supplier\.voice\.phase\) : false,/)
 })

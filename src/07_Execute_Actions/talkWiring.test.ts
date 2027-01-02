@@ -46,7 +46,7 @@ test('engine: the eye reaches the crowd in lookAtOperator alone, with the slots;
 test('engine: frame() looks after the operator\'s head is posed and the furnishing has ended, before the other seats\' heads', () => {
   const frame = between(ENGINE, '  frame(nowMs: number): void {', '  /** One drawn frame')
   assert.equal((frame.match(/this\.lookAtOperator\(driving >= 0, dt\)/g) ?? []).length, 1)
-  before(frame, 'this.rig.onFoot(cam, av.x, av.feetY, av.z, input.yaw, input.pitch, dt)', 'this.lookAtOperator(driving >= 0, dt)', 'the eye of this frame')
+  before(frame, 'this.rig.onFoot(cam, av.x, av.feetY, av.z, input.yaw, input.pitch, dt, walking)', 'this.lookAtOperator(driving >= 0, dt)', 'the eye of this frame')
   before(frame, 'this.endFurnish()', 'this.lookAtOperator(driving >= 0, dt)', 'after the furnishing line')
   before(frame, 'this.lookAtOperator(driving >= 0, dt)', 'this.poseView(this.views[k], k, st, dt)', 'before the other heads')
 })

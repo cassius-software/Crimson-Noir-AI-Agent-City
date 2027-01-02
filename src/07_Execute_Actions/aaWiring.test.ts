@@ -46,8 +46,12 @@ test('world: the renderer\'s own samples are the caller\'s decision on the adapt
 test('engine: only split screen multisamples the renderer, by the same rule; a split screen never presents to a headset', () => {
   assert.match(CREATE, /return requested\.post && clampPlayers\(requested\.players\) > 1 && msaaCandidate\(h, profileDevice\(h, requested\.lite\), requested\.msaa, requested\.pixelRatio\) \? MSAA\.samples : 0/, '?post=0 turns them off too')
   assert.match(CREATE, /createRenderer\(canvas, requested\.pixelRatio, requested\.profile, peakOf, splitSamplesOf\)/)
-  const xr = between(ENGINE, "  enterXr(mode: 'immersive-vr' | 'immersive-ar'): Promise<string> {", '\n  }\n')
-  assert.match(xr, /if \(this\.views\.length > 1\) return Promise\.resolve\('no headset while the screen is split'\)/)
+  const refusal = between(ENGINE, '  private xrRefusal(): string | null {', '\n  }\n')
+  assert.match(refusal, /if \(this\.views\.length > 1\) return 'no headset while the screen is split'/)
+  // The one place that asks the browser for a session asks that first.
+  const start = between(ENGINE, '  startXr(mode: XrSessionMode): Promise<string> {', '\n  }\n')
+  assert.match(start, /const refusal = this\.xrRefusal\(\)\n\s+return \(refusal === null \? this\.xr\.enter\(mode\) : Promise\.resolve\(refusal\)\)/)
+  assert.equal(ENGINE.match(/this\.xr\.enter\(/g)?.length, 1)
 })
 
 test('engine: the scene pass\'s samples are decided once, where the post chain can run, and reach buildPost', () => {

@@ -77,7 +77,7 @@ used most, so the operator grows into the work they do.
 | cyber security | WIS | `harness run`, `act gate`, `act log verify`, `swarm audit verify` | |
 | swarm command | CHA | `act ok`, `swarm run`, `recruit rally`, `ask`, `ping` | someone recruited arriving (from the reaction) |
 | acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood |
-| optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes, the touch menu's Headset |
+| optics and cinema | WIS | `rain`, `ghost`, `time`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes, a headset session that starts (from the menu or the console's `xr`) |
 | architecture and commerce | INT | `look` (with a change), `car` (with a change or a purchase) | the wardrobe card's first real change of a visit |
 
 Every skill starts trained. A level from 2 brings one skill increase: expert at any level, master from level 7,

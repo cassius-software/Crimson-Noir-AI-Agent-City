@@ -493,10 +493,12 @@ export interface TerminalBridge {
    */
   rain(arg?: 'on' | 'off'): string
   /**
-   * The headset (xrSession.ts): the status line; or 'vr' | 'ar' asks the browser for an immersive session (called
-   * synchronously inside the Enter keydown, the user activation) and resolves to the outcome; 'off' ends it.
+   * The headset (xrSession.ts): the status line; or 'vr' | 'ar' asks for an immersive session, which brings up the
+   * safety notice on the page (its Start then asks the browser) and answers so, or why not; 'off' ends the session and
+   * resolves once it has; 'notice' brings the notice up only to be read; 'recentre' puts the wearer over their body
+   * again, facing what they face.
    */
-  xr(arg?: 'vr' | 'ar' | 'off'): string | Promise<string>
+  xr(arg?: 'vr' | 'ar' | 'off' | 'notice' | 'recentre'): string | Promise<string>
   /**
    * Drawing the city (view-only: physics, audio and this console keep running while it is off and the canvas stays
    * black): on, off, or the status line ('on' | 'off').

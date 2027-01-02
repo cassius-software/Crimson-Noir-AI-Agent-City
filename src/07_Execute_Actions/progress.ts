@@ -263,7 +263,8 @@ export function commandSkill(name: string, args: readonly string[]): number {
     case 'rain':
     case 'ghost':
     case 'time': return any ? OPTICS : -1
-    case 'xr': return head === 'vr' || head === 'ar' ? OPTICS : -1
+    // The headset (xr) earns nothing here: its words only bring up the safety notice, and the session that starts from
+    // it earns once, whoever asked for it (engine.ts startXr).
     case 'record': return head === 'start' ? OPTICS : -1
     case 'look': return any && head !== 'show' ? COMMERCE : -1
     case 'car': return any && head !== 'show' && head !== 'parts' && head !== 'style' ? COMMERCE : -1

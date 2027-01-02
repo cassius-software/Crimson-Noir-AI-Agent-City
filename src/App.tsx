@@ -80,7 +80,10 @@ import type { SipocSnapshot } from './05_Observe_Environment/telemetry.ts'
 import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
 import { SoundCheckCard, type SoundCheckHost } from './07_Execute_Actions/SoundCheckCard.tsx'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
-import { ActCard } from './07_Execute_Actions/ActCard.tsx'
+import { ActCard, noteWords } from './07_Execute_Actions/ActCard.tsx'
+import { HeadsetNotice } from './07_Execute_Actions/HeadsetNotice.tsx'
+import { loadComfort, saveComfort } from './07_Execute_Actions/xrComfort.ts'
+import type { XrSessionMode } from './04_Connect_Hardware/web-hardware.d.ts'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
 import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
 import { keptOutput, outputKind, smallSpeaker } from './07_Execute_Actions/speakers.ts'
@@ -154,6 +157,8 @@ const HUD_INTERVAL_MS = 100
  * transient throw costs a frame, not the session; a throw on every frame is a stopped city with a card, not a frozen one.
  */
 const FRAME_FAULTS = 30
+/** A headset's own frames carry the page's beat while they come: none for this long, ms, and the page's loop does. */
+const BEAT_LATE_MS = 250
 /** How long the veil waits for the page's own restart on a lighter crowd kernel before the card comes up after all, ms. */
 const KERNEL_RESTART_GRACE_MS = 8000
 
@@ -437,6 +442,14 @@ const pageStore = (key: string) => ({
     }
   },
 })
+/** The page's local storage itself, or null where the browser refuses it: the headset's choices read and write their own key (xrComfort.ts). */
+const localStore = (): Storage | null => {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
 /** The router's kept settings as they stand (COGNITION_KEY), for the recovery card's line about the console: one function. */
 const keptCognition = (): string | null => pageStore(COGNITION_KEY).load()
 
@@ -904,6 +917,8 @@ function mediaStore(query: string) {
  */
 const PREFERS_LESS_CLEAR = mediaStore('(prefers-reduced-transparency: reduce)')
 const FORCED_COLOURS = mediaStore('(forced-colors: active)')
+/** The operating system's ask for less motion: inside a headset the words jump to their place instead of gliding (xrPlate.ts PlateFollow). */
+const PREFERS_LESS_MOTION = mediaStore('(prefers-reduced-motion: reduce)')
 
 /** Whether this browser can blur what lies behind a panel at all (tokens.css's other fallback): read once. */
 let canBlur: boolean | null = null
@@ -1178,6 +1193,22 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   useEffect(() => { accessRef.current = access; prefersRef.current = prefersMore }, [access, prefersMore])
   useEffect(() => { engine?.setVision(access.vision) }, [engine, access.vision])
   useEffect(() => { engine?.input.setHand(access.pad) }, [engine, access.pad])
+  // The headset (engine.ts, xrWearer.ts). Every session starts from the safety notice on this page (HeadsetNotice.tsx):
+  // `notice` is the card up, with the mode its Start asks for (null: it is only being read again). In a session nothing
+  // of the page is seen: `headsetOn` keeps off it the cards that would take the pad or the focus.
+  const [notice, setNotice] = useState<{ mode: XrSessionMode | null } | null>(null)
+  const closeNotice = useCallback(() => setNotice(null), [])
+  const [headsetOn, setHeadsetOn] = useState(false)
+  // Inside it the words follow the page's own reading settings, and the plate says whether the microphone hears.
+  const calm = useSyncExternalStore(PREFERS_LESS_MOTION.subscribe, PREFERS_LESS_MOTION.matches, PREFERS_LESS_MOTION.server)
+  useEffect(() => { engine?.setWearerReading({ size: access.captions, contrast: high, calm }) }, [engine, access.captions, high, calm])
+  useEffect(() => {
+    if (!engine) return
+    const tell = (): void => engine.setWearerMic(micIsOpen(mic.phase) ? 'live' : mic.phase === 'muted' ? 'muted' : 'off')
+    tell()
+    mic.addEventListener('change', tell)
+    return () => mic.removeEventListener('change', tell)
+  }, [engine, mic])
   // The screen reader's lines (announcer.ts), one per shell: it keeps what it has said.
   const [announcer] = useState(() => new Announcer())
   // Sloane's voice and the microphone: the detector allows for the page's own voice (the pill reads Speaking) and learns
@@ -1322,18 +1353,31 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   useEffect(() => bridge?.operator.acts.follow((ev) => {
     actRef.current = ev.kind === 'proposed' ? ev.act : null
     setAct(actRef.current)
-    if (termOpenRef.current) return
+    // Whoever wears a headset cannot read the scrollback: they are told on their plate how it ended.
+    if (termOpenRef.current && !engineRef.current?.worn) return
+    // A wearer is asked in the headset itself (askWearer below), not told of keys they cannot see.
+    if (ev.kind === 'proposed' && engineRef.current?.worn) return
     if (ev.kind === 'proposed') engineRef.current?.toast('City action', `${ev.act.who} proposes: ${ev.act.sentence} (Y allows, N refuses)`)
     else if (ev.kind === 'ended' && (ev.end.state === 'done' || ev.end.state === 'failed' || ev.end.state === 'denied')) engineRef.current?.toast('City action', `${ev.end.state === 'denied' ? 'refused' : ev.end.state}: ${ev.end.line}`)
   }), [bridge])
   // While a proposal waits, the pad's edges and the touch taps are the card's (04_Connect_Hardware/input.ts shield): the
   // south face button presses the card, never the car door, so the OK cannot break the proposer's tether. Keys, sticks
-  // and the mouse stay the game's.
-  useEffect(() => { engineRef.current?.input.shield(act !== null) }, [act])
+  // and the mouse stay the game's. Not in a headset: there the wearer's own menu asks, and answers to those presses.
+  // The headset's safety notice has the pad in the same way: the press that says "Not now" opens no door behind it.
+  useEffect(() => { engineRef.current?.input.shield((act !== null || notice !== null) && !headsetOn) }, [act, notice, headsetOn])
   // The card's two buttons (and its Y and N): through the operator bridge, so the proposal runs under the proposer's
   // tether like `act ok`; a press after the proposal ended (the console answered first, the tether broke) is nothing.
   const allowAct = useCallback(() => { try { void bridge?.operator.acts.allow('card').result.catch(noop) } catch { /* already ended */ } }, [bridge])
   const refuseAct = useCallback(() => { try { bridge?.operator.acts.refuse('card') } catch { /* already ended */ } }, [bridge])
+  // The same question to whoever wears the headset (engine.ts askWearer: it waits there until a session starts), taken
+  // back as it ends, however it was answered.
+  useEffect(() => {
+    engine?.askWearer(act === null ? null : {
+      title: 'City action',
+      body: `${act.who} proposes: ${act.sentence} ${noteWords(act) ?? ''}`,
+      settle: (yes) => { if (yes) allowAct(); else refuseAct() },
+    })
+  }, [engine, act, allowAct, refuseAct])
   // The first walk (onboarding/useFirstWalk.ts): Sloane's six stages before the city is the visitor's, ended the moment
   // the console opens on the last one (or by the console's exit program, from any stage). Its reports come from the
   // Concierge (a goal sent), the console (a line run, its opening), the HUD (the microphone, the captions) and the
@@ -1661,7 +1705,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const onTermOpen = useCallback((open: boolean) => {
     termOpenRef.current = open
     setTermOpen(open)
-    if (open) { setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); walkRef.current.note('console') }
+    if (open) { setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setNotice(null); walkRef.current.note('console') }
     engineRef.current?.input.suspend(open || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null)
   }, [])
   // The walk's look stage hears of the wardrobe card, a shop's card or a home's doorstep card put away after it was open
@@ -1690,6 +1734,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     engine?.input.suspend(garageOpen || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null || termOpenRef.current)
     engine?.setCarShow(garageOpen)
   }, [garageOpen, engine])
+  // The headset's safety notice holds the game's input too, over whatever else is open: the console, whose `xr vr` may
+  // have asked for it, included. Last of the three, so its word stands whichever of them changed.
+  useEffect(() => {
+    if (notice !== null) engine?.input.suspend(true)
+    else engine?.input.suspend(garageOpen || lookOpen || storeOpen !== null || homeOpen !== null || termOpenRef.current)
+  }, [notice, garageOpen, lookOpen, storeOpen, homeOpen, termOpen, engine])
   // Out of the car (a teleport, the console's own moves) or into a headset (the card is not drawn there, and the
   // game's input must not stay suspended), the card goes.
   const garageGone = hud !== null && (hud.customer.car === undefined || hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')
@@ -1758,12 +1808,48 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     let raf = 0
     let cancelled = false
     let lastHud = 0
+    let lastBeat = Number.NEGATIVE_INFINITY
     /** Whether the HUD has had its first snapshot (the veil lifts on it), and how many frames in a row have thrown. */
     let shown = false
     let throws = 0
     /** Stops watching for the page's return after a graphics reset in the background (reloadWhenVisible). */
     let unwatch = noop
 
+    // What the page does with each frame of the city: the conversation's clock, the team's lanes and, every
+    // HUD_INTERVAL_MS, the snapshot React sees.
+    const beat = (now: number) => {
+      if (!engine) return
+      lastBeat = now
+      talk?.tick(now)
+      // The team's lanes read the city a few times a second, never per frame: their gas is per tick, and the HUD shows
+      // their readings on its own interval.
+      if (crew && now - lastTeam >= TEAM_TICK_MS) { lastTeam = now; crew.tick() }
+      if (now - lastHud > HUD_INTERVAL_MS) {
+        lastHud = now
+        const s = engine.snapshot()
+        // The person near the player for the HUD's chip and the announcer (talk.ts hud(): the same object while unchanged).
+        s.supplier.talk = talk?.hud()
+        // The operator's progression chip: the keeper's own cache builds its strings only when what it shows changed
+        // (a check, a purchase, the round's refill, the cue going stale), so this costs a few comparisons a tick.
+        s.supplier.progress = hudProgress(pageProgress(), cue, now)
+        // The screen reader's line (announcer.ts): the district, a vehicle beside you, a seat taken or left, a toast.
+        if (accessRef.current.announce) { const said = announcer.next(s, now); if (said) s.customer.announce = said }
+        // The microphone's pill: its phase, Sloane speaking over it, which detector, and whether words are recognised.
+        s.supplier.voice = { phase: mic.phase, detail: mic.silent ? mic.silentDetail : mic.hushed ? mic.hushedDetail : mic.state.detail, speaking: speaker.speaking, path: mic.path, words: (recruiter !== null && recruiter.mic.state === 'listening') || (mic.hearing && PAGE_SPEECH().ready), silent: mic.silent, hushed: mic.hushed, note: speechNote(PAGE_SPEECH().state), speech: PAGE_SPEECH().word(), said: performance.now() - said.at < SAID_MS ? said.text : '', heard: said.n, heardText: said.text }
+        // The team at work (08_Swarm/team.ts; Sloane's, or the first walk's swarm): its lanes for the Concierge, its one line for the MIC chip.
+        if (crew) { s.supplier.lanes = crew.lines(); s.supplier.team = crew.line() }
+        if (recruiter) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, activityText(answering, engine.speaking, modelPhase ?? keepLine))
+        // A city action waiting for the operator's OK takes the activity line (the MIC chip reads it, console open or closed).
+        if (recruiter && actRef.current) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, `Waiting for your OK: ${actRef.current.who} proposes: ${actRef.current.sentence}`)
+        setHud(s)
+        // Out of the open shop (a teleport, the console's own moves) or into a headset (the card is not drawn there, and
+        // the game's input must not stay suspended): its card goes.
+        if (storeOpenRef.current !== null && ((s.customer.shop?.index ?? -1) !== storeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeStore()
+        // Out of the home whose card is open, or into a headset, the doorstep card goes the same way.
+        if (homeOpenRef.current !== null && ((s.customer.home?.room ?? -1) !== homeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeHome()
+        shown = true
+      }
+    }
     // The single requestAnimationFrame loop: the engine advances one synchronized step per tick and
     // React only sees a snapshot every HUD_INTERVAL_MS, so the HUD never re-renders at frame rate. A frame that throws
     // never ends the loop silently: before the first snapshot it is the boot's failure (the card); after it, the loop
@@ -1772,35 +1858,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       if (!engine || engine.halted) return
       try {
         engine.frame(now)
-        talk?.tick(now)
-        // The team's lanes read the city a few times a second, never per frame: their gas is per tick, and the HUD shows
-        // their readings on its own interval.
-        if (crew && now - lastTeam >= TEAM_TICK_MS) { lastTeam = now; crew.tick() }
-        if (now - lastHud > HUD_INTERVAL_MS) {
-          lastHud = now
-          const s = engine.snapshot()
-          // The person near the player for the HUD's chip and the announcer (talk.ts hud(): the same object while unchanged).
-          s.supplier.talk = talk?.hud()
-          // The operator's progression chip: the keeper's own cache builds its strings only when what it shows changed
-          // (a check, a purchase, the round's refill, the cue going stale), so this costs a few comparisons a tick.
-          s.supplier.progress = hudProgress(pageProgress(), cue, now)
-          // The screen reader's line (announcer.ts): the district, a vehicle beside you, a seat taken or left, a toast.
-          if (accessRef.current.announce) { const said = announcer.next(s, now); if (said) s.customer.announce = said }
-          // The microphone's pill: its phase, Sloane speaking over it, which detector, and whether words are recognised.
-          s.supplier.voice = { phase: mic.phase, detail: mic.silent ? mic.silentDetail : mic.hushed ? mic.hushedDetail : mic.state.detail, speaking: speaker.speaking, path: mic.path, words: (recruiter !== null && recruiter.mic.state === 'listening') || (mic.hearing && PAGE_SPEECH().ready), silent: mic.silent, hushed: mic.hushed, note: speechNote(PAGE_SPEECH().state), speech: PAGE_SPEECH().word(), said: performance.now() - said.at < SAID_MS ? said.text : '', heard: said.n, heardText: said.text }
-          // The team at work (08_Swarm/team.ts; Sloane's, or the first walk's swarm): its lanes for the Concierge, its one line for the MIC chip.
-          if (crew) { s.supplier.lanes = crew.lines(); s.supplier.team = crew.line() }
-          if (recruiter) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, activityText(answering, engine.speaking, modelPhase ?? keepLine))
-          // A city action waiting for the operator's OK takes the activity line (the MIC chip reads it, console open or closed).
-          if (recruiter && actRef.current) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, `Waiting for your OK: ${actRef.current.who} proposes: ${actRef.current.sentence}`)
-          setHud(s)
-          // Out of the open shop (a teleport, the console's own moves) or into a headset (the card is not drawn there, and
-          // the game's input must not stay suspended): its card goes.
-          if (storeOpenRef.current !== null && ((s.customer.shop?.index ?? -1) !== storeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeStore()
-          // Out of the home whose card is open, or into a headset, the doorstep card goes the same way.
-          if (homeOpenRef.current !== null && ((s.customer.home?.room ?? -1) !== homeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeHome()
-          shown = true
-        }
+        // In a headset session its own frames carry the beat (engine.ts onBeat): a browser may hold the page's back.
+        // While none come (the headset off the head, the session not ended) it is the page's again, a few times a second:
+        // whoever is at the monitor still sees whether the microphone hears.
+        if (!engine.worn || now - lastBeat > BEAT_LATE_MS) beat(now)
         throws = 0
       } catch (err) {
         // A frame that halted the city itself (a Ring-0 panic throws out of the frame) keeps that halt's own screen.
@@ -1953,7 +2014,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // realm decides on its own readings; its answer is a toast either way.
         e.onRally = (req) => { void r.rally(req.agent, req.x, req.z).then((o) => e.toast('Rally', o.message)) }
         // The microphone's presses (V, the right stick's click, the Menu's item) arrive through the engine as one action.
-        e.onMute = onMic
+        // In a headset one that was never opened is not asked for: the browser's question would come up on the page,
+        // where the wearer cannot see it.
+        e.onMute = () => {
+          if (e.worn && !micIsOpen(mic.phase) && mic.phase !== 'opening' && mic.phase !== 'muted') e.toast('Microphone', 'Turn it on from the page first.')
+          else onMic()
+        }
         // Words. The page's own recogniser (speechEngine.ts: the speech pack served beside the page, read on this device
         // in a worker) starts when the microphone opens and reads every sentence the microphone marks out, in every
         // browser. The browser's own on-device recogniser (recruitment.ts) stands in only where the page's own is not
@@ -2495,6 +2561,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           if (ui & PAD_UI.menu) setPadMenu((o) => !o)
           if (ui & PAD_UI.keys) summonKeys()
         }
+        // The headset (HeadsetNotice.tsx, xrComfort.ts): how the wearer plays is kept between visits, and nothing
+        // measured of them ever is.
+        e.setComfort(loadComfort(localStore()))
+        e.onComfort = (c) => saveComfort(localStore(), c)
+        e.onXrNotice = (mode) => setNotice({ mode })
+        e.onWorn = setHeadsetOn
+        e.onBeat = beat
         setEngine(e)
         const engineBridge = e.terminalBridge(gate, mind, voice, memory.diary(), voiceOf, pageStore(ELITE_KEY))
         // The team runner over what the page already has: the bridge's one reader of the city's columns, the air gap's
@@ -2758,6 +2831,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       link.sound = () => true
       setEngine(null)
       setPadMenu(false)
+      setNotice(null)
+      setHeadsetOn(false)
       setBridge(null)
       setSloane(null)
       setSloaneTalk(null)
@@ -2820,13 +2895,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // A card that must be answered first (the action card, the way-out card, the halted city's lock screen) has the pad
   // and the screen, and a headset shows no page at all: the pad's menu closes and the on-screen keys fold to their chip
   // (keysHost.ts keysBlocked), taking no pad, until it is gone.
-  const inHeadset = hud !== null && (hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')
-  const blocked = (act !== null && veilDone && locked === null && bridge !== null) || failure !== null || locked !== null || inHeadset
+  const inHeadset = headsetOn || (hud !== null && (hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar'))
+  const blocked = (act !== null && veilDone && locked === null && bridge !== null) || failure !== null || locked !== null || inHeadset || notice !== null
   useEffect(() => {
     keysBlocked.set(blocked)
     if (blocked) setPadMenu(false)
   }, [blocked])
   useEffect(() => () => keysBlocked.set(false), [])
+  // The notice's Start: the session asked for in the same press.
+  const startHeadset = (): void => {
+    const mode = notice?.mode
+    setNotice(null)
+    // How it went is said where it was asked for: an open console covers the toast that says it.
+    if (mode) void engine?.startXr(mode).then((line) => { if (termOpenRef.current) termRef.current?.print([line.includes('headset') ? line : `headset ${line}`]) })
+  }
   // What the on-screen keys need of the running city: player 1's pads as the game reads them, the lending of them (to
   // the keys and the pad's menu, each its own lender: the game has them back once both have given them), the console.
   useEffect(() => {
@@ -3028,7 +3110,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       <Terminal ref={termRef} bridge={bridge} onOpenChange={onTermOpen} onBoot={reboot} onMap={remap} onLine={fw.line} disk={CONSOLE_DISK()} />
       {/* A city action waiting for the operator's OK (ActCard.tsx): over the console, under the recovery card; never
           while the city is halted, never before the veil lifts. The console beneath stays usable (y, n, act ok, act no). */}
-      {act && veilDone && locked === null && bridge && <ActCard act={act} termOpen={termOpen} onAllow={allowAct} onRefuse={refuseAct} />}
+      {act && veilDone && locked === null && bridge && !headsetOn && notice === null && <ActCard act={act} termOpen={termOpen} onAllow={allowAct} onRefuse={refuseAct} />}
+      {/* The headset's safety notice (HeadsetNotice.tsx), over the console that may have asked for it: no session is
+          asked for before its Start, and the Start asks inside the press. */}
+      {notice && engine && failure === null && locked === null && <HeadsetNotice asking={notice.mode !== null} onStart={startHeadset} onClose={closeNotice} />}
       {/* From the first render: React swaps index.html's identical splash for this, which fades into the city
           once the first snapshot exists (or lifts to show the recovery card or the lock screen). */}
       <BootVeil ready={hud !== null || error !== null || locked !== null} onDone={() => setVeilDone(true)} onConsole={toConsole} stage={stage} />

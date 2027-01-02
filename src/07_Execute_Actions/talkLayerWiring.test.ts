@@ -217,10 +217,12 @@ test('nothing under terminal/ imports any of the conversation\'s files', () => {
 })
 
 const APP = read('../App.tsx')
-const LOOP = between(APP, '    const loop = (now: number) => {', '      raf = requestAnimationFrame(loop)')
+/** What the page does with each frame of the city, and the loop that calls it (in a headset the engine does: onBeat). */
+const LOOP = between(APP, '    const beat = (now: number) => {', '      raf = requestAnimationFrame(loop)')
 
 test('App: the controller is ticked right after the engine\'s frame, read by the HUD before the announcer, and offered heard lines before Sloane', () => {
-  assert.match(LOOP, /\n\s*engine\.frame\(now\)\n\s*talk\?\.tick\(now\)\n/, 'every frame, right after the engine\'s (the label moves with the projection just made)')
+  assert.match(LOOP, /\n\s*engine\.frame\(now\)\n(?:\s*\/\/[^\n]*\n)*\s*if \(!engine\.worn \|\| now - lastBeat > BEAT_LATE_MS\) beat\(now\)\n/, 'every frame, right after the engine\'s (the label moves with the projection just made); in a headset, where the engine calls it, only when that has gone quiet')
+  assert.match(LOOP, /^ {4}const beat = \(now: number\) => \{\n\s*if \(!engine\) return\n\s*lastBeat = now\n\s*talk\?\.tick\(now\)\n/, 'and the conversation first of all')
   assert.equal(count(APP, /talk\?\.tick\(/g), 1, 'ticked in one place')
   assert.match(LOOP, /const s = engine\.snapshot\(\)\n(?:\s*\/\/[^\n]*\n)*\s*s\.supplier\.talk = talk\?\.hud\(\)\n/, 'on every HUD snapshot')
   before(LOOP, 's.supplier.talk = talk?.hud()', 'announcer.next(s, now)', 'the announcer reads the proposal from the same snapshot')

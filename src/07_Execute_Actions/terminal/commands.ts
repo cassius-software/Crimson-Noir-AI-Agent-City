@@ -110,7 +110,7 @@ const CORE = [
   { name: 'audio', usage: 'audio [on|off|0-100]', summary: 'show or set the soundscape' },
   { name: 'ghost', usage: 'ghost [on|off]', summary: 'ghost view: the physics shapes as code over the frame (view-only; G)' },
   { name: 'rain', usage: 'rain [on|off]', summary: 'binary code falling through the city as particles; people and cars pass through each other (M)' },
-  { name: 'xr', usage: 'xr [vr|ar|off]', summary: 'the headset (WebXR over WebGPU): the status, enter VR or AR, or leave' },
+  { name: 'xr', usage: 'xr [vr|ar|off|notice|recentre]', summary: 'the headset (WebXR over WebGPU, experimental): the status, enter VR or AR, leave, read the safety notice, or recentre' },
   { name: 'render', usage: 'render [on|off]', summary: 'draw the city, or stop drawing it (physics, audio and this console keep running)' },
   { name: 'captions', usage: 'captions [on|off]', summary: 'closed captions for every sound: engines, signals, speech, pings (view-only)' },
   { name: 'haptics', usage: 'haptics [on|off]', summary: "controller rumble and phone vibration: the guardrails' feel and a check's tap (the triggers' resistance stays)" },
@@ -1055,7 +1055,7 @@ const ARGS: Record<string, readonly string[]> = {
   audio: ['off', 'on'],
   ghost: ['off', 'on'],
   rain: ['off', 'on'],
-  xr: ['ar', 'off', 'vr'],
+  xr: ['ar', 'notice', 'off', 'recentre', 'vr'],
   render: ['off', 'on'],
   captions: ['off', 'on'],
   haptics: ['off', 'on'],
@@ -2015,8 +2015,9 @@ const HANDLERS: Record<Name, Handler> = {
   xr(args, b) {
     if (args.length > 1) return fail(usage('xr'))
     const a = args[0]
-    if (a !== undefined && a !== 'vr' && a !== 'ar' && a !== 'off') return fail(`xr: invalid argument '${a}'`, usage('xr'))
-    // Called synchronously: a browser grants an immersive session only inside the Enter keydown's user activation.
+    if (a !== undefined && a !== 'vr' && a !== 'ar' && a !== 'off' && a !== 'notice' && a !== 'recentre') return fail(`xr: invalid argument '${a}'`, usage('xr'))
+    // Called synchronously, inside the Enter keydown's user activation. In the city vr and ar answer with a line at once:
+    // they bring up the safety notice on the page, and its own Start asks the browser. Leaving takes a moment.
     const r = b.xr(a)
     if (typeof r === 'string') return { lines: [out(`headset ${r}`)] }
     return {

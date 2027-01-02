@@ -52,6 +52,45 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **A headset's wearer is in the city, and is told and asked things there (experimental; not run on a physical
+  headset).** Until now the headset mode moved a camera and read the hands: nothing the page said was seen inside, a
+  question an agent asked waited unseen, there was no menu, and no warning came before it. `MANUAL.md` ("Headsets
+  (WebXR)") has the whole of it, and the new `docs/headset.md` the studies behind each choice, what nobody has checked,
+  and how a first test with people could be run. In short:
+  - *A safety notice before every session.* The menu's Headset and the console's `xr vr` bring it up on the page; only
+    its `I understand. Start` begins a session. It names the hazards one by one (seizures, sickness, falls, loud sound,
+    children, not driving a real car until you feel normal) and says what the mode reads. `xr notice` shows it again,
+    and a short form stands in front of whoever puts the headset on, for twelve seconds of the time in which it can be
+    read. No lawyer has reviewed its words.
+  - *In the body.* The wearer starts over the body's feet and at the driver's eye in a car, whichever way they stood in
+    their room; the body walks after a wearer who takes real steps, and their view does not move for it; somebody
+    sitting is recognised by their height and given the body's; the driver's view stays level whatever the car does.
+  - *Words in the city.* A plate a little under the line of sight says what the page would: notices, what the hand's
+    press would do, captions, the microphone's state, an agent's question over its answers. At the wheel it belongs to
+    the car, with the speed under it. A press that can do nothing in a headset is told so there.
+  - *A menu in the city*, opened from a controller, a bare hand, a gaze and a pinch, or a pad, with nine comfort
+    settings that are kept between visits, the way back over the body, the clock, and the way out. An agent's action
+    that waits for an OK is answered there too: it opens on Refuse, and a press meant for something else answers
+    nothing.
+  - *Comfort.* Snap turns only, of a chosen size, for a mouse and a finger on the page's screen too; a gentler pace on
+    foot than the page's; a dip to black over a jump of the view; a break reminder; short pulses in the controllers for
+    contacts, doors, refusals and the menu. Rain mode is put away in a headset.
+  - *A flash rule stricter than the web's own.* No place in the view is made another picture more than three times in
+    any second by anything the mode draws, turns or moves, and the dip to black comes on top once a second at most.
+    Turns, words, the city's light and jumps of the view share one count, whoever asks for them, and what has to wait
+    is done later and not dropped. It lowers a risk and is no certified test; the manual says what it does not hold.
+  - *No pose and no height of a wearer is stored or sent.* The page now asks a browser for WebGPU and a floor and
+    nothing else (it used to ask for hand joints it never read), and in a shared room or during a recording the body
+    goes nowhere for the wearer's own steps. One thing does show there, as it does from a flat screen: a walk by stick
+    goes the way you look, so it shows the way you faced. The notice says so.
+  What CI shows: the unit tests, and on every change a new `xr` scenario of the browser job, which puts an emulated
+  headset on in desktop Chromium and reads the picture of each eye. What it does not: anything a real device or a
+  person brings, the frame rate and how it feels among them.
+
+### Changed
+
+- **Optics and cinema is earned when a headset session starts, not when the console is asked for one.** `xr vr` now only
+  brings up the safety notice; whoever begins the session from there earns the mark, once, wherever they asked from.
 
 ### Fixed
 

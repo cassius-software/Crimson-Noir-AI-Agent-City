@@ -59,7 +59,7 @@ import { tallestBuilding, type RegionPack } from '../01_Initialize_World/region/
 import { LANDMARK } from '../01_Initialize_World/lakefront.ts'
 import { METRO } from '../01_Initialize_World/lakefrontPack.ts'
 import { formatClock, sunAt, type SunState } from '../01_Initialize_World/solar.ts'
-import { SIGNAL, signalFor, walkAllowed } from '../02_Define_The_Rules/civic.ts'
+import { SIGNAL, signalFor, TRAFFIC, walkAllowed } from '../02_Define_The_Rules/civic.ts'
 import { LAWS } from '../02_Define_The_Rules/laws.ts'
 import { CRIT_SUCCESS, SUCCESS } from '../02_Define_The_Rules/degrees.ts'
 import type { OperatorSkill } from '../02_Define_The_Rules/progression.ts'
@@ -79,6 +79,7 @@ import { TalkGaze, withinTalk } from '../03_Spawn_Agents/talkGaze.ts'
 import { AGENTS_RANGE } from '../03_Spawn_Agents/crowdSensor.ts'
 import { PULSE, pulseLevel, type HalOutputs } from '../04_Connect_Hardware/hal.ts'
 import { Input, TriggerFeedback } from '../04_Connect_Hardware/input.ts'
+import { PAD_UI } from '../04_Connect_Hardware/gamepad.ts'
 import { KEYBOARD_SEAT, type Seat } from '../04_Connect_Hardware/seats.ts'
 import { FrameClock, type GlyphFamily, type KernelStats, type NetReport, type NetState, type SeatView, type SipocSnapshot, type Toast } from '../05_Observe_Environment/telemetry.ts'
 import { MemorySink, Recorder, fileSink, markdownFor, type RecorderSink, type RecorderSource } from '../05_Observe_Environment/recorder.ts'
@@ -103,17 +104,22 @@ import { RigView } from './rigView.ts'
 import { NetView, type RemotePose } from './netView.ts'
 import { STAFF_VIEW, StaffView } from './staffView.ts'
 import { HeadRig, aimRay, carriedYaw, eyeHeightFor, yawFacing, type AimRay } from './head.ts'
-import { buzz, XR_STEP_OUT_SPEED, XrMapper } from '../04_Connect_Hardware/xrInput.ts'
+import type { XrSessionMode } from '../04_Connect_Hardware/web-hardware.d.ts'
+import { XR_MENU_EDGE, XR_STEP_OUT_SPEED, XrMapper, type XrWords } from '../04_Connect_Hardware/xrInput.ts'
 import { xrSystemOf } from '../04_Connect_Hardware/xrSystem.ts'
 import { composerFor, XrPresence, type XrHost, type XrRendererLike } from './xrSession.ts'
+import { footScale, type XrComfort } from './xrComfort.ts'
+import { menuPanel, XrView, type XrViewFrame } from './xrView.ts'
+import { captionText as wornCaption } from './xrPlate.ts'
+import { XrWearer, type WearerFacts, type WearerQuestion, type WearerReading } from './xrWearer.ts'
 import { SimClient } from './simClient.ts'
 import { RobotBridge, type BridgeMode } from '../04_Connect_Hardware/robotLink.ts'
 import { applyWalk, requestWalk, type ScriptedWalk } from './scriptedWalk.ts'
 import {
-  doorOf, ENTER_RANGE, failureCode, footWish, MODES, PERSON, POSE, RIG_SLOTS, RUN, type CarBodyState, type DriveControls, type Door, type FootControls, type PlayerControls,
+  doorOf, ENTER_RANGE, failureCode, footWish, MODES, PERSON, POSE, RIG_SLOTS, RUN, WALK, type CarBodyState, type DriveControls, type Door, type FootControls, type PlayerControls,
   type SimCommand, type StepState,
 } from './simProtocol.ts'
-import { readControls } from './controls.ts'
+import { CONTROL_KEYS, readControls, restControls } from './controls.ts'
 import { clampPlayers, originBottomLeft, splitScreen, type Rect } from './viewports.ts'
 import { buildPost, type AmbientOcclusion, type CinemaPost, type VisionUniform } from './postfx.ts'
 import { visionMatrix, visionWord, type Vision } from './access.ts'
@@ -133,7 +139,7 @@ import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBe
 import { bounces, boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
-import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
+import { familyOf, modeGlyph, padWords, type glyph } from './glyphs.ts'
 import { OFF_SCREEN, screenPoint, type ScreenPoint } from './screenPoint.ts'
 import { PING_KINDS, PING_WORDS, PingBoard, pickPing, pingLine, rallyPlan, type Ping, type Pick, type PingKind, type RallyRequest } from '../08_Swarm/ping.ts'
 import { blankScan, CHEST_AT, HEAD_AT, LABEL_ABOVE, nearestPeople, TALK_JUMP, TALK_POOL, TALK_WALL_CHECKS, talkScore, type TalkEye } from '../08_Swarm/talkLink.ts'
@@ -276,6 +282,8 @@ export type EngineConfig = EngineOptions & {
  * the rising edge of a First-Law hold or a full manual brake (both decided in the physics realm).
  */
 const HAPTICS = { limiter: 0.2, pulse: 1, pulseMs: 180, hold: 0.6 } as const
+/** The answer to a headset asked for: its safety notice is read first (enterXr). */
+const NOTICE_FIRST = 'waiting: read the safety notice on the page, then press Start'
 /**
  * The lightbar's words (brand/tokens.json): crimson at rest, amber while the limiter leans on the wheels (caution,
  * the swarm's second role), white for the thump (the First Law taking the car, or a full brake).
@@ -591,10 +599,31 @@ export class Engine {
   private readonly xr: XrPresence
   /** Which immersive modes the browser offers, asked once at start (false for both until it answers). */
   private xrModes: { vr: boolean; ar: boolean } = { vr: false, ar: false }
+  /** What the wearer is told, asked and allowed, and how they play (xrWearer.ts). */
+  private readonly wearer = new XrWearer(menuPanel)
+  /** Their words, their menu and the black that hides a jump, drawn in the city (xrView.ts): nothing is made before the first session. */
+  private readonly xrView: XrView
+  private readonly xrShown: XrViewFrame
+  /** Rain mode was on as the session began: given back as it ends, unless it was turned off meanwhile. */
+  private rainKept = false
+  /** The microphone, as the page last said it (setWearerMic). */
+  private wearerMic: WearerFacts['mic'] = 'off'
+  /** The wearer's own pace on foot, m/s (applyComfort). */
+  private readonly wearerPace = { walk: WALK, run: RUN }
+  /** What the wearer's hands last felt for: the seat, and the bodies passed through. */
+  private readonly felt = { atWheel: false, contacts: 0 }
+  private readonly gaze: AimRay = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: -1 }
   /** The robots' bridge (robotLink.ts): their frames into the realm's bodies, the bodies' joints out through the gate. */
   private readonly robots: RobotBridge
   /** The driven car's heading last frame, so the head turns with the car. */
   private carHeading = 0
+  /** The driven car's speed (whichever way it slides), m/s, and the realm's clock, in the last frame at its wheel. */
+  private readonly carSeen = { speed: 0, at: 0 }
+  /** Hours the clock has been asked to go and has not gone yet, and where it was put before that, or null (payClock). */
+  private clockOwed = 0
+  private clockSet: number | null = null
+  /** A wearer's press at a door that waits for the flash rule (wearerHands). */
+  private doorOwed = false
   /** On foot the body faces where the head looks. */
   private avatarHeading = 0
   private readonly post: RenderPipeline
@@ -941,6 +970,22 @@ export class Engine {
    */
   onMute: (() => void) | null = null
   /**
+   * The host's: a headset was asked for (enterXr). The page shows the safety notice (headsetNotice.ts), whose Start calls
+   * startXr(mode) inside the press. `mode` is null when only the notice was asked for, to be read. Null: no notice can
+   * be shown, so no session starts.
+   */
+  onXrNotice: ((mode: XrSessionMode | null) => void) | null = null
+  /** The host's: whoever wears the headset sees the city (true), or nobody does: no session, the headset off the head, its
+   *  own menu over the city. Until then what the page would ask of them it asks on its own cards. */
+  onWorn: ((on: boolean) => void) | null = null
+  /** The host's: a wearer changed how they play from inside the headset; the page keeps the choice (xrComfort.ts saveComfort). */
+  onComfort: ((c: XrComfort) => void) | null = null
+  /**
+   * The host's: called at the end of every headset frame, so that what the page does between frames (its readings, the
+   * team's lanes, the spoken lines) goes on where a browser stops the page's own animation frames during a session.
+   */
+  onBeat: ((nowMs: number) => void) | null = null
+  /**
    * The host's conversation key (App.tsx: talk.ts TalkController.press), called once per press of T or the pad's talk
    * button (West; d-pad up for a left hand) on foot, with how it was pressed. A press at the wheel is taken and goes
    * nowhere. Null: the press goes nowhere. The engine opens no conversation itself.
@@ -1103,6 +1148,8 @@ export class Engine {
     // A headset, when the player asks for one: its controllers reach Input like a pad, its session drives the frame.
     this.input.setXr(this.xrInput)
     this.xr = new XrPresence(xrSystemOf((globalThis as { navigator?: object }).navigator), p.gpu.renderer as unknown as XrRendererLike, this.xrHost(), this.xrInput)
+    this.xrView = new XrView(p.world.scene)
+    this.xrShown = { camera: p.world.camera, exposure: 1, contrast: false, fade: 0, plate: null, dash: null, menu: null }
     void this.xr.supported().then((m) => { this.xrModes = m })
     // The robots: the HAL bus's and the loopback relay's into the realm's joint buffer and back, every setpoint out
     // through the peripheral gate. The operator tier is the console's (the bridge below, none until it is built),
@@ -1129,6 +1176,7 @@ export class Engine {
     if (p.options.steadyOutput === true) this.audio.setOutputKind('steady')
     this.captionsOn = p.options.captions !== false
     this.hapticsOn = p.options.haptics !== false
+    this.applyComfort()
     // Every sound's start, change and stop, captioned from where the head is (HeadRig.pose is the listener).
     this.audio.onSound = (e) => { if (this.captionsOn) this.captions.push(e, this.rig.pose) }
     // One audio frame, mutated in place every tick; car slots keep fleet order (voice hysteresis is by index).
@@ -1698,6 +1746,8 @@ export class Engine {
   toast(title: string, body: string): void {
     this.toasts.unshift({ id: this.toastId++, title, body, time: this.simTime })
     if (this.toasts.length > 3) this.toasts.length = 3
+    // The page is not seen inside a headset: the wearer's plate says it too.
+    if (this.rig.headset) this.wearer.say(title, body, performance.now())
   }
 
   /**
@@ -1744,6 +1794,12 @@ export class Engine {
    * the realm is told now). Returns the status line the toast and the console print.
    */
   setMatrix(on: boolean): string {
+    // Not in a headset: a point that the falling marks cross was counted flashing up to six times in a second, and there
+    // the flash rule allows three with no exemption for how small it is (docs/headset.md, part 5). The session puts it
+    // away as it begins and gives it back as it ends (xrHost).
+    if (on && this.rig.headset) return 'off: not drawn in a headset'
+    // Turned off while a session has it put away: then it is not given back either.
+    this.rainKept = false
     this.matrixOn = on
     this.sim.send({ c: 'matrix', on })
     return on ? 'on: binary code falling through the city; people and cars pass through each other (M to leave)' : 'off'
@@ -2129,6 +2185,8 @@ export class Engine {
     if (this.halted || this.disposed || !this.onBrowse || st.driving >= 0) return false
     const i = shopAt(this.shops, st.avatar.x, st.avatar.z)
     if (i < 0 || (interact && this.nearestCar(st.avatar.x, st.avatar.z, ENTER_RANGE) >= 0)) return false
+    // The catalogue is the page's: opened under a headset it would hold the wearer's controls where they cannot see why.
+    if (this.rig.headset) { this.toast('Shop', 'Its catalogue opens on the page, not in the headset.'); return false }
     this.onBrowse(i)
     return true
   }
@@ -2294,9 +2352,10 @@ export class Engine {
    */
   openHome(interact = false): boolean {
     const st = this.sim.state
-    if (this.halted || this.disposed || !this.onHome || st.driving >= 0 || this.rig.headset) return false
+    if (this.halted || this.disposed || !this.onHome || st.driving >= 0) return false
     const h = this.homeRoomAt(st.avatar.x, st.avatar.feetY, st.avatar.z)
     if (h < 0 || (interact && this.nearestCar(st.avatar.x, st.avatar.z, ENTER_RANGE) >= 0)) return false
+    if (this.rig.headset) { this.toast('Home', 'Its card opens on the page, not in the headset.'); return false }
     this.onHome(h)
     return true
   }
@@ -2619,6 +2678,7 @@ export class Engine {
     const pick = { kind: ping.pick, index: ping.index, x: ping.x, y: ping.y, z: ping.z, distance: this.lastPick.distance }
     // Cued and captioned where it landed: the cue's own 'ping' event carries this label into the captions.
     this.audio.cuePing(ping.x, ping.z, `${PING_WORDS[kind]}: ${pingWhat(ping)}`)
+    if (this.rig.headset) this.xrInput.haptics.fire('ping', this.xrInput.sources)
     for (let k = 1; k < this.views.length; k++) this.views[k].audio.cuePing(ping.x, ping.z)
     if (ping.kind === 'go' || ping.kind === 'gather') this.rallyFor(ping)
     return pick
@@ -2816,8 +2876,10 @@ export class Engine {
         // The car the operator takes wears their build for its body style from here on (builtCar.ts).
         this.built.dress(ev.index, this.buildFor(kindOf(ev.kind).id))
         const g = (a: Parameters<typeof glyph>[0]) => modeGlyph(a, this.glyphs, true)
+        const w = this.rig.headset ? this.wearerWords() : null
         // Touch names its buttons in words, so "Handbrake handbrake" would read twice: it says what each one does.
-        this.toast(kindOf(ev.kind).name, this.glyphs === 'touch'
+        // A wearer is told only of the pedals their hands have: a screen's tap has none.
+        this.toast(kindOf(ev.kind).name, w ? `${w.drive && `Drive: ${w.drive}. `}${w.brake && `Brake: ${w.brake}. `}Leave, once stopped: ${w.leave}.` : this.glyphs === 'touch'
           ? `${g('throttle')} to drive · ${g('brake')} to brake or reverse · ${g('interact')} to leave`
           : `${g('throttle')} / ${g('brake')} throttle and brake · ${g('handbrake')} handbrake · ${g('interact')} to leave`)
         // Piloting, for a car the player boarded with the door key (stamped where frame() takes it). A room's
@@ -3287,15 +3349,20 @@ export class Engine {
     // read against the head's own yaw on foot (the pose is the headset's), not the body yaw Input keeps; at the wheel
     // the car's way is forward. The headset's mapper is told what is at hand (xrInput.ts use): the wheel, a parked
     // car's door, or neither, and whether the car is slow enough to step out of.
-    const xi = this.xrInput
-    if (this.rig.headset) {
+    const xi = this.xrInput, worn = this.rig.headset
+    if (worn) {
       xi.driving = driving >= 0
-      xi.headOffset = driving >= 0 ? 0 : this.rig.pose.yaw - input.yaw
+      xi.headOffset = driving >= 0 ? 0 : this.rig.facing - input.yaw
       xi.nearCar = driving < 0 && this.nearestCar(st.avatar.x, st.avatar.z, ENTER_RANGE, true) >= 0
       xi.stopped = driving < 0 || Math.abs(st.poses[driving * POSE.stride + POSE.speed]) < XR_STEP_OUT_SPEED
+      xi.room = this.rig.roomYaw
+      xi.menuUp = this.wearer.holding
+      xi.mayTurn = this.wearer.mayTurn(nowMs)
     } else {
-      xi.driving = false; xi.headOffset = 0; xi.nearCar = false; xi.stopped = true
+      xi.driving = false; xi.headOffset = 0; xi.nearCar = false; xi.stopped = true; xi.room = 0; xi.menuUp = false; xi.mayTurn = true
     }
+    // Where the body faces as the poll begins: what the poll changes it by is the wearer's own turn (wearerHands).
+    const facing = input.yaw
     // Whether this frame's poll is drained below (a home's card open, or the poll right after it closed): its menu and
     // keys buttons are dropped with it, so the start that closed the card does not open the pad's menu too.
     const draining = this.homeCard !== null || this.drainNext
@@ -3313,6 +3380,8 @@ export class Engine {
     // The pad's menu and keys buttons, asked of the host (Input.takeUi, which a drain leaves alone): handed over below,
     // unless this poll was drained, or a headset is on (neither the menu nor the keys would show inside it).
     const padUi = input.takeUi()
+    // The wearer's own menu and what it holds back, before any press below is taken for the city.
+    if (worn) this.wearerHands(nowMs, padUi, input.yaw !== facing)
     // While a home is furnished the card's right stick turns its draft camera, and the head the poll just turned by
     // that stick (Input reads the look even under suspend) is held where it was: the player's figure does not turn in
     // the draft, and no tilt is left over when the card closes.
@@ -3329,8 +3398,9 @@ export class Engine {
     // finds none.
     if (driving >= 0 && input.take('browse')) this.openGarage()
     if (input.take('browse') && !this.browse()) this.openHome()
-    if (input.take('timeForward')) { this.hours = (this.hours + 1) % 24; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
-    if (input.take('timeBack')) { this.hours = (this.hours + 23) % 24; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
+    if (input.take('timeForward')) { this.clockOwed++; this.deed('optics') }
+    if (input.take('timeBack')) { this.clockOwed--; this.deed('optics') }
+    this.payClock(nowMs)
     if (input.take('ghost')) {
       const line = this.setGhost(!this.ghost.on)
       this.toast('Ghost view', line)
@@ -3338,7 +3408,7 @@ export class Engine {
       // under a headset or with the post chain off hides a view nobody saw.
       if (line.startsWith('on:') || (line === 'off' && this.views.length === 1 && !this.rig.headset && this.options.post)) this.deed('optics')
     }
-    if (input.take('matrix')) { this.toast('Rain mode', this.setMatrix(!this.matrixOn)); this.deed('optics') }
+    if (input.take('matrix')) { this.toast('Rain mode', this.setMatrix(!this.matrixOn)); if (!worn) this.deed('optics') }
     if (mute) this.onMute?.()
     // T or the pad's talk button opens a conversation with the person near (the host's talk.ts), on foot only. Taken
     // first, so a press at the wheel is used up there and never opens one on the first frame out of the car. How it was
@@ -3359,7 +3429,13 @@ export class Engine {
     // matches its own state (on foot or at the wheel). The other local players' sets ride in the same request
     // (SimClient.setPlayers holds their records; the realm reads avatars[k] from players[k − 1]).
     const foot = this.foot, drive = this.drive
-    readControls(input, driving >= 0, foot, drive)
+    // A wearer walks at the pace they chose (xrComfort.ts); while their menu is up, or they cannot see the city, nobody
+    // walks and the car is braked.
+    if (worn) readControls(input, driving >= 0, foot, drive, this.wearerPace)
+    else readControls(input, driving >= 0, foot, drive)
+    if (worn && this.wearer.holding) restControls(foot, drive, driving >= 0 ? st.poses[driving * POSE.stride + POSE.speed] : 0)
+    // Whether the walk below was asked for by the sticks or the keys, and not by the wearer's own feet (head.ts follow).
+    let walking = true
     for (let k = 1; k < this.views.length; k++) {
       const v = this.views[k]
       readControls(input.intent(v.seat), (st.drivings[k] ?? -1) >= 0, v.foot, v.drive)
@@ -3370,6 +3446,13 @@ export class Engine {
       applyWalk(this.scriptedWalk, nowMs, foot)
       // A home's doorstep card holds the avatar still: the stick walks even under suspend, and a script's walk waits.
       if (this.homeCard !== null) { foot.x = 0; foot.z = 0 }
+      // With the sticks at rest the body comes after a wearer who has walked in their own room, and their view does not
+      // move for it. Never while the body's place goes further than this page (bodyOnRecord), nor while the headset is
+      // off the head, where it may be carried about.
+      if (worn && !this.bodyOnRecord) {
+        walking = foot.x !== 0 || foot.z !== 0
+        if (!walking && !this.wearer.away) this.rig.follow(foot, WALK)
+      }
       this.pulseUntil = 0
     } else {
       // What the wheels received (vetted, L2-limited) in the audited state: the brake trigger feels it, the rumble
@@ -3410,6 +3493,8 @@ export class Engine {
     // every animation frame, drawn or not: recruitment reads it, the audio listener is it, and the car carries it.
     const cam = this.world.camera
     const av = st.avatar
+    // A wearer's view goes where the body went only when the flash rule lets it (xrWearer.ts mayJump).
+    if (worn) this.rig.mayJump = this.wearer.mayJump(nowMs)
     let focusX = av.x, focusZ = av.z
     if (driving >= 0) {
       const p = st.poses, o = driving * POSE.stride
@@ -3422,12 +3507,17 @@ export class Engine {
       // Under a headset the body faces the car's way and the head turns on its own; otherwise the look is carried.
       input.yaw = this.rig.headset ? yawFacing(h) : carriedYaw(input.yaw, this.carHeading, h)
       this.carHeading = h
-      this.rig.inVehicle(cam, t, r, this.sim.meta.kind[driving], input.yaw, input.pitch)
+      // How far it can have driven since the last frame: a seat found further on was set there (head.ts inVehicle).
+      const v = Math.hypot(p[o + POSE.vx], p[o + POSE.vy], p[o + POSE.vz]), was = this.carSeen
+      const reach = Math.max(v, was.speed) * Math.max(0, st.simTime - was.at)
+      was.speed = v; was.at = st.simTime
+      this.rig.inVehicle(cam, t, r, this.sim.meta.kind[driving], input.yaw, input.pitch, dt, reach)
     } else {
       // The body faces where the head looks (forward (sin h, cos h) = the view's horizontal forward).
       this.avatarHeading = input.yaw + Math.PI
-      this.rig.onFoot(cam, av.x, av.feetY, av.z, input.yaw, input.pitch, dt)
+      this.rig.onFoot(cam, av.x, av.feetY, av.z, input.yaw, input.pitch, dt, walking)
     }
+    if (worn) this.showWearer(nowMs, dt, st)
     // Which shop the avatar stands in, and the mirror camera's turn while its catalogue is open (drawn in present()).
     // Leaving the shop, taking a car, a headset or a network room ends it.
     this.shopHere = driving >= 0 ? -1 : shopAt(this.shops, av.x, av.z)
@@ -3486,6 +3576,10 @@ export class Engine {
     this.listen(dt, st)
     this.cpuMs = this.cpuMs * 0.9 + (performance.now() - cpuStart) * 0.1
     this.postMs = this.postMs * 0.9 + postMs * 0.1
+    if (worn) try { this.onBeat?.(nowMs) } catch (e) {
+      const why = `beat: ${e instanceof Error ? e.message : String(e)}`
+      if (!this.errors.includes(why)) this.errors.push(why)
+    }
   }
 
   /** One drawn frame: the cull for this camera, the city's light, the cinema camera's uniforms, the render. */
@@ -3947,6 +4041,7 @@ export class Engine {
   setHaptics(on: boolean): string {
     this.hapticsOn = on
     if (!on) this.rewardTaps = 0
+    this.applyComfort()
     return on ? 'haptics: on' : 'haptics: off'
   }
 
@@ -4191,7 +4286,7 @@ export class Engine {
       brand: Object.freeze({ name: BRAND.name, version: BRAND.version, host: BRAND.host, track: 'gui' as const }),
       stats: () => ring0Stats(this.snapshot(), this.sim.state.physics),
       laws: () => LAWS,
-      clock: () => formatClock(this.hours),
+      clock: () => formatClock(this.askedHour),
       setClock: (h: number) => this.debugSetHour(h),
       quality: (arg?: 'auto' | number) => {
         if (arg === 'auto') governor.setAuto(true)
@@ -4228,7 +4323,7 @@ export class Engine {
       }),
       ghost: (arg?: 'on' | 'off') => (arg === undefined ? (this.ghost.on ? 'on' : 'off') : this.setGhost(arg === 'on')),
       rain: (arg?: 'on' | 'off') => (arg === undefined ? (this.matrixOn ? 'on' : 'off') : this.setMatrix(arg === 'on')),
-      xr: (arg?: 'vr' | 'ar' | 'off') => this.xrCommand(arg),
+      xr: (arg?: 'vr' | 'ar' | 'off' | 'notice' | 'recentre') => this.xrCommand(arg),
       // The robots (robotLink.ts): every line comes from the bridge; the operator tier is read from this same bridge.
       robot: Object.freeze({
         list: () => this.robots.list(),
@@ -4307,7 +4402,11 @@ export class Engine {
    */
   cityKnobs(): CityKnobs {
     return Object.freeze({
-      rain: (on: boolean): void => { this.setMatrix(on) },
+      // Refused (in a headset): the action has failed, and says why.
+      rain: (on: boolean): void => {
+        const said = this.setMatrix(on)
+        if (this.matrixOn !== on) throw new Error(`rain mode is ${said}`)
+      },
       audio: (level: 'on' | 'off' | number): void => { this.setAudio(level) },
     })
   }
@@ -4350,12 +4449,14 @@ export class Engine {
       panic: k.audit.panic !== seen.panic ? k.audit.panic : undefined,
     }
     seen.law1 = k.law1; seen.flips = k.sensorFlips; seen.tier = s.quality.label; seen.panic = k.audit.panic
-    const cam = this.world.camera
+    // Under a headset the camera stands where the wearer's own eye is, with their height and their lean: a file gets the
+    // body's eye instead (headsetNotice.ts `reads`: nothing measured of a person is saved).
+    const at = this.sim.state.avatar, cam = this.rig.headset ? { x: s.customer.x, y: at.feetY + this.rig.eyeHeight, z: s.customer.z } : this.world.camera.position
     return {
       intent: `${s.input.mode === 'vehicle' ? 'Driving' : 'Walking'} · ${s.customer.district}`,
       markdown_log: markdownFor(events),
       confidence: 1,
-      spatial_coordinates: [cam.position.x, cam.position.y, cam.position.z],
+      spatial_coordinates: [cam.x, cam.y, cam.z],
       state: {
         clock: s.customer.clock, tier: s.quality.label, mode: s.input.mode, heading: s.customer.heading, speedKmh: s.customer.speedKmh,
         kernel: { law1: k.law1, law2: k.law2, law3: k.law3, sensorFlips: k.sensorFlips, shielded: k.shielded, last: k.last },
@@ -4536,7 +4637,9 @@ export class Engine {
   /** ?debug harness hooks. */
   debugSetHour(h: number): void {
     if (!Number.isFinite(h)) return
-    this.hours = ((h % 24) + 24) % 24
+    // The console, a brief and a script set the clock here too: in a headset as soon as its light may change (payClock).
+    if (this.wearer.worn) { this.clockSet = h; this.clockOwed = 0 }
+    else this.hours = ((h % 24) + 24) % 24
   }
 
   debugTeleport(x: number, z: number, yaw: number): void {
@@ -4563,6 +4666,8 @@ export class Engine {
     if (this.halted) return
     this.halted = true
     if (this.lockReason === null) this.lockReason = reason
+    // Nobody is left inside a picture that has stopped: the headset goes back to its own room, the page says why.
+    try { void this.xr.exit() } catch { /* the halt must complete whatever the headset does */ }
     try { this.netClient?.leave() } catch { /* the halt must complete whatever the socket does */ }
     this.netLetGo('the city has stopped')
     try { this.audio.dispose() } catch { /* the halt must complete whatever the audio stack does */ }
@@ -4573,9 +4678,212 @@ export class Engine {
     try { this.onHalt?.(reason) } catch { /* likewise */ }
   }
 
+  // ── The headset (xrSession.ts asks for it, head.ts puts the wearer in the body, xrWearer.ts decides what they are
+  //    told and asked, xrView.ts draws it) ──────────────────────────────────────────────────────────────────────────
+
+  /** How the wearer plays (xrComfort.ts). */
+  get comfort(): XrComfort {
+    return this.wearer.comfort
+  }
+
+  /** The page's kept choices, or new ones: in force at once, inside a session too. */
+  setComfort(c: XrComfort): void {
+    this.wearer.comfort = c
+    this.applyComfort()
+    this.wearer.refresh()
+  }
+
+  private applyComfort(): void {
+    const c = this.wearer.comfort, xi = this.xrInput, pace = this.wearerPace
+    this.rig.setPosture(c.posture)
+    this.rig.ride = c.ride
+    xi.snapTo((c.snapDeg * Math.PI) / 180)
+    xi.haptics.level = this.hapticsOn ? c.vibration : 'off'
+    pace.walk = WALK * footScale(c, false, WALK, RUN)
+    pace.run = RUN * footScale(c, true, WALK, RUN)
+  }
+
+  /** How the wearer reads: the page's caption size and contrast, the system's wish for less motion (App.tsx). */
+  setWearerReading(r: WearerReading): void {
+    this.wearer.reading = r
+  }
+
+  /** What the microphone is doing, for the wearer's plate: a person must see that they are being heard. */
+  setWearerMic(mic: WearerFacts['mic']): void {
+    this.wearerMic = mic
+  }
+
   /**
-   * A step out of a moving car refused under a headset: the refusal's chime in the wearer's ears (the page's panels do
-   * not show inside the headset, and a hand has no actuator to buzz), and a toast for anyone at the monitor.
+   * A question the city waits on (an agent's proposal: ActCard.tsx) put to whoever wears the headset, or null once it
+   * has been answered or withdrawn. It waits here until a session starts and its wearer can see it; the page's own card
+   * answers it otherwise.
+   */
+  askWearer(q: WearerQuestion | null): void {
+    this.wearer.put(q)
+  }
+
+  /** A headset session is up. */
+  get worn(): boolean {
+    return this.rig.headset
+  }
+
+  /**
+   * The body's place goes further than this page: sent to a shared room, or written to a recording. Its steps and its
+   * turns are then the sticks' and the keys' alone, never the wearer's own, because what a headset measures of a person
+   * is not sent and not saved (headsetNotice.ts `reads`).
+   */
+  private get bodyOnRecord(): boolean {
+    return this.netRoom || this.recorder.state.active
+  }
+
+  /**
+   * The wearer is put over their body again, facing what they face (the menu's row, or the headset's own recentre). On
+   * foot the body turns to where they look, so the view does not turn; at the wheel they face the windscreen. While the
+   * body is on record (above) it is not turned by a head: there the view turns to the body. A pinch that was held is
+   * over: it was drawn in the space as it stood. False with nobody to put there, or before the headset has said where
+   * the head is (the session's first frame with a pose puts them there by itself).
+   */
+  recentre(): boolean {
+    if (!this.rig.headset || !this.rig.posed) return false
+    if (this.sim.state.driving < 0 && !this.bodyOnRecord) this.input.yaw = this.rig.facing
+    this.rig.recentre()
+    this.xrInput.pinches.clear()
+    return true
+  }
+
+  /** What to press, in words, for what the wearer has in their hands: a pad (glyphs.ts), or the headset's own (xrInput.ts). */
+  private wearerWords(): XrWords {
+    const input = this.input
+    return input.onPad ? padWords(input.padFamily ?? 'generic', input.hand) : this.xrInput.words()
+  }
+
+  /** What the plate and the menu read of the city (xrWearer.ts), a few times a second while a headset is worn. */
+  private wearerFacts(): WearerFacts {
+    const st = this.sim.state, driving = st.driving >= 0, words = this.wearerWords()
+    const speed = driving ? st.poses[st.driving * POSE.stride + POSE.speed] : 0
+    return {
+      prompt: this.xrInput.nearCar ? `Enter the car: ${words.enter}` : null,
+      captions: this.captionsOn ? this.captions.lines(this.audio.clock, this.rig.pose).map(wornCaption) : [],
+      captionsOn: this.captionsOn,
+      mic: this.wearerMic,
+      driving: driving ? { kmh: Math.round(Math.abs(speed) * 3.6), gear: speed < -0.3 ? 'R' : Math.abs(speed) < 0.3 ? 'N' : 'D', limitKmh: Math.round(TRAFFIC.speedLimit * 3.6) } : null,
+      clock: formatClock(this.hours),
+      menuBy: words.menu,
+    }
+  }
+
+  /**
+   * The wearer's hands, once the poll has read them: their menu asked for, steered (a stick, a pad's stick, the forward
+   * and back keys, or where they look when nothing with a stick is held) and picked from. While it is up, or they cannot
+   * see the city, every other press is dropped here, so none reaches a door or a ping behind it.
+   */
+  private wearerHands(nowMs: number, padUi: number, turned: boolean): void {
+    const w = this.wearer, xi = this.xrInput, input = this.input, held = w.holding
+    const asked = xi.takeMenu(), byHand = (asked & XR_MENU_EDGE.toggle) !== 0
+    if (byHand || (padUi & PAD_UI.menu) !== 0) w.toggle(nowMs, byHand ? xi.menuFrom : nowMs)
+    if (w.menu.open) {
+      // The press first: it was made for the row that was lit in the last picture, not for one that lights up in this one.
+      if ((asked & XR_MENU_EDGE.pick) !== 0 || input.take('interact')) this.wearerPicked(w.pick(nowMs), true, nowMs)
+    }
+    if (w.menu.open) {
+      const keys = (input.down(CONTROL_KEYS.back) ? 1 : 0) - (input.down(CONTROL_KEYS.forward) ? 1 : 0)
+      let y = xi.menuY
+      if (Math.abs(input.analog.moveY) > Math.abs(y)) y = -input.analog.moveY
+      if (keys !== 0) y = keys
+      // Both are told every frame, the head's way too when a stick has just moved the highlight.
+      const pushed = w.steer(y, nowMs), looked = w.aim(xi.steers ? null : aimRay(this.rig.pose, this.gaze), nowMs)
+      if (pushed || looked) xi.haptics.fire('move', xi.sources)
+      // A press that was made for a row the light was still on its way to.
+      this.wearerPicked(w.late(nowMs), true, nowMs)
+    }
+    // The press that sent the menu away is the menu's, whatever else it would have done in the city.
+    if (held || w.holding) { input.drain(); this.doorOwed = false }
+    else {
+      // A seat taken or left moves the whole view: a door pressed again and again waits its turn (xrWearer.ts mayJump).
+      if (input.take('interact')) this.doorOwed = true
+      if (this.doorOwed && w.mayJump(nowMs)) { this.doorOwed = false; input.press('interact') }
+      this.sayUnanswered(padUi)
+    }
+    if (turned && !xi.driving) {
+      w.turned(nowMs)
+      xi.haptics.fire('snap', xi.sources, 'right')
+      if (w.comfort.snapFade) w.fade.dip(nowMs)
+    }
+  }
+
+  /**
+   * A press that would do nothing in a headset is told so, on the plate and in the hand, before the frame takes it: a door
+   * where there is none in reach, a word with a passer-by, the on-screen keys. (A shop's and a home's cards answer for
+   * themselves: browse, openHome.)
+   */
+  private sayUnanswered(padUi: number): void {
+    const input = this.input, st = this.sim.state, av = st.avatar, foot = st.driving < 0
+    if (foot && input.asks('interact') && this.shopHere < 0 && this.homeHere < 0 && this.nearestCar(av.x, av.z, ENTER_RANGE) < 0) this.toast('Door', 'None in reach.')
+    else if (foot && input.asks('talk')) this.toast('Talk', 'Not in the headset yet.')
+    else if ((padUi & PAD_UI.keys) !== 0) this.toast('Keys', 'They open on the page, not in the headset.')
+    else return
+    this.xrInput.haptics.fire('refused', this.xrInput.sources)
+  }
+
+  /** A row of the wearer's own menu, taken: `id`, or null where it was a question (xrWearer.ts answers it) or nothing. */
+  private wearerPicked(id: string | null, was: boolean, nowMs: number): void {
+    const w = this.wearer, xi = this.xrInput
+    if (id !== null || (was && !w.menu.open)) xi.haptics.fire('pick', xi.sources)
+    // A "More" row has turned the page by itself (xrMenu.ts pick).
+    if (id === null || id === 'moreAbove' || id === 'moreBelow') return
+    if (id === 'recentre') this.recentre()
+    else if (id === 'captions') this.setCaptions(!this.captionsOn)
+    else if (id === 'mic') this.onMute?.()
+    else if (id === 'clockBack' || id === 'clockForward') this.clockOwed += id === 'clockForward' ? 1 : -1
+    else if (id === 'safety') w.safety(nowMs)
+    else if (id === 'leave') void this.xr.exit()
+    else {
+      const c = w.turn(id)
+      if (c) { this.applyComfort(); this.onComfort?.(c) }
+    }
+    w.refresh()
+  }
+
+  /**
+   * The hours the keys, a pad and the wearer's menu have asked the clock to go: at once on the page. The light of the
+   * whole city goes with it, so in a headset what is asked for fast, by a hand or a program (debugSetHour), is one change,
+   * made when the flash rule allows it (xrWearer.ts light). The wearer's menu says the time itself.
+   */
+  private payClock(nowMs: number): void {
+    if ((this.clockOwed === 0 && this.clockSet === null) || !this.wearer.light(nowMs)) return
+    this.hours = ((this.askedHour % 24) + 24) % 24
+    this.clockOwed = 0
+    this.clockSet = null
+    this.wearer.refresh()
+    if (!this.wearer.menu.open) this.toast('Clock', formatClock(this.hours))
+  }
+
+  /** Where the clock stands once it has gone as far as it was asked to. */
+  private get askedHour(): number {
+    return (this.clockSet ?? this.hours) + this.clockOwed
+  }
+
+  /** The headset's part of a frame once the head is posed: the black over a jump, what the hands feel, the words and the menu. */
+  private showWearer(nowMs: number, dt: number, st: StepState): void {
+    const w = this.wearer, xi = this.xrInput, felt = this.felt, driving = st.driving >= 0
+    if (this.rig.takeJump()) w.jumped(nowMs)
+    if (driving !== felt.atWheel) { felt.atWheel = driving; w.refresh(); xi.haptics.fire('door', xi.sources) }
+    if (this.contactPulse.count !== felt.contacts) { felt.contacts = this.contactPulse.count; xi.haptics.fire('contact', xi.sources) }
+    // The limiter holding the wheels back is felt through the hands that hold them, as it is on a pad.
+    if (driving && st.haptics.limited) xi.haptics.hum(xi.sources, HAPTICS.limiter)
+    const v = w.frame(nowMs, dt, this.rig, () => this.wearerFacts(), () => { xi.haptics.fire('notice', xi.sources) })
+    this.xrShown.exposure = this.gpu.renderer.toneMappingExposure
+    this.xrView.update(Object.assign(this.xrShown, v))
+  }
+
+  /** What the ?debug harness and the browser check read of a session: what is shown and set, and nothing measured of the wearer. */
+  xrDebug(): object {
+    return { state: this.xr.state, posed: this.rig.posed, ...this.wearer.describe() }
+  }
+
+  /**
+   * A step out of a moving car refused under a headset: the refusal's chime in the wearer's ears (a hand has no
+   * actuator to buzz), and the words on their plate and the page.
    */
   private refuseStepOut(): void {
     this.audio.chime('refused', 'step out')
@@ -4587,13 +4895,23 @@ export class Engine {
     return {
       frame: (nowMs) => this.frame(nowMs),
       sources: (list) => this.input.hal.setHeadset(list),
-      select: (src) => {
+      menu: (_src, began) => this.wearer.toggle(performance.now(), began),
+      // While the wearer does not see the city the page is told nobody does: what it would ask them it asks there.
+      looking: (on) => { this.wearer.looking(on); this.onWorn?.(on) },
+      recentred: () => { this.recentre() },
+      select: (src, ray) => {
+        if (this.wearer.away) return
+        if (this.wearer.menu.open) {
+          const now = performance.now()
+          this.wearerPicked(this.wearer.tap(ray && this.rig.rayToCity(ray, this.gaze), now), true, now)
+          return
+        }
         // A tap with no controller (a quick pinch, a screen's tap): the interaction at hand, else a ping where the head
         // looks; out of a car only once it has stopped, since a corrective pinch at speed is easily made by mistake
         // (buzzed on a pointer that has an actuator, a stylus or a trigger; told on the monitor).
         const st = this.sim.state
         if (st.driving >= 0 && Math.abs(st.poses[st.driving * POSE.stride + POSE.speed]) >= XR_STEP_OUT_SPEED) {
-          buzz(src)
+          this.xrInput.haptics.fireOn('refused', src)
           this.refuseStepOut()
           return
         }
@@ -4601,44 +4919,89 @@ export class Engine {
         this.input.press(near ? 'interact' : 'ping')
       },
       started: (mode, blend) => {
+        const raining = this.matrixOn
+        if (raining) this.setMatrix(false)
+        this.rainKept = raining
+        this.toast('Headset', `${mode === 'immersive-ar' ? 'AR' : 'VR'} on${blend !== 'opaque' ? ', passthrough' : ''}`)
         this.rig.setHeadset(composerFor(this.gpu.renderer as unknown as XrRendererLike), this.xr.floorless)
         if (this.pacer) this.pacer.passthrough = true
         this.applyTier()
         this.marked = false
-        this.toast('Headset', `${mode === 'immersive-ar' ? 'AR' : 'VR'} on${blend !== 'opaque' ? ', passthrough' : ''}`)
+        this.felt.atWheel = this.sim.state.driving >= 0
+        this.felt.contacts = this.contactPulse.count
+        this.doorOwed = false
+        this.wearer.begin(performance.now())
+        this.xrView.begin()
+        this.onWorn?.(true)
       },
       ended: () => {
         this.rig.setHeadset(null)
         if (this.pacer) this.pacer.passthrough = false
+        this.wearer.end()
+        this.xrView.end()
         this.applyTier()
+        if (this.rainKept) this.setMatrix(true)
         if (!this.disposed) { this.resize(); this.toast('Headset', 'off') }
+        this.onWorn?.(false)
       },
     }
   }
 
   /**
-   * The touch menu's Headset item, inside the tap: leaves the headset, or enters VR (AR where VR is not offered). A
-   * session that starts from the tap earns Optics and cinema; the console's `xr` earns for itself, so started() does not.
+   * The touch menu's Headset item: leaves the headset, or asks for VR (AR where VR is not offered), which brings up the
+   * safety notice.
    */
   toggleXr(): void {
     if (this.xr.presenting) { void this.xr.exit(); return }
-    void this.enterXr(this.xrModes.vr || !this.xrModes.ar ? 'immersive-vr' : 'immersive-ar').then((line) => {
+    const line = this.enterXr(this.xrModes.vr || !this.xrModes.ar ? 'immersive-vr' : 'immersive-ar')
+    // A refusal is said; the notice coming up says itself.
+    if (line !== NOTICE_FIRST) this.toast('Headset', line)
+  }
+
+  /**
+   * A headset asked for, from the menu or the console: the page's safety notice comes up, every time (whoever puts the
+   * headset on next may be somebody else), and its Start begins the session (startXr). Answers in words what happened.
+   */
+  enterXr(mode: XrSessionMode): string {
+    const refusal = this.xrRefusal()
+    if (refusal !== null) return refusal
+    if (!this.onXrNotice) return 'refused: the safety notice cannot be shown here'
+    this.onXrNotice(mode)
+    return NOTICE_FIRST
+  }
+
+  /** Why no session can start here whatever is agreed to, or null. */
+  private xrRefusal(): string | null {
+    if (this.disposed || this.halted) return 'the city has stopped'
+    if (this.views.length > 1) return 'no headset while the screen is split'
+    return this.xr.refusal
+  }
+
+  /**
+   * The safety notice's Start (HeadsetNotice.tsx) and nothing else's: the session asked for. Synchronous up to the
+   * browser's request, so it is called inside the press. Why not is a toast, and how it went comes back in words for a
+   * console that asked. A session that starts earns Optics and cinema here, whoever asked for it: the notice stands
+   * between the console's `xr` and the session too.
+   */
+  startXr(mode: XrSessionMode): Promise<string> {
+    const refusal = this.xrRefusal()
+    return (refusal === null ? this.xr.enter(mode) : Promise.resolve(refusal)).then((line) => {
       if (!this.xr.presenting) this.toast('Headset', line)
       else this.deed('optics')
+      return line
     })
   }
 
-  /** Asks for an immersive session; synchronous up to the browser's request, so call it inside the user's gesture. */
-  enterXr(mode: 'immersive-vr' | 'immersive-ar'): Promise<string> {
-    if (this.disposed) return Promise.resolve('the city has stopped')
-    if (this.views.length > 1) return Promise.resolve('no headset while the screen is split')
-    return this.xr.enter(mode)
-  }
-
-  /** The console's `xr [vr|ar|off]`: the status line, or the session asked for or ended. */
-  xrCommand(arg?: 'vr' | 'ar' | 'off'): string | Promise<string> {
+  /** The console's `xr [vr|ar|off|notice|recentre]`: the status line, the session asked for or ended, the safety notice, the wearer put over their body. */
+  xrCommand(arg?: 'vr' | 'ar' | 'off' | 'notice' | 'recentre'): string | Promise<string> {
     if (arg === undefined) return this.xrLine()
     if (arg === 'off') return this.xr.presenting ? this.xr.exit().then(() => 'off') : 'off: no session'
+    if (arg === 'recentre') return this.recentre() ? 'recentred' : this.rig.headset ? 'not yet: the headset has not said where the head is' : 'off: no session'
+    if (arg === 'notice') {
+      if (!this.onXrNotice) return 'refused: the safety notice cannot be shown here'
+      this.onXrNotice(null)
+      return 'notice: on the page'
+    }
     return this.enterXr(arg === 'ar' ? 'immersive-ar' : 'immersive-vr')
   }
 
@@ -4655,6 +5018,7 @@ export class Engine {
     this.disposed = true
     this.stopLongTasks()
     this.xr.dispose()
+    this.xrView.dispose()
     if (this.recorder.state.active) void this.recorder.stop().catch(() => {})
     this.cameraTrack?.stop()
     this.netUnvoice?.()

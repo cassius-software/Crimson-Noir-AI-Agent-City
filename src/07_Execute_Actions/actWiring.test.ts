@@ -48,17 +48,21 @@ test('App: the card, the shield and the HUD line derive from one act state fed b
   assert.match(APP, /const actRef = useRef<PendingAct \| null>\(null\)/)
   const follow = between(APP, 'const actRef = useRef<PendingAct | null>(null)', '  }), [bridge])\n')
   assert.match(follow, /useEffect\(\(\) => bridge\?\.operator\.acts\.follow\(\(ev\) => \{\n\s+actRef\.current = ev\.kind === 'proposed' \? ev\.act : null\n\s+setAct\(actRef\.current\)/, 'proposed sets it, every decision and end clears it; the unsubscribe is the effect\'s cleanup')
-  assert.match(follow, /if \(termOpenRef\.current\) return\n/, 'open, the lines are already in the scrollback')
-  before(follow, 'if (termOpenRef.current) return', "toast('City action'", 'the console check comes before every toast')
+  assert.match(follow, /if \(termOpenRef\.current && !engineRef\.current\?\.worn\) return\n/, 'open, the lines are already in the scrollback, which nobody reads with a headset on')
+  before(follow, 'if (termOpenRef.current && ', "toast('City action'", 'the console check comes before every toast')
   assert.match(follow, /if \(ev\.kind === 'proposed'\) engineRef\.current\?\.toast\('City action', `\$\{ev\.act\.who\} proposes: \$\{ev\.act\.sentence\} \(Y allows, N refuses\)`\)/)
   // The three ends a person did not make themselves are toasted: done, failed, and the action gate's refusal after their OK (as 'refused', with the law).
   assert.match(follow, /else if \(ev\.kind === 'ended' && \(ev\.end\.state === 'done' \|\| ev\.end\.state === 'failed' \|\| ev\.end\.state === 'denied'\)\) engineRef\.current\?\.toast\('City action', `\$\{ev\.end\.state === 'denied' \? 'refused' : ev\.end\.state\}: \$\{ev\.end\.line\}`\)/)
   assert.doesNotMatch(follow, /ev\.end\.state === '(?:refused|withdrawn|aborted)'/, 'a refusal and a withdrawal toast nothing (the person did it); an abort is the gate wrapper\'s Task aborted')
   assert.match(APP, /void h\.verdict\.then\(\(v\) => \{ if \(v\.state === 'Aborted'\) e\.toast\('Task aborted', `Spatial tether lost: \$\{v\.message\}`\) \}\)/, 'the gate wrapper\'s toast, unchanged')
-  assert.match(APP, /useEffect\(\(\) => \{ engineRef\.current\?\.input\.shield\(act !== null\) \}, \[act\]\)/, 'the shield follows the same state as the card')
+  assert.match(APP, /useEffect\(\(\) => \{ engineRef\.current\?\.input\.shield\(\(act !== null \|\| notice !== null\) && !headsetOn\) \}, \[act, notice, headsetOn\]\)/, 'the shield follows the same state as the card, and like it waits outside a headset; the headset\'s own notice has it too')
   assert.match(APP, /const allowAct = useCallback\(\(\) => \{ try \{ void bridge\?\.operator\.acts\.allow\('card'\)\.result\.catch\(noop\) \} catch \{ \/\* already ended \*\/ \} \}, \[bridge\]\)/)
   assert.match(APP, /const refuseAct = useCallback\(\(\) => \{ try \{ bridge\?\.operator\.acts\.refuse\('card'\) \} catch \{ \/\* already ended \*\/ \} \}, \[bridge\]\)/)
-  assert.match(APP, /\{act && veilDone && locked === null && bridge && <ActCard act=\{act\} termOpen=\{termOpen\} onAllow=\{allowAct\} onRefuse=\{refuseAct\} \/>\}/)
+  assert.match(APP, /\{act && veilDone && locked === null && bridge && !headsetOn && notice === null && <ActCard act=\{act\} termOpen=\{termOpen\} onAllow=\{allowAct\} onRefuse=\{refuseAct\} \/>\}/, 'not while a headset is worn (the pad and the question are the wearer\'s), nor under the headset\'s own notice')
+  // A wearer cannot see the card: the same proposal is put to them in the headset, answered by the same two calls, and
+  // the toast that names the page's keys stays off their plate.
+  assert.match(follow, /if \(ev\.kind === 'proposed' && engineRef\.current\?\.worn\) return/)
+  assert.match(APP, /engine\?\.askWearer\(act === null \? null : \{\n\s+title: 'City action',\n\s+body: `\$\{act\.who\} proposes: \$\{act\.sentence\} \$\{noteWords\(act\) \?\? ''\}`,\n\s+settle: \(yes\) => \{ if \(yes\) allowAct\(\); else refuseAct\(\) \},\n\s+\}\)\n\s+\}, \[engine, act, allowAct, refuseAct\]\)/)
   const tree = between(APP, '<Terminal ref={termRef} bridge={bridge}', 'export default App')
   before(tree, '<Terminal ref={termRef} bridge={bridge}', '<ActCard act={act}', 'the card is mounted after the console')
   before(tree, '<ActCard act={act}', '<BootVeil ready=', 'and before the veil and the recovery screens')
@@ -73,7 +77,7 @@ test('App: the card, the shield and the HUD line derive from one act state fed b
   // The proposer's name reaches the engine beside the identity line, and the pinned bridge call keeps voiceOf before the elite vault (eliteWiring.test.ts).
   assert.match(APP, /useEffect\(\(\) => \{\n\s+engine\?\.setNameOf\(\(agent\) => roster\.byAgent\(agent\)\?\.name \?\? null\)\n\s+return \(\) => engine\?\.setNameOf\(null\)\n\s+\}, \[engine, roster\]\)/)
   assert.match(APP, /e\.terminalBridge\(gate, mind, voice, memory\.diary\(\), voiceOf, pageStore\(ELITE_KEY\)\)/)
-  assert.match(APP, /^import \{ ActCard \} from '\.\/07_Execute_Actions\/ActCard\.tsx'$/m)
+  assert.match(APP, /^import \{ ActCard, noteWords \} from '\.\/07_Execute_Actions\/ActCard\.tsx'$/m)
 })
 
 test('the card: an alertdialog with data-act over the console and under the recovery card, Refuse then Allow, one decision, Y and N only with the console closed, no Escape', () => {
@@ -182,7 +186,7 @@ test('the engine: the proposer\'s name, the two city knobs and the air-gap vouch
   before(ENGINE, '  setIdentities(fn:', '  setNameOf(fn:', 'beside the identity seam')
   // Rain mode: the knob calls the same engine switch as the console's `rain` knob (its name is engine-private and never spelt elsewhere).
   const knobs = between(ENGINE, '  cityKnobs(): CityKnobs {', '\n  }\n')
-  const switchOf = knobs.match(/rain: \(on: boolean\): void => \{ this\.(\w+)\(on\) \}/)?.[1]
+  const switchOf = knobs.match(/rain: \(on: boolean\): void => \{\n\s+const said = this\.(\w+)\(on\)\n/)?.[1]
   assert.ok(switchOf, 'the rain knob')
   assert.match(ENGINE, new RegExp(`rain: \\(arg\\?: 'on' \\| 'off'\\) => \\(arg === undefined \\? \\(this\\.\\w+ \\? 'on' : 'off'\\) : this\\.${switchOf}\\(arg === 'on'\\)\\)`), 'the console\'s rain knob flips the same switch')
   assert.match(knobs, /audio: \(level: 'on' \| 'off' \| number\): void => \{ this\.setAudio\(level\) \}/)
