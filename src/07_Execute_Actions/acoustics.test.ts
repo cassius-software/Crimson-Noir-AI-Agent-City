@@ -20,9 +20,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  ACOUSTICS, BOUNCE, SHADOW, blocked, bounces, boxGrid, eavesdrop, imageOf, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, shadowOf, transmissionLoss, type Room,
+  ACOUSTICS, BOUNCE, SHADOW, blocked, bounces, boxGrid, eavesdrop, imageOf, impulseLength, renderEarsImpulse, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, shadowOf, transmissionLoss, type Room,
 } from './acoustics.ts'
 import { muffle, SYNTH_RATE, VOICE, wallsBetween } from './audio.ts'
+import { renderEars } from './dome.ts'
 import { CITY, LAKE, generateCity, type Box } from '../01_Initialize_World/city.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
@@ -248,6 +249,37 @@ test('renderImpulse: the envelope is exp(−6.908·t/rt60), −60 dB at rt60, mo
     assert.ok(highDrop < lowDrop, `rt60 ${rt60}: 4 kHz fell ${(10 * Math.log10(highDrop)).toFixed(1)} dB, 300 Hz ${(10 * Math.log10(lowDrop)).toFixed(1)} dB`)
     assert.ok(10 * Math.log10(highDrop / lowDrop) < -6, 'the highs fade clearly faster')
   }
+})
+
+test('renderEarsImpulse: a tail for each ear, both of one room and as alike as the noise they are made of, neither louder than the one tail was', () => {
+  const rate = SYNTH_RATE, rt60 = 0.9, n = impulseLength(rt60, rate), pre = Math.round(ACOUSTICS.impulse.predelay * rate)
+  const noise = [new Float32Array(rate), new Float32Array(rate)] as const
+  renderEars(noise[0], noise[1], rate, 5)
+  const l = new Float32Array(n), r = new Float32Array(n), again = new Float32Array(n), other = new Float32Array(n)
+  renderEarsImpulse(rt60, rate, noise, [l, r])
+  renderEarsImpulse(rt60, rate, noise, [again, other])
+  assert.deepEqual(l, again); assert.deepEqual(r, other)
+  const energy = (x: Float32Array) => x.reduce((sum, v) => sum + v * v, 0)
+  for (const ear of [l, r]) {
+    assert.ok(ear.subarray(0, pre).every((v) => v === 0) && ear.every(Number.isFinite))
+    near(energy(ear), 1, 1e-3)
+    near(dB(rms(ear, pre + Math.round((rt60 - 0.05) * rate), n) / rms(ear, pre, pre + Math.round(0.02 * rate))), -60, 4, '-60 dB at rt60, as the one tail')
+  }
+  // How alike the ears are: all but the same in the lowest notes, strangers in the high ones.
+  const like = (a: Float32Array, b: Float32Array) => a.reduce((sum, v, i) => sum + v * b[i], 0) / Math.sqrt(energy(a) * energy(b))
+  const low = (x: Float32Array): Float32Array => {
+    let y = 0
+    const a = Math.exp((-2 * Math.PI * 60) / rate)
+    return x.map((v) => (y = a * y + (1 - a) * v)).map((v) => (y = a * y + (1 - a) * v))
+  }
+  const high = (x: Float32Array): Float32Array => x.map((v, i) => v - 0.5 * ((x[i - 1] ?? 0) + (x[i + 1] ?? 0)))
+  assert.ok(like(low(l), low(r)) > 0.8, `the lows: ${like(low(l), low(r)).toFixed(2)}`)
+  assert.ok(Math.abs(like(high(l), high(r))) < 0.1, `the highs: ${like(high(l), high(r)).toFixed(2)}`)
+  // Less noise than there is tail goes round; none at all is silence, not a tail of no numbers.
+  renderEarsImpulse(rt60, rate, [noise[0].subarray(0, 4000), noise[1].subarray(0, 4000)], [l, r])
+  near(energy(l), 1, 1e-3)
+  renderEarsImpulse(rt60, rate, [new Float32Array(0), new Float32Array(0)], [l, r])
+  assert.ok(l.every((v) => v === 0) && r.every((v) => v === 0))
 })
 
 // ---------------------------------------------------------------------------------------------- keys
@@ -493,7 +525,7 @@ test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m 
   assert.match(audio, /const away = Math\.hypot\(sp\.x - L\.x, sp\.z - L\.z\)\n      const m = throughGlass\(eavesdrop\(away, walls, f\.room, sp\.room\), interior, away\)/, 'speech follows through eavesdrop, and through the glass of a car')
   // The impulse is rendered at the context's own rate: a convolver refuses a buffer at any other (audio.test.ts's
   // stand-in refuses it too), and this line once read SYNTH_RATE, which silenced the city in every real browser.
-  assert.match(audio, /const rate = ctx\.sampleRate\n      buffer = ctx\.createBuffer\(1, impulseLength\(rt60, rate\), rate\)\n      renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
+  assert.match(audio, /const rate = ctx\.sampleRate\n      buffer = ctx\.createBuffer\(ears \? 2 : 1, impulseLength\(rt60, rate\), rate\)\n      if \(ears\) renderEarsImpulse\(rt60, rate, ears, \[buffer\.getChannelData\(0\), buffer\.getChannelData\(1\)\]\)\n      else renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
   assert.doesNotMatch(audio, /impulseLength\(rt60, SYNTH_RATE\)/)
   // A car's shadow: the buildings the talk layer counts, indexed once, asked of every car in earshot but the driven one.
   assert.match(engine, /this\.talkBoxes = p\.talkBoxes\n    this\.shadows = boxGrid\(p\.talkBoxes\)\n/)

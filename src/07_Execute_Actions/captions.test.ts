@@ -125,6 +125,18 @@ test('soundText and captionText: every kind reads as the house style, with the a
   assert.equal(soundText(ev('tyres', 'start', 0, { detail: 'squeal' })), '[tyres squealing]')
   assert.equal(soundText(ev('tyres', 'change', 0)), '[tyre noise]', 'a squeal that ends over a rolling tyre goes back to its roll')
   assert.equal(soundText(ev('tyres', 'stop', 0, { detail: 'squeal' })), '')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'train' })), '[train passing]')
+  assert.equal(soundText(ev('craft', 'change', 0, { detail: 'train overhead' })), '[train overhead]')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'squeal overhead' })), '[train wheels squealing]')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'vtol' })), '[air taxi passing]')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'vtol overhead' })), '[air taxi overhead]')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'plane' })), '[plane passing]')
+  assert.equal(soundText(ev('craft', 'change', 0, { detail: 'plane overhead' })), '[plane overhead]')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'ferry' })), '[ferry engine]')
+  assert.equal(soundText(ev('craft', 'start', 0, { detail: 'horn' })), '[ferry horn]')
+  assert.equal(soundText(ev('craft', 'start', 0)), '[aircraft nearby]')
+  assert.equal(soundText(ev('craft', 'change', 0)), '', 'a change with no word keeps the text')
+  assert.equal(soundText(ev('craft', 'stop', 0, { detail: 'train' })), '', 'a stop keeps the text')
   assert.equal(soundText(ev('murmur', 'start', 0)), '[crowd murmur]')
   assert.equal(soundText(ev('murmur', 'start', 0, { detail: 'busy' })), '[crowd murmur, busy]')
   assert.equal(soundText(ev('murmur', 'change', 0, { detail: 'quiet' })), '[crowd murmur, quiet]')
@@ -248,9 +260,9 @@ test('expiry: a live line nobody refreshes lasts `ttl`; a refresh extends it', (
   assert.equal(track.size, 0)
 })
 
-test('ordering: speech, peer, ping, cue, walk signal, cabin, chime, engine, tyres, murmur; newest first within a kind', () => {
+test('ordering: speech, peer, ping, cue, walk signal, cabin, chime, craft, engine, tyres, murmur; newest first within a kind', () => {
   const track = new CaptionTrack({ maxLines: 16, ttl: 100 })
-  const kinds: SoundKind[] = ['murmur', 'tyres', 'engine', 'chime', 'cabin', 'walk-signal', 'cue', 'ping', 'peer', 'speech']
+  const kinds: SoundKind[] = ['murmur', 'tyres', 'engine', 'craft', 'chime', 'cabin', 'walk-signal', 'cue', 'ping', 'peer', 'speech']
   kinds.forEach((k, i) => track.push(ev(k, 'start', i, { source: 1, agent: 1, text: 'hi', label: 'x', x: NaN, z: NaN }), AT_ORIGIN))
   assert.deepEqual(track.lines(10).map((l) => l.kind), [...kinds].reverse())
   track.push(ev('engine', 'start', 20, { source: 2, detail: 'approaching' }), AT_ORIGIN)
@@ -410,8 +422,8 @@ const SCRUBBED: readonly RegExp[] = [
 ]
 
 test('no caption string carries a scrubbed brand, a combat word or a phrase the 14A screen refuses', () => {
-  const kinds: SoundKind[] = ['engine', 'tyres', 'murmur', 'walk-signal', 'cue', 'speech', 'cabin', 'peer', 'ping', 'chime']
-  const details = [undefined, 'approaching', 'passing', 'up', 'down', 'idle', 'quiet', 'busy', 'ns', 'ew', 'muffled', 'clear', 'success', 'critical']
+  const kinds: SoundKind[] = ['engine', 'tyres', 'craft', 'murmur', 'walk-signal', 'cue', 'speech', 'cabin', 'peer', 'ping', 'chime']
+  const details = [undefined, 'train', 'train overhead', 'squeal', 'vtol', 'vtol overhead', 'plane', 'plane overhead', 'ferry', 'horn', 'approaching', 'passing', 'up', 'down', 'idle', 'quiet', 'busy', 'ns', 'ew', 'muffled', 'clear', 'success', 'critical']
   const texts = new Set<string>()
   for (const kind of kinds) for (const phase of ['start', 'change', 'stop'] as const) for (const detail of details) {
     texts.add(soundText(ev(kind, phase, 0, { detail })))

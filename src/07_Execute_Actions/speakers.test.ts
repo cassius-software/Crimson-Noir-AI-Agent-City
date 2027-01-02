@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { OUTPUT_HINT, OUTPUT_KEY, SPEAKERS, keepOutput, keptOutput, outputKind, ringGains, smallSpeaker, soundGrade, speakerCount } from './speakers.ts'
+import { OUTPUT_HINT, OUTPUT_KEY, SPEAKERS, keepOutput, keptOutput, outputKind, ringGains, smallSpeaker, soundDevice, soundGrade, speakerCount } from './speakers.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
 const RAD = Math.PI / 180
@@ -174,8 +174,9 @@ test('wiring: two channels can be asked for in the address, and the ask reaches 
   assert.match(unlock, /this\.toast\('Sound', '[^']*\?speakers=2[^']*'\)/)
   const audio = read('./audio.ts')
   // The one decision is speakers.ts's, taken on the output's own word, and never for a host's own output node.
-  assert.ok(audio.includes('const six = !this.output && surroundOutput(ctx, this.want)'))
-  assert.ok(audio.includes('speakerCount(out.maxChannelCount, want) !== SPEAKERS.channels'))
+  assert.ok(audio.includes('const six = this.wantsSix(ctx) && surroundOutput(ctx)'))
+  assert.ok(audio.includes('return !this.output && !this.worn && surrounds(ctx, this.want)'), 'nor for a headset, which has two ears')
+  assert.ok(audio.includes('speakerCount(out.maxChannelCount, want) === SPEAKERS.channels'))
   // A place has two ends (audio.ts Spatial): a source joins `node`, and whatever a place sounds through takes `out`.
   // On two channels they are one node, so a slip would show on six speakers alone, as a sound from no direction: no
   // place's `node` is ever connected onward or sent to the room.
@@ -235,12 +236,33 @@ test('how much of itself the city sounds with: light on Android, all of it elsew
   for (const word of ['full', 'light', 'least'] as const) for (const os of ['android', 'windows']) assert.equal(soundGrade(word, os), word)
   for (const word of ['', 'FULL', 'low', '1', undefined]) assert.deepEqual([soundGrade(word, 'android'), soundGrade(word, 'mac')], ['light', 'full'], String(word))
   const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
-  assert.ok(read('../App.tsx').includes("soundGrade: soundGrade(q.get('sound'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),"))
+  assert.ok(read('../App.tsx').includes("soundGrade: soundGrade(q.get('sound'), heardOn),"))
   const engine = read('./engine.ts')
   assert.ok(engine.includes('if (p.options.soundGrade) this.audio.setGrade(p.options.soundGrade)'), 'one player')
   assert.ok(engine.includes('if (p.options.soundGrade) audio.setGrade(p.options.soundGrade)'), 'and each of several')
   const manual = read('../../MANUAL.md')
   for (const word of ['full', 'light', 'least']) assert.ok(manual.includes(`| \`?sound=${word}\` |`), `?sound=${word} is written up`)
+})
+
+test('a browser that runs on a headset itself: not small, the quick output, and light to start with', () => {
+  const engine = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.7103.177'
+  for (const [ua, os, heard] of [
+    [`Mozilla/5.0 (X11; Linux x86_64; Some Headset) ${engine} VR Safari/537.36`, 'linux', 'headset'],
+    [`Mozilla/5.0 (Linux; Android 14; Some Headset) ${engine} Mobile VR Safari/537.36`, 'android', 'headset'],
+    ['Mozilla/5.0 (Android 10; Mobile VR; rv:136.0) Gecko/136.0 Firefox/136.0', 'android', 'headset'],
+    [`Mozilla/5.0 (Linux; Android 14; K) ${engine} Mobile Safari/537.36`, 'android', 'android'],
+    [`Mozilla/5.0 (Linux; Android 14; VRX-200) ${engine} Mobile Safari/537.36`, 'android', 'android'],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${engine} Safari/537.36`, 'windows', 'windows'],
+    ['', 'other', 'other'],
+  ]) assert.equal(soundDevice(ua, os), heard, ua)
+  assert.deepEqual([smallSpeaker(null, 'headset'), outputKind(null, 'headset').kind, soundGrade(null, 'headset')], [false, 'quick', 'light'])
+  // The visitor's own word wins there as anywhere.
+  assert.deepEqual([smallSpeaker('small', 'headset'), outputKind('steady', 'headset').kind, soundGrade('full', 'headset')], [true, 'steady', 'full'])
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
+  const app = read('../App.tsx')
+  assert.ok(app.includes('const heardOn = soundDevice(navigator.userAgent, platformOf(navigator.userAgent, navigator.maxTouchPoints).os)'))
+  assert.ok(app.includes("smallSpeaker: smallSpeaker(q.get('speaker'), heardOn),") && app.includes("steadyOutput: outputKind(q.get('output'), heardOn, keptOutput()).kind === 'steady',"))
+  assert.ok(read('./SoundCheckCard.tsx').includes('outputKind(word, soundDevice(env.ua, platformOf(env.ua, env.touchPoints).os), keptOutput())'), 'and the sound check says the same')
 })
 
 test('a choice of output is kept under its own key, and a store that is missing or refuses costs nothing', () => {

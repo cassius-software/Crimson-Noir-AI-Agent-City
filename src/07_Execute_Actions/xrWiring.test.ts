@@ -73,6 +73,9 @@ test('under a headset: the canvas resize waits, the post chain and the ghost are
   const host = between(ENGINE, '  private xrHost(): XrHost {', '\n  }\n')
   assert.match(host, /started: \(mode, blend\) => \{\n\s+this\.rig\.setHeadset\(composerFor\(this\.gpu\.renderer as unknown as XrRendererLike\), this\.xr\.floorless\)\n\s+if \(this\.pacer\) this\.pacer\.passthrough = true\n\s+this\.applyTier\(\)/)
   assert.match(host, /ended: \(\) => \{\n\s+this\.rig\.setHeadset\(null\)\n\s+if \(this\.pacer\) this\.pacer\.passthrough = false\n\s+this\.applyTier\(\)\n\s+if \(!this\.disposed\) \{ this\.resize\(\); this\.toast\('Headset', 'off'\) \}/)
+  // The sound is the wearer's for exactly as long, and Sloane is somebody beside them (dome.ts Company).
+  assert.match(host, /started: [\s\S]*this\.audio\.setWorn\(true\)[\s\S]*ended: [\s\S]*this\.audio\.setWorn\(false\)/)
+  assert.match(ENGINE, /sp\.y = undefined\n\s+if \(speaking && this\.conciergeVoice && this\.rig\.headset\) this\.company\.place\(cam\.position, cam\.quaternion\.toArray\(\), st\.driving >= 0 \? yawFacing\(this\.carHeading\) : Number\.NaN, performance\.now\(\) \/ 1000, sp\)/)
   assert.match(host, /sources: \(list\) => this\.input\.hal\.setHeadset\(list\)/)
   assert.match(host, /this\.input\.press\(near \? 'interact' : 'ping'\)/, 'a pinch is the interaction at hand, else a ping')
   assert.match(host, /if \(st\.driving >= 0 && Math\.abs\(st\.poses\[st\.driving \* POSE\.stride \+ POSE\.speed\]\) >= XR_STEP_OUT_SPEED\) \{\n\s+buzz\(src\)\n\s+this\.refuseStepOut\(\)\n\s+return\n\s+\}/, 'never out of a moving car on a tap')

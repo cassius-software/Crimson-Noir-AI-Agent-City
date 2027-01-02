@@ -132,6 +132,8 @@ import { applyQuality, refitPixelRatio, type QualityTargets } from './quality.ts
 import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBetween, type AudioFrame, type PeerVoice } from './audio.ts'
 import type { SoundGrade } from './speakers.ts'
 import { bounces, boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
+import { Company } from './dome.ts'
+import { Overhead } from './skySound.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
 import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
@@ -325,7 +327,7 @@ const RIG_SLOT_WORD = 3
  * Split screen: how far apart players 1..3 spawn along the sidewalk beside player 0, m, and each player's audio pools
  * (audio.ts Design B: smaller car-voice and murmur pools per head keep the panner count near forty for four players).
  */
-const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2 } as const
+const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2, sky: 2 } as const
 /**
  * Whether three's WebGPU canvas viewport is measured from the bottom-left corner (viewports.ts originBottomLeft). The
  * WebGPU backend hands setViewport/setScissor straight to the pass, whose origin is the top-left corner: no flip.
@@ -363,6 +365,8 @@ interface PlayerView {
   readonly drive: DriveControls
   readonly sound: AudioFrame
   readonly audio: Soundscape
+  /** What this head hears of the sky and the lake (skySound.ts). */
+  readonly overhead: Overhead
   /** The 2 m cell this head was last found in (its room). */
   listenerCell: number
 }
@@ -848,6 +852,8 @@ export class Engine {
   private speakerCell = Number.NaN
   /** Sloane is speaking (conciergeOut): the voice is kept at the player's own head. */
   private conciergeVoice = false
+  /** Where Sloane's voice stands beside a headset's wearer (dome.ts Company). */
+  private readonly company = new Company()
   /**
    * The person a conversation follows (talk.ts, through talkHost()): their crowd row, −1 for nobody (TalkHost.follow).
    * talkAt is where they stand as every state has them (x, feet y, z; NaN until read). talkLast is the row the last
@@ -1128,7 +1134,7 @@ export class Engine {
     const players = p.options.players
     const share = players > 1 ? sharedAudioContext() : null
     const small = p.options.smallSpeaker === true
-    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, small }) : new Soundscape({ small }))
+    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, sky: SPLIT.sky, small }) : new Soundscape({ small }))
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
@@ -1653,7 +1659,7 @@ export class Engine {
     const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight)
     return {
       seat, camera, rig, frustum, projScreen, planes, eye: { x: 0, y: 0, z: 0 }, rect: { x: 0, y: 0, width: w, height: h },
-      carHeading: 0, foot, drive, sound, audio, listenerCell: Number.NaN,
+      carHeading: 0, foot, drive, sound, audio, overhead: new Overhead(this.world.furniture.trees), listenerCell: Number.NaN,
     }
   }
 
@@ -3790,6 +3796,8 @@ export class Engine {
     f.dt = dt
     f.listener.x = cam.position.x; f.listener.y = cam.position.y; f.listener.z = cam.position.z
     f.listener.yaw = cam.rotation.y; f.listener.pitch = cam.rotation.x
+    // A headset's pose is a whole turn: a head tilted to one shoulder, or looking straight up, hears the city so.
+    f.turn = this.rig.headset && cam === this.world.camera ? cam.quaternion.toArray() : undefined
     const p = st.poses
     const kinds = this.sim.meta.kind
     const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z
@@ -3834,6 +3842,7 @@ export class Engine {
       f.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, cam.position.x, cam.position.z)
     }
     this.bounced(f, cam)
+    this.skyOver(f, cam, st, this.views[0].overhead)
     // The person speaking, where the newest state has them (NaN: nobody, or not measured; the voice then holds).
     // Sloane (conciergeOut) is at this head, with no walls between; a conversation's partner (talkOut) where every
     // state has them, so the voice walks with them.
@@ -3842,6 +3851,9 @@ export class Engine {
     const sp = f.speaker!
     sp.x = speaking ? speaking.x : Number.NaN
     sp.z = speaking ? speaking.z : Number.NaN
+    // Under a headset Sloane is somebody there: a step ahead of the wearer, out in the street or beyond the dashboard.
+    sp.y = undefined
+    if (speaking && this.conciergeVoice && this.rig.headset) this.company.place(cam.position, cam.quaternion.toArray(), st.driving >= 0 ? yawFacing(this.carHeading) : Number.NaN, performance.now() / 1000, sp)
     sp.walls = speaking && !this.conciergeVoice && Number.isFinite(speaking.x + speaking.z) ? this.wallsTo(speaking.x, speaking.z) : 0
     const speakerCell = speaking && !this.places ? cellOf(speaking.x, speaking.z) : Number.NaN
     if (speakerCell !== this.speakerCell) {
@@ -3879,6 +3891,7 @@ export class Engine {
       f.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, cam.position.x, cam.position.z)
     }
     this.bounced(f, cam)
+    this.skyOver(f, cam, st, v.overhead)
     const sp = f.speaker!
     sp.x = speaking ? speaking.x : Number.NaN
     sp.z = speaking ? speaking.z : Number.NaN
@@ -3899,6 +3912,15 @@ export class Engine {
       const dx = c.x - ex, dz = c.z - ez
       c.bounce = !canyon || !(dx * dx + dz * dz <= EARSHOT * EARSHOT) ? 0 : bounces(this.shadows, room, ex, ey, ez, c.x, VOICE.height, c.z)
     }
+  }
+
+  /**
+   * What flies over, runs above or sails past this head (skySound.ts Overhead): the realm's craft as its newest state has
+   * them and the birds in the trees, each as far behind the buildings as a car there would be.
+   */
+  private skyOver(f: AudioFrame, cam: PerspectiveCamera, st: StepState, overhead: Overhead): void {
+    const { x, y, z } = cam.position
+    f.sky = overhead.read(st.craft ?? null, st.simTime, x, y, z, f.daylight, (sx, sy, sz) => shadowOf(this.shadows, x, y, z, sx, sy, sz))
   }
 
   /** Walls of the physics realm's own geometry between the listener's head and a speaker's at (x, z) (audio.ts OCCLUSION). */
@@ -4619,6 +4641,8 @@ export class Engine {
         this.rig.setHeadset(composerFor(this.gpu.renderer as unknown as XrRendererLike), this.xr.floorless)
         if (this.pacer) this.pacer.passthrough = true
         this.applyTier()
+        // From here on the ears are the wearer's (audio.ts setWorn).
+        this.audio.setWorn(true)
         this.marked = false
         this.toast('Headset', `${mode === 'immersive-ar' ? 'AR' : 'VR'} on${blend !== 'opaque' ? ', passthrough' : ''}`)
       },
@@ -4627,6 +4651,7 @@ export class Engine {
         if (this.pacer) this.pacer.passthrough = false
         this.applyTier()
         if (!this.disposed) { this.resize(); this.toast('Headset', 'off') }
+        this.audio.setWorn(false)
       },
     }
   }

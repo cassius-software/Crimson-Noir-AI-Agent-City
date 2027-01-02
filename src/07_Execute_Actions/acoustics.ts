@@ -380,12 +380,32 @@ export function impulseLength(rt60: number, sampleRate: number): number {
  * same rt60: the same samples. Cheap: a few tens of thousands of samples, well under a millisecond.
  */
 export function renderImpulse(rt60: number, sampleRate: number, seed: number, out: Float32Array): void {
+  const rng = createRng(Number.isFinite(seed) ? seed : 0)
+  shape(rt60, sampleRate, () => 2 * rng() - 1, out)
+}
+
+/**
+ * The same tail for two ears: each its own, of the same room, made of a noise of its own (`noise`: dome.ts renderEars,
+ * as alike as two ears are in a sound field from everywhere; white, as long as the longest tail or repeated). What
+ * is in both ears alike is heard in the middle of the head, and what is not is heard outside it. Each at unit energy,
+ * so either ear has as much of the room as it had of the one tail.
+ */
+export function renderEarsImpulse(rt60: number, sampleRate: number, noise: readonly [Float32Array, Float32Array], out: readonly [Float32Array, Float32Array]): void {
+  for (let ear = 0; ear < 2; ear++) {
+    const from = noise[ear]
+    let i = 0
+    if (from.length > 0) shape(rt60, sampleRate, () => from[i++ % from.length], out[ear])
+    else out[ear].fill(0)
+  }
+}
+
+/** The tail itself (renderImpulse), of whatever white noise `draw` hands over a sample at a time. */
+function shape(rt60: number, sampleRate: number, draw: () => number, out: Float32Array): void {
   const n = out.length
   if (n === 0) return
   const rate = sampleRate > 0 && Number.isFinite(sampleRate) ? sampleRate : 1
   const t60 = renderable(rt60)
   const pre = Math.min(n, Math.round(ACOUSTICS.impulse.predelay * rate))
-  const rng = createRng(Number.isFinite(seed) ? seed : 0)
   const fc0 = Math.min(ACOUSTICS.impulse.cutoff, 0.45 * rate)
   // The low-pass cutoff falls so that power well above it (∝ cutoff once compensated) reaches −60 dB at hfDecay·rt60.
   const fcRate = DECAY_60 * 2 * (1 / ACOUSTICS.impulse.hfDecay - 1) / t60
@@ -399,7 +419,7 @@ export function renderImpulse(rt60: number, sampleRate: number, seed: number, ou
       a = Math.exp(-2 * Math.PI * fc / rate)
       g = Math.sqrt((1 + a) / (1 - a)) * Math.exp(-DECAY_60 * t / t60)
     }
-    y = a * y + (1 - a) * (2 * rng() - 1)
+    y = a * y + (1 - a) * draw()
     const s = y * g
     out[i] = s
     energy += s * s

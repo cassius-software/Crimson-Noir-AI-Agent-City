@@ -17,21 +17,23 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Euler, Vector3 } from 'three'
+import { Euler, Quaternion, Vector3 } from 'three'
 import {
   APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, TRAIN, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
   dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, listenerBasis, muffle, murmurLayout, murmurLevel,
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
   BEHIND, ECHO, behindCutoff, behindLevel, echoDelay, shadeOf,
-  AIR, ASIDE, GRADES, LEVEL, METER, SoundClock, WATCH, throughGlass, airLength, airLevel, levelOf, renderAir,
+  AIR, ASIDE, GRADES, LEVEL, METER, OVERHEAD, SoundClock, WATCH, WORN, throughGlass, airLength, airLevel, levelOf, renderAir,
   BAND_LOW, bandLevelOf,
 } from './audio.ts'
-import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
+import { ACOUSTICS, eavesdrop, impulseLength, renderEarsImpulse, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
 import { CAR, KIND } from './car.ts'
 import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
+import { airCut, DOME, dopplerRatio, groundLate, headTurn } from './dome.ts'
 import { SPEAKERS, ringGains } from './speakers.ts'
+import { renderSky, SKY, SKY_KINDS, skyLength, type SkyKind, type SkySample } from './skySound.ts'
 import { BEEP } from './soundCheck.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
@@ -582,13 +584,17 @@ class FakeSource extends FakeNode {
 class FakeOsc extends FakeSource { frequency = new FakeParam(440); wave: unknown = null; setPeriodicWave(w: unknown) { this.wave = w } }
 class FakeBufferSource extends FakeSource { buffer: FakeBuffer | null = null; loop = false; playbackRate = new FakeParam(1) }
 class FakeBuffer {
-  readonly data: Float32Array; readonly length: number; readonly sampleRate: number
-  constructor(len: number, rate: number) {
+  readonly channels: Float32Array[]; readonly length: number; readonly sampleRate: number
+  constructor(len: number, rate: number, channels = 1) {
     if (rate < 22050) throw new Error('NotSupportedError: older WebKit rejects low buffer rates')
-    this.data = new Float32Array(len); this.length = len; this.sampleRate = rate
+    this.channels = Array.from({ length: channels }, () => new Float32Array(len)); this.length = len; this.sampleRate = rate
   }
+  get data() { return this.channels[0] }
   get duration() { return this.length / this.sampleRate }
-  getChannelData() { return this.data }
+  getChannelData(channel = 0) {
+    assert.ok(channel < this.channels.length, 'IndexSizeError: no such channel')
+    return this.channels[channel]
+  }
 }
 class ParamListener {
   positionX = new FakeParam(0); positionY = new FakeParam(0); positionZ = new FakeParam(0)
@@ -685,7 +691,7 @@ class FakeContext {
   createPanner() { return FakeContext.legacyPanners ? new LegacyPanner(this) : new FakePanner(this) }
   createOscillator() { return new FakeOsc(this) }
   createBufferSource() { return new FakeBufferSource(this) }
-  createBuffer(_channels: number, len: number, rate: number) { return new FakeBuffer(len, rate) }
+  createBuffer(channels: number, len: number, rate: number) { return new FakeBuffer(len, rate, channels) }
   /** Every buffer decoded (the bytes given, which the real call detaches); fewer than 44 bytes is not audio. */
   readonly decoded: ArrayBuffer[] = []
   decodeAudioData(bytes: ArrayBuffer) {
@@ -740,11 +746,21 @@ interface VoiceView {
 interface GraphView {
   babbleJob: unknown
   voices: VoiceView[]; beds: { gain: { param: FakeParam }; pan: { node: FakePanner } }[]
-  cabin: { param: FakeParam }; master: { param: FakeParam }
+  cabin: { param: FakeParam }; master: { param: FakeParam }; aside: { param: FakeParam }
   tones: Record<'ew' | 'ns', { gain: FakeGain; source: FakeBufferSource | null; envelope: FakeGain | null; on: boolean }>
   tonePan: { node: FakePanner }
 }
 const graphOf = (s: Soundscape) => (s as unknown as { graph: GraphView }).graph
+/** One of the sky's voices (audio.ts SkyVoice). */
+interface SkyView {
+  pan: { node: FakePanner; out: FakeNode }; input: FakeBiquad; cut: { param: FakeParam }; gain: { param: FakeParam }
+  late: { param: FakeParam } | null; ground: { param: FakeParam } | null; above: { param: FakeParam } | null; send: { param: FakeParam } | null
+  source: FakeBufferSource | null; rate: { param: FakeParam } | null; id: number; kind: number; fading: boolean; out: FakeGain; plugged: boolean
+}
+const skyOf = (s: Soundscape) => (s as unknown as { graph: { sky: SkyView[] } }).graph.sky
+/** What is worked out a little a pass (audio.ts Works): the noise of a room for two ears, and the sky's sounds. */
+interface WorksView { ears: readonly [Float32Array, Float32Array] | null; loops: (FakeBuffer | null)[]; job: unknown }
+const worksOf = (s: Soundscape) => (s as unknown as { graph: { works: WorksView } }).graph.works
 const ctxOf = () => FakeContext.instances[FakeContext.instances.length - 1]
 
 function frame(over: Partial<AudioFrame> = {}): AudioFrame {
@@ -830,7 +846,7 @@ test('nothing is created before the gesture; unlock builds one HRTF graph and is
   assert.deepEqual(ctx.options, { latencyHint: 'balanced' })
   assert.deepEqual(s.status(), { state: 'running', voices: 0, hrtf: true, volume: 0.8 })
   const panners = ctx.of(FakePanner)
-  assert.equal(panners.length, pannersOf(VOICE.count, MURMUR.sources), 'cars (the engine and the exhaust of each), beds, the air, walk tones, cues, speech')
+  assert.equal(panners.length, pannersOf(VOICE.count, MURMUR.sources), 'cars (the engine and the exhaust of each), beds, the air, the sky, walk tones, cues, speech')
   const airs = new Set<FakeNode>((graphOf(s) as unknown as { air: { pan: { node: FakeNode } }[] }).air.map((a) => a.pan.node))
   assert.equal(airs.size, AIRS)
   // The air has no place to be heard at: its panners only weigh left against right.
@@ -859,12 +875,15 @@ test('nothing is created before the gesture; unlock builds one HRTF graph and is
     assert.ok(b.loop && b.started >= 0 && b.buffer !== null)
     assert.ok(b.offset >= 0 && b.offset < b.buffer!.length / b.buffer!.sampleRate, 'start offset inside the buffer')
   }
-  // Everything reaches the destination, but for the voices no car has taken: a browser works a source out for as long
-  // as anything is there to take it, so theirs join the city with their car.
+  // Everything reaches the destination, but for the voices no car has taken and nothing in the sky: a browser works a
+  // source out for as long as anything is there to take it, so theirs join the city with what they are given.
   const reaches = (n: FakeNode, seen = new Set<FakeNode>()): boolean => n === ctx.destination || (!seen.has(n) && (seen.add(n), n.outputs.some((o) => reaches(o, seen))))
   const cars = new Set<FakeNode>((graphOf(s) as unknown as { voices: { pan: { node: FakeNode }; tail: { node: FakeNode }; sources: FakeNode[] }[] }).voices.flatMap((v) => [v.pan.node, v.tail.node, ...v.sources]))
   assert.equal(cars.size, VOICE.count * (2 + 3 + 1), 'two places, three oscillators and the hiss a voice')
-  const all = [...panners, ...ctx.of(FakeOsc), ...loops]
+  const above = new Set<FakeNode>(skyOf(s).map((v) => v.pan.node))
+  assert.equal(above.size, GRADES[0].sky)
+  for (const n of above) assert.equal(reaches(n), false, 'an empty sky sounds for nobody')
+  const all = [...panners.filter((p) => !above.has(p)), ...ctx.of(FakeOsc), ...loops]
   for (const n of all) assert.equal(reaches(n), !cars.has(n), `${n.constructor.name} ${cars.has(n) ? 'sounds for nobody' : 'is not connected'}`)
   tick(s, frame({ cars: Array.from({ length: VOICE.count }, (_, i) => car(200, 210 + i, 8)) }))
   for (const n of all) assert.ok(reaches(n), `${n.constructor.name} is not connected`)
@@ -1416,7 +1435,7 @@ test('check chime: head-locked into the master, one fresh source per play, only 
   assert.equal(ch.gain.gain.value, CHIME.level)
   assert.equal(ch.gain.gain.automationRate, 'a-rate')
   const convolver = ctx.of(FakeConvolver)[0]
-  assert.equal(ctx.of(FakeGain).filter((gn) => gn.outputs.includes(convolver)).length, VOICE.count + 1 + 1 + 1 + 1, 'no reverb send of its own')
+  assert.equal(ctx.of(FakeGain).filter((gn) => gn.outputs.includes(convolver)).length, VOICE.count + GRADES[0].sky + 1 + 1 + 1 + 1, 'no reverb send of its own')
   // A play: one fresh, unlooped source on the chime's gain, starting 10 ms ahead like the cues.
   ctx.currentTime = 1
   assert.equal(s.chime('success', 'Piloting'), true)
@@ -2109,35 +2128,37 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   assert.equal(rv.convolver.normalize, false, 'the rendered impulse has unit energy: the sends alone set the wetness')
   assert.ok(reachesDestination(ctx, rv.convolver), 'the tail returns to the bus')
   const sends = ctx.of(FakeGain).filter((gn) => gn.outputs.includes(rv.convolver))
-  assert.equal(sends.length, VOICE.count + 1 + 1 + 1 + 1, 'a send per car voice, one for the beds, the tones, the cues and the speech voice')
+  assert.equal(sends.length, VOICE.count + GRADES[0].sky + 1 + 1 + 1 + 1, 'a send per car voice and one of the sky\'s, one for the beds, the tones, the cues and the speech voice')
   for (const gn of sends) { assert.equal(gn.gain.value, 0, 'born silent'); assert.equal(gn.gain.automationRate, 'a-rate') }
   assert.equal(CANYON.kind, 'canyon')
   assert.equal(OPEN.kind, 'open')
   /** The impulse set now (read through a call, so an assertion on one reading narrows nothing for the next). */
   const bufferOf = (): FakeBuffer | null => rv.convolver.buffer
-  // Dry until a room is known.
+  // Dry until a room is known, however long that takes: by then the noise for two ears is there (the next test has a
+  // room from the start).
   tick(s, frame())
+  while (!worksOf(s).ears) tick(s, frame())
   assert.equal(bufferOf(), null)
   assert.equal(rv.key, '')
   // The first room: set at once (nothing is wet yet), the impulse exactly acoustics.ts's at the context's own rate
-  // (the only rate a convolver takes: the fake refuses any other, as a browser does).
+  // (the only rate a convolver takes: the fake refuses any other, as a browser does), one for each ear.
   tick(s, frame({ room: CANYON }))
   const first = bufferOf()!
   assert.ok(first)
   assert.notEqual(ctx.sampleRate, SYNTH_RATE, 'the test would prove nothing at the synthesis rate')
   assert.equal(first.sampleRate, ctx.sampleRate)
   assert.equal(first.length, impulseLength(sabineRt60(CANYON), ctx.sampleRate))
-  const expected = new Float32Array(first.length)
-  renderImpulse(sabineRt60(CANYON), ctx.sampleRate, REVERB.seed, expected)
-  assert.deepEqual(first.data, expected)
-  assert.equal(rv.key, roomKey(CANYON))
+  const expected = [new Float32Array(first.length), new Float32Array(first.length)] as const
+  renderEarsImpulse(sabineRt60(CANYON), ctx.sampleRate, worksOf(s).ears!, expected)
+  assert.deepEqual(first.channels, [...expected])
+  assert.equal(rv.key, `${roomKey(CANYON)} ears`)
   // The same bucket: nothing rendered, the same buffer.
   for (let i = 0; i < 5; i++) tick(s, frame({ room: CANYON }))
   assert.equal(bufferOf(), first)
   // Another bucket: the swap waits while the sends glide to nothing, then the open ground's shortest tail is set.
   tick(s, frame({ room: OPEN }))
   assert.equal(bufferOf(), first, 'not yet')
-  assert.equal(rv.pendingKey, roomKey(OPEN))
+  assert.equal(rv.pendingKey, `${roomKey(OPEN)} ears`)
   near(rv.beds.param.target, 0, 1e-12, 'the sends head for nothing before the swap')
   tick(s, frame({ room: OPEN }), REVERB.swap + 0.01)
   const open = bufferOf()!
@@ -2407,7 +2428,7 @@ test('every sound start, change and stop is reported once with its position; a l
 /** The number of panners one soundscape builds: car voices (the engine's place and the exhaust's tips of each), murmur beds, the walk tones, the cues, speech. */
 /** The air's beds (AIR): two more places and two more loops in every graph, playing from the moment it is built. */
 const AIRS = AIR.rates.length
-const pannersOf = (voices: number, beds: number) => voices * 2 + beds + AIRS + 1 + CUE.slots + 1
+const pannersOf = (voices: number, beds: number, sky: number = GRADES[0].sky) => voices * 2 + beds + AIRS + sky + 1 + CUE.slots + 1
 
 test('toHeadSpace: a rigid move into the head frame, the inverse of listenerBasis, right of the head to +x and ahead to −z', () => {
   const rng = createRng(0x5ea7)
@@ -2434,6 +2455,45 @@ test('toHeadSpace: a rigid move into the head frame, the inverse of listenerBasi
   toHeadSpace(b, 200, 1.7, 205, 210, 1.7, 205, out)
   assert.deepEqual([out.x, out.y, out.z].map((v) => Math.round(v * 1e6) / 1e6 + 0), [0, 0, -10], 'turned to +x: the same point is ahead')
 })
+
+test('rooms: a room known from the first moment rings at once, the same in both ears, and once there is a noise for each ear it rings round the head; a light sound keeps the one', withFakes(() => {
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf(), rv = reverbOf(s)!
+  const bufferOf = (): FakeBuffer | null => rv.convolver.buffer
+  assert.deepEqual(channelsOf(rv.convolver as unknown as FakeNode).slice(0, 2), [1, 'explicit'], 'what is sent into it is one sound: the tail tells the ears apart')
+  tick(s, frame({ room: CANYON }))
+  const one = bufferOf()!
+  assert.equal(one.channels.length, 1)
+  const expected = new Float32Array(one.length)
+  renderImpulse(sabineRt60(CANYON), ctx.sampleRate, REVERB.seed, expected)
+  assert.deepEqual(one.data, expected)
+  assert.equal(rv.key, roomKey(CANYON))
+  let passes = 0
+  while (!worksOf(s).ears) { tick(s, frame({ room: CANYON })); assert.ok(++passes < 2000, 'the noise was never done') }
+  assert.equal(worksOf(s).ears![0].length, impulseLength(ACOUSTICS.impulse.maxSeconds, ctx.sampleRate), 'enough for the longest tail there is')
+  // The change-over is a room's: the sends go to nothing first.
+  tick(s, frame({ room: CANYON }))
+  assert.equal(bufferOf(), one, 'not yet')
+  near(rv.beds.param.target, 0, 1e-12)
+  tick(s, frame({ room: CANYON }), REVERB.swap + 0.01)
+  const two = bufferOf()!
+  assert.equal(two.channels.length, 2)
+  assert.equal(two.length, one.length)
+  assert.ok(two.channels[0].some((v, i) => v !== two.channels[1][i]), 'each ear has its own')
+  tick(s, frame({ room: CANYON }))
+  near(rv.beds.param.target, eavesdrop(MURMUR.spread, 0).reverbSend, 1e-9, 'and it sounds again')
+  s.dispose()
+
+  const light = new Soundscape()
+  light.setGrade('light')
+  light.unlock()
+  for (let i = 0; i < 200; i++) tick(light, frame({ room: CANYON }))
+  assert.equal(worksOf(light).ears, null, 'no work done for a tail it does not play')
+  assert.equal(reverbOf(light)!.convolver.buffer!.channels.length, 1)
+  light.dispose()
+}))
 
 test('two soundscapes on one page own separate contexts and listeners; disposing one closes only its context', withFakes(() => {
   const a = new Soundscape(), b = new Soundscape()
@@ -2509,13 +2569,13 @@ test('a shared context in head space: one context, the listener left at the iden
   assert.equal(FakeContext.instances.length, 2)
 }))
 
-test('four players: panners = 4 × (voices + beds + 1 + CUE.slots + 1) with the per-player pools; each reports its own voices', withFakes(() => {
+test('four players: panners = 4 × (voices + beds + sky + 1 + CUE.slots + 1) with the per-player pools; each reports its own voices', withFakes(() => {
   const share = sharedAudioContext()
-  const players = [0, 1, 2, 3].map(() => new Soundscape({ context: share, space: 'head', voices: 3, beds: 2 }))
+  const players = [0, 1, 2, 3].map(() => new Soundscape({ context: share, space: 'head', voices: 3, beds: 2, sky: 2 }))
   for (const p of players) p.unlock()
   assert.equal(FakeContext.instances.length, 1)
   const ctx = ctxOf()
-  assert.equal(ctx.of(FakePanner).length, 4 * pannersOf(3, 2))
+  assert.equal(ctx.of(FakePanner).length, 4 * pannersOf(3, 2, 2))
   assert.equal(ctx.of(FakeCompressor).length, 8, 'a leveller and a limiter each')
   const limiters = ctx.of(FakeCompressor).filter((c) => c.outputs.includes(ctx.destination))
   assert.equal(limiters.length, 4, 'a limiter each, into the one destination')
@@ -3276,7 +3336,10 @@ test('a car behind the buildings is duller and quieter by ratio, and more of it 
   for (let i = 0; i < 12; i++) tick(s, frame({ cars, room: CANYON }))
   for (const joined of ends) joined()
   const open = voiceOf(s, 0), half = voiceOf(s, 1), deep = voiceOf(s, 2)
-  assert.equal(open.wallCut.param.target, BEHIND.open)
+  // Nothing but thirty metres of air before the first, which take the highs a little; a building takes far more.
+  const eng = open.pan.node
+  near(open.wallCut.param.target, airCut(Math.hypot(eng.positionX.target - 200, eng.positionZ.target - 205)), 1e-6)
+  assert.ok(open.wallCut.param.target > 8000 && open.wallCut.param.target < BEHIND.open)
   assert.equal(open.wallGain.param.target, 1)
   near(half.wallCut.param.target, behindCutoff(0.5), 1e-6)
   near(half.wallGain.param.target, behindLevel(0.5), 1e-9)
@@ -3310,7 +3373,7 @@ test('a car behind the buildings is duller and quieter by ratio, and more of it 
   // And out again.
   cars[0] = { ...cars[0], shade: 0 }
   tick(s, frame({ cars, room: CANYON }))
-  assert.equal(open.wallCut.param.target, BEHIND.open)
+  near(open.wallCut.param.target, airCut(Math.hypot(eng.positionX.target - 200, eng.positionZ.target - 205)), 1e-6)
   assert.equal(open.wallGain.param.target, 1)
   s.dispose()
 
@@ -3343,7 +3406,7 @@ test('a street answers a car: its voice again off each facade, from its mirror i
   const s = new Soundscape()
   s.unlock()
   const ctx = ctxOf()
-  assert.equal(ctx.of(FakeDelay).length, VOICE.count * 2, 'two facades a voice')
+  assert.equal(ctx.of(FakeDelay).length, VOICE.count * 2 + GRADES[0].sky, 'two facades a voice, and the pavement for each of the sky\'s')
   assert.equal(ctx.of(FakePanner).length, pannersOf(VOICE.count, MURMUR.sources) + VOICE.count * 2)
   assert.equal(s.status().hrtf, true, 'the echoes\' plain panners do not make the soundscape any less HRTF')
   /** A node's outputs, read through a call (an assertion on one reading narrows nothing for the next). */
@@ -3437,6 +3500,459 @@ test('a street answers a car: its voice again off each facade, from its mirror i
   s.dispose()
 }))
 
+// ---------------------------------------------------------------------------- the sky
+
+/** A thing in the sky as the ears of frame() have it (skySound.ts SkySample): `id`, its kind and where it is. */
+const aloft = (kind: SkyKind, id: number, x: number, y: number, z: number, over: Partial<SkySample> = {}): SkySample => {
+  const { level, ref } = SKY[kind], power = over.power ?? 1
+  return { id, kind: SKY_KINDS.indexOf(kind), x, y, z, vx: 0, vy: 0, vz: 0, power, rate: 1, since: 0, score: (level * power * ref) / Math.max(ref, Math.hypot(x - 200, y - 1.7, z - 205)), shade: 0, ...over }
+}
+/** The sky's sounds all there, without the work: silence, each as long as its own. */
+const skied = (s: Soundscape): Soundscape => {
+  worksOf(s).loops.forEach((_, k, loops) => { loops[k] = new FakeBuffer(skyLength(SKY_KINDS[k], SYNTH_RATE), SYNTH_RATE) })
+  return s
+}
+const voiceUp = (s: Soundscape, id: number): SkyView | undefined => skyOf(s).find((v) => v.id === id && !v.fading)
+
+test('the sky: what each thing in it sounds like is worked out a little a pass, first what is there, and once for everybody on one output', withFakes(() => {
+  const share = sharedAudioContext()
+  const s = new Soundscape({ context: share }), other = new Soundscape({ context: share })
+  s.unlock(); other.unlock()
+  const made = () => worksOf(s).loops.flatMap((l, k) => (l ? [SKY_KINDS[k]] : []))
+  for (let i = 0; i < 20; i++) tick(s, frame({ sky: [] }))
+  assert.deepEqual(made(), [], 'an empty sky costs nothing')
+  // A bird and nothing else (a phone's city, which has no craft): only what is heard.
+  for (let i = 0; i < 4000 && made().length === 0; i++) tick(s, frame({ sky: [aloft('chirp', 9, 205, 5, 205)] }))
+  for (let i = 0; i < 60; i++) tick(s, frame({ sky: [aloft('chirp', 9, 205, 5, 205)] }))
+  assert.deepEqual(made(), ['chirp'])
+  assert.deepEqual(worksOf(s).loops[SKY_KINDS.indexOf('chirp')]!.data, renderSky('chirp', SYNTH_RATE))
+  // Something flies: its own sound first, then those of all the rest, before they come.
+  const sky = [aloft('plane', 1, 200, 400, 205)]
+  let passes = 0
+  while (made().length < 2) { tick(passes % 2 ? s : other, frame({ sky })); assert.ok(++passes < 4000) }
+  assert.deepEqual(made().sort(), ['chirp', 'plane'])
+  assert.ok(passes > 1, 'not in one go')
+  assert.equal(voiceUp(s, 1) !== undefined || voiceUp(other, 1) !== undefined, true, 'and it is heard as soon as it is there')
+  while (worksOf(s).loops.includes(null)) { tick(s, frame({ sky })); assert.ok(++passes < 20000) }
+  assert.equal(worksOf(other), worksOf(s), 'two players, one output: worked out once')
+  other.dispose()
+  for (let i = 0; i < 5; i++) tick(s, frame({ sky }))
+  assert.equal(s.probe().failure, '')
+  s.dispose()
+}))
+
+test('the sky: what stands clearest of a street gets the voices, and a voice is in the graph only while something sounds through it', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  const ctx = ctxOf(), most = GRADES[0].sky
+  const sky = [
+    aloft('train', 1, 210, 9, 205), aloft('drone', 3, 215, 40, 205), aloft('drone', 4, 190, 40, 205), aloft('plane', 5, 200, 400, 205),
+    aloft('song', 6, 206, 5, 205), aloft('chirp', 7, 200, 5, 212), aloft('ferry', 8, 200, 2, 500),
+  ]
+  assert.ok(sky.length > most)
+  tick(s, frame({ sky }))
+  const clear = [...sky].sort((a, b) => b.score * SKY[SKY_KINDS[b.kind]].clear - a.score * SKY[SKY_KINDS[a.kind]].clear).slice(0, most).map((v) => v.id)
+  assert.deepEqual(skyOf(s).map((v) => v.id).sort(), clear.sort())
+  assert.ok(clear.includes(6) && clear.includes(7), 'the birds among them, faint as they are')
+  assert.ok(!clear.includes(8), 'the far engine is what one does without')
+  for (const v of skyOf(s)) {
+    assert.ok(v.plugged && reachesDestination(ctx, v.pan.node))
+    assert.equal(v.source!.buffer, worksOf(s).loops[v.kind])
+    assert.equal(v.source!.loop, true)
+    assert.ok(v.source!.offset >= 0 && v.source!.offset < SKY[SKY_KINDS[v.kind]].seconds)
+  }
+  const [a, b] = [3, 4].map((id) => voiceUp(s, id)!.source!.offset)
+  assert.ok(Math.abs(a - b) > 0.1, 'two of a kind are never in step')
+
+  // One goes: its voice fades, lets go of its sound and leaves; the others never notice.
+  const gone = voiceUp(s, 3)!, source = gone.source!, kept = voiceUp(s, 1)!, level = kept.gain.param
+  for (let i = 0; i < 60; i++) tick(s, frame({ sky }))
+  const from = ctx.currentTime, without = sky.filter((v) => v.id !== 3 && v.id !== 8)
+  tick(s, frame({ sky: without }))
+  assert.ok(gone.fading && gone.plugged && source.stopped < 0, 'still dying away')
+  for (let i = 0; i < 60 * 6 * OVERHEAD.fall + 5; i++) tick(s, frame({ sky: without }))
+  assert.ok(source.stopped >= 0 && gone.source === null && gone.id === -1)
+  joins(gone.out, [], 'and out of the graph')
+  assert.ok(gone.gain.param.at(ctx.currentTime) < 1e-4)
+  assert.equal(voiceUp(s, 1), kept)
+  unbroken(level, from, ctx.currentTime, 2e-3, 'the train')
+  // What it had is free for the next.
+  tick(s, frame({ sky }))
+  assert.ok(voiceUp(s, 3) ?? voiceUp(s, 8))
+
+  // An empty sky, or a page that has none to give, lets every one of them go.
+  for (let i = 0; i < 120; i++) tick(s, frame(i % 2 ? {} : { sky: [] }))
+  assert.ok(skyOf(s).every((v) => v.id === -1 && !v.plugged))
+  assert.equal(s.probe().failure, '')
+  s.dispose()
+}))
+
+test('the sky: two that are alike do not take turns at the last voice', withFakes(() => {
+  const s = new Soundscape({ sky: 1 })
+  s.unlock()
+  skied(s)
+  tick(s, frame({ sky: [aloft('drone', 1, 200, 40, 205), aloft('drone', 2, 230, 40, 205)] }))
+  for (let i = 0; i < 40; i++) {
+    tick(s, frame({ sky: [aloft('drone', 1, 200 + (i % 2) * 40, 40, 205), aloft('drone', 2, 230, 40, 205)] }))
+    assert.ok(voiceUp(s, 1), 'a little nearer is no reason')
+  }
+  for (let i = 0; i < 120; i++) tick(s, frame({ sky: [aloft('drone', 1, 330, 40, 205), aloft('drone', 2, 200, 40, 205)] }))
+  assert.ok(voiceUp(s, 2), 'a good deal is')
+  s.dispose()
+}))
+
+test('the sky: a thing is heard from where it is, through the air and the buildings between, at the pitch it comes with, and again off the pavement', withFakes(() => {
+  FakeContext.delays = true
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  const settle = (over: Partial<AudioFrame>) => { for (let i = 0; i < 400; i++) tick(s, frame(over)) }
+  const drone = aloft('drone', 3, 230, 41.7, 205, { vx: -8 }), far = Math.hypot(30, 40)
+  settle({ sky: [drone] })
+  const v = voiceUp(s, 3)!
+  near(v.pan.node.positionX.target, 230, 0.02); near(v.pan.node.positionY.target, 41.7, 0.02); near(v.pan.node.positionZ.target, 205, 0.02)
+  const level = SKY.drone.level * distanceGain(far, SKY.drone.ref, 1)
+  near(v.gain.param.target, level, level * 0.02)
+  near(v.cut.param.target, airCut(far), airCut(far) * 0.02)
+  near(v.rate!.param.target, dopplerRatio(30, 40, 0, -8, 0, 0), 1e-3)
+  assert.ok(v.rate!.param.target > 1.01, 'it comes nearer')
+  near(v.late!.param.target, groundLate(30, 41.7, 1.7), 2e-5)
+  near(v.ground!.param.target, DOME.ground, 1e-3)
+  assert.equal(v.pan.node.rolloffFactor, 0, 'how loud it is there has been worked out: the panner only says from where')
+  // Behind a tower it is duller and fainter, by as much as a car would be.
+  settle({ sky: [{ ...drone, shade: 1 }] })
+  near(v.cut.param.target, behindCutoff(1), 10)
+  near(v.gain.param.target, level * behindLevel(1), level * 0.02)
+  // From inside a car: no pavement under the ears, and the glass in between.
+  settle({ sky: [drone], cars: [car(200, 205, 12, 0, true)], interior: true })
+  near(v.ground!.param.target, 0, 1e-3)
+  near(v.gain.param.target, level * CABIN.outside, level * 0.02)
+  // A train runs on a deck, and no bird is far enough up: the street gives neither of them back.
+  settle({ sky: [aloft('train', 1, 210, 9, 205), aloft('song', 6, 206, 5, 205)] })
+  for (const id of [1, 6]) near(voiceUp(s, id)!.ground!.param.target, 0, 1e-3)
+  // From a roof the street is no mirror either.
+  settle({ sky: [drone], listener: { x: 200, y: 30, z: 205, yaw: 0, pitch: 0 } })
+  near(voiceUp(s, 3)!.ground!.param.target, 0, 1e-3)
+  s.dispose()
+}))
+
+test("the sky: a ferry's horn is taken up where it has got to, sounds once, and is not begun again", withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  const horn = (since: number) => aloft('horn', 50, 200, 9, 545, { since })
+  tick(s, frame({ sky: [horn(1.2)] }))
+  const v = voiceUp(s, 50)!, source = v.source!
+  assert.equal(source.loop, false)
+  near(source.offset, 1.2, 1e-9)
+  for (let t = 1.2; t < SKY.horn.seconds; t += 1 / 60) { tick(s, frame({ sky: [horn(t)] })); assert.equal(v.source, source) }
+  tick(s, frame({ sky: [] }))
+  assert.ok(v.fading)
+  s.dispose()
+}))
+
+test('the sky on less: fewer voices, no pavement, and what is let go is let go softly', withFakes(() => {
+  FakeContext.delays = true
+  const sky = [aloft('train', 1, 210, 9, 205), aloft('drone', 3, 215, 40, 205), aloft('song', 6, 206, 5, 205), aloft('chirp', 7, 200, 5, 212)]
+  const light = new Soundscape()
+  light.setGrade('light')
+  light.unlock()
+  skied(light)
+  assert.equal(skyOf(light).length, GRADES[1].sky)
+  assert.ok(skyOf(light).every((v) => v.late === null && v.ground === null), 'nothing built for an echo it does not play')
+  tick(light, frame({ sky }))
+  assert.equal(skyOf(light).filter((v) => v.id >= 0).length, GRADES[1].sky)
+  light.dispose()
+
+  // One that turns out to lose sound as it plays: from all of it to the least.
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  for (let i = 0; i < 60; i++) tick(s, frame({ sky }))
+  assert.equal(skyOf(s).filter((v) => v.id >= 0).length, sky.length)
+  const levels = skyOf(s).map((v) => v.gain.param), from = ctxOf().currentTime
+  const lighten = (grade: number) => { const m = s as unknown as { graph: unknown; lighten(g: unknown, grade: number, now: number): void }; m.lighten(m.graph, grade, ctxOf().currentTime) }
+  lighten(1)
+  for (let i = 0; i < 120; i++) tick(s, frame({ sky }))
+  assert.equal(skyOf(s).filter((v) => v.id >= 0).length, GRADES[1].sky)
+  assert.ok(skyOf(s).every((v) => v.ground === null))
+  lighten(2)
+  for (let i = 0; i < 120; i++) tick(s, frame({ sky }))
+  assert.equal(skyOf(s).filter((v) => v.id >= 0).length, GRADES[2].sky)
+  assert.ok(skyOf(s).every((v) => v.pan.node.panningModel === 'equalpower'), 'weighed left against right, like the rest of it')
+  for (const p of levels) unbroken(p, from, ctxOf().currentTime, 3e-3, 'a voice let go')
+  assert.equal(s.probe().failure, '')
+  s.dispose()
+}))
+
+test('six speakers have no height: what is overhead gets the band an ear hears height in, what is on the horizon does not', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  assert.equal(s.speakers, 6)
+  const settle = (sky: SkySample[]) => { for (let i = 0; i < 400; i++) tick(s, frame({ sky })) }
+  settle([aloft('plane', 1, 200, 400, 205), aloft('ferry', 2, 200, 2, 380)])
+  near(voiceUp(s, 1)!.above!.param.target, DOME.above.most, 0.06)
+  near(voiceUp(s, 2)!.above!.param.target, 0, 0.06)
+  s.dispose()
+  FakeContext.six = 0
+  const two = new Soundscape()
+  two.unlock()
+  assert.ok(skyOf(two).every((v) => v.above === null), 'a panner filters as a head does: nothing is added to it')
+  two.dispose()
+}))
+
+test('a headset\'s whole turn is the listener\'s: tilted, the world stays level round it; without one, or with one that is no turn, the camera\'s is', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const L = ctxOf().listener as ParamListener
+  const now = () => [L.forwardX, L.forwardY, L.forwardZ, L.upX, L.upY, L.upZ].map((p) => p.at(ctxOf().currentTime + 1))
+  const q = new Quaternion().setFromEuler(new Euler(-0.4, 2.1, 0.9, 'YXZ')), want = new Float32Array(6), camera = new Float32Array(6)
+  headTurn(q.toArray(), want)
+  listenerBasis(2.1, -0.4, camera)
+  const looking = { listener: { x: 200, y: 1.7, z: 205, yaw: 2.1, pitch: -0.4 } }
+  for (let i = 0; i < 60; i++) tick(s, frame({ ...looking, turn: q.toArray() }))
+  now().forEach((v, k) => near(v, want[k], 1e-3))
+  assert.ok(Math.abs(want[4] - camera[4]) > 0.2, 'which the camera\'s two angles could not say')
+  for (const turn of [undefined, [0, 0, 0, 0], [Number.NaN, 0, 0, 1]]) {
+    for (let i = 0; i < 60; i++) tick(s, frame({ ...looking, ...(turn && { turn }) }))
+    now().forEach((v, k) => near(v, camera[k], 1e-3, `${turn}`))
+  }
+  s.dispose()
+}))
+
+test('the sky in words: one line, the nearest thing worth one, with whether it is overhead; it goes when that has gone by', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => { if (e.kind === 'craft') events.push(e) }
+  const said = () => events.splice(0).map((e) => `${e.phase} ${e.detail ?? ''}`.trim())
+  const run = (...sky: SkySample[]) => { for (let i = 0; i < 5; i++) tick(s, frame({ sky })) }
+  run(aloft('song', 6, 206, 5, 205), aloft('drone', 3, 215, 40, 205))
+  assert.deepEqual(said(), [], 'birds and drones are the street\'s own: they would never stop')
+  run(aloft('train', 1, 260, 9, 205))
+  assert.deepEqual(said(), ['start train'])
+  run(aloft('train', 1, 203, 9, 205))
+  assert.deepEqual(said(), ['change train overhead'])
+  // On its way out it is said to pass until it is well gone, and only then not at all.
+  run(aloft('train', 1, 260, 9, 205))
+  assert.deepEqual(said(), ['change train'])
+  run(aloft('train', 1, 200 + SKY.train.named * 1.1, 9, 205))
+  assert.deepEqual(said(), [])
+  run(aloft('train', 1, 200 + SKY.train.named * 1.4, 9, 205))
+  assert.deepEqual(said(), ['stop'])
+  run(aloft('horn', 9, 200, 9, 500))
+  assert.deepEqual(said(), ['start horn'])
+  s.dispose()
+}))
+
+test('a sky that says nonsense costs the sky and nothing else', withFakes(() => {
+  FakeContext.delays = true
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  const good = aloft('drone', 1, 215, 40, 205)
+  for (const v of [Number.NaN, Infinity, -Infinity]) for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'power', 'rate', 'since', 'score', 'shade'] as const) {
+    for (let i = 0; i < 3; i++) tick(s, frame({ sky: [{ ...good, [k]: v }, aloft('train', 2, 210, 9, 205)] }))
+    assert.ok(voiceUp(s, 2), `${k} ${v}`)
+  }
+  assert.equal(s.probe().failure, '')
+  for (const voice of skyOf(s)) for (const p of [voice.gain.param, voice.cut.param, voice.pan.node.positionX, voice.pan.node.positionY, voice.pan.node.positionZ]) for (const e of p.events) assert.ok(e.kind === 'cancel' || Number.isFinite(e.v))
+  s.dispose()
+}))
+
+// ---------------------------------------------------------------------------- worn on a head
+
+/** How far the listener's nose is to the left of straight ahead as the sound has it at time `t`, degrees. */
+const heading = (t: number): number => { const l = ctxOf().listener as ParamListener; return (Math.atan2(-l.forwardX.at(t), -l.forwardZ.at(t)) * 180) / Math.PI }
+/** The same as an angle past `from`, the short way round. */
+const past = (from: number, t: number): number => { const d = (heading(t) - from) % 360; return d > 180 ? d - 360 : d < -180 ? d + 360 : d }
+
+test('worn on a head: every frame is heard, and the head is where it will be when the sound gets there, not where it was', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf(), l = ctx.listener as ParamListener, step = 1 / 120, pace = 200
+  /** A head that turns `pace` degrees a second for a second: how far behind it the sound's listener is meanwhile, and how many frames were heard. */
+  const turning = (): { behind: number[]; frames: number } => {
+    let at = heading(ctx.currentTime)
+    for (let i = 0; i < 40; i++) tick(s, frame({ dt: step, listener: { x: 200, y: 1.7, z: 205, yaw: (at * Math.PI) / 180, pitch: 0 } }))
+    at = heading(ctx.currentTime)
+    const from = ctx.currentTime, before = l.forwardX.events.filter((e) => e.kind === 'line').length, behind: number[] = []
+    for (let i = 1; i <= 60; i++) {
+      tick(s, frame({ dt: step, listener: { x: 200, y: 1.7, z: 205, yaw: ((at + pace * i * step) * Math.PI) / 180, pitch: 0 } }))
+      if (i > 10) behind.push(-past(at + pace * (ctx.currentTime - from), ctx.currentTime))
+    }
+    return { behind, frames: l.forwardX.events.filter((e) => e.kind === 'line').length - before }
+  }
+  const flat = turning()
+  assert.ok(flat.frames < 45, `the page as it is drawn: ${flat.frames} of 60 frames`)
+  assert.ok(Math.min(...flat.behind) > 1, 'a line behind the head')
+  s.setWorn(true)
+  s.setWorn(true)
+  const worn = turning()
+  assert.equal(worn.frames, 60, 'worn: every frame')
+  for (const b of worn.behind) assert.ok(Math.abs(b) < 0.6, `${b.toFixed(2)} degrees behind`)
+  // The head stops dead: the listener is past it by no more than the way it was aimed ahead, and back at once.
+  const stop = heading(ctx.currentTime), settled: number[] = []
+  let still = stop
+  for (let i = 0; i < 12; i++) {
+    tick(s, frame({ dt: step, listener: { x: 200, y: 1.7, z: 205, yaw: (still * Math.PI) / 180, pitch: 0 } }))
+    settled.push(Math.abs(past(still, ctx.currentTime)))
+  }
+  assert.ok(Math.max(...settled) < pace * 0.03 && settled.at(-1)! < 0.05, settled.map((v) => v.toFixed(2)).join(' '))
+  // Looked round behind in one frame, or after a gap: that was no turning, and it is not carried on.
+  for (const [turn, gap] of [[170, step], [60, WORN.lapse + 0.05]]) {
+    still += turn
+    tick(s, frame({ dt: Math.min(gap, 0.05), listener: { x: 200, y: 1.7, z: 205, yaw: (still * Math.PI) / 180, pitch: 0 } }), gap)
+    tick(s, frame({ dt: step, listener: { x: 200, y: 1.7, z: 205, yaw: (still * Math.PI) / 180, pitch: 0 } }))
+    for (let i = 0; i < 10; i++) tick(s, frame({ dt: step, listener: { x: 200, y: 1.7, z: 205, yaw: (still * Math.PI) / 180, pitch: 0 } }))
+    near(past(still, ctx.currentTime), 0, 0.5, `after ${turn} degrees at once`)
+  }
+  // Two directions at right angles, each of length one, whatever the head does.
+  const q = new Quaternion(), e = new Euler()
+  for (let i = 0; i < 200; i++) {
+    q.setFromEuler(e.set(-1.4 + 0.012 * i, 0.09 * i, Math.sin(0.1 * i), 'YXZ'))
+    tick(s, frame({ dt: step, turn: q.toArray() }))
+    const v = [l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p) => p.target)
+    near(Math.hypot(v[0], v[1], v[2]), 1, 2e-3); near(Math.hypot(v[3], v[4], v[5]), 1, 2e-3)
+    near(v[0] * v[3] + v[1] * v[4] + v[2] * v[5], 0, 4e-3)
+  }
+  assert.equal(s.probe().failure, '')
+  s.dispose()
+}))
+
+test('worn on a head: the city falls silent and comes back up, and it plays on where the page behind the headset is hidden', withFakes((doc) => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf(), graph = graphOf(s), aside = graph.aside.param
+  for (let i = 0; i < 200; i++) tick(s, frame())
+  near(aside.at(ctx.currentTime), 1, 0.01)
+  const from = ctx.currentTime
+  s.setWorn(true)
+  doc.hidden = true
+  doc.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(ctx.state, 'running', 'somebody is in there')
+  s.unlock()
+  s.setEnabled(true)
+  assert.equal(ctx.state, 'running')
+  for (let i = 0; i < 9; i++) tick(s, frame())
+  assert.ok(aside.at(ctx.currentTime) < 0.02, `silent: ${aside.at(ctx.currentTime)}`)
+  for (let i = 0; i < 60; i++) tick(s, frame())
+  const soon = aside.at(ctx.currentTime)
+  assert.ok(soon > 0.4 && soon < 0.8, `on its way back up a second on: ${soon}`)
+  for (let i = 0; i < 300; i++) tick(s, frame())
+  near(aside.at(ctx.currentTime), 1, 0.02)
+  unbroken(aside, from, ctx.currentTime, 0.04, 'the city')
+  assert.equal(graphOf(s), graph, 'two channels and big enough speakers: the graph was right already')
+  // Taken off, the page behind it is as hidden as it says.
+  s.setWorn(false)
+  assert.equal(ctx.state, 'suspended')
+  doc.hidden = false
+  doc.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(ctx.state, 'running')
+  // Switched off, a headset does not switch it on.
+  s.setEnabled(false)
+  ctx.state = 'suspended'
+  s.setWorn(true)
+  assert.equal(ctx.state, 'suspended')
+  s.dispose()
+  s.setWorn(false)
+}))
+
+test('worn on a head: a graph made for six speakers is made anew for two ears once nobody is being heard, peers and all, and back again', withFakes(async () => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  FakeContext.streams = true
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  skied(s)
+  const ctx = ctxOf(), events: CaptionEvent[] = []
+  const sky = [aloft('train', 1, 210, 9, 205)], cars = [car(203, 215, 10)]
+  const run = (n: number) => { for (let i = 0; i < n; i++) tick(s, frame({ cars, sky, peers: [{ id: 1, x: 212, z: 206 }] })) }
+  const peer = s.attachPeer({ id: 'remote' } as unknown as MediaStream, 1, 'Mara')!
+  const source = ctx.of(FakeStreamSource)[0]
+  peer.place(210, 205)
+  run(60)
+  assert.equal(s.speakers, 6)
+  assert.equal(ctx.of(FakePanner).length, 0)
+  const six = sixOf(s), works = worksOf(s), played = [...ctx.of(FakeOsc), ...ctx.of(FakeBufferSource)]
+  // Sloane is in the middle of a sentence as the headset goes on: it is heard out.
+  const said = s.speak(ctx.createBuffer(1, 48000, 24000) as unknown as AudioBuffer, 200, 204)
+  const sentence = ctx.of(FakeBufferSource).at(-1)!
+  s.setWorn(true)
+  run(120)
+  assert.ok(s.speakers === 6 && s.speaking && sixOf(s) === six, 'not under a sentence')
+  sentence.onended!()
+  await said.ended
+  s.onSound = (e) => events.push(e)
+  run(5)
+  assert.equal(s.speakers, 6, 'not before the city is silent')
+  const calls = ctx.calls.length
+  run(20)
+  assert.equal(s.speakers, 2)
+  assert.notEqual(sixOf(s), six)
+  joins(six.exit, [], 'the old one is off the output')
+  for (const src of played) assert.ok(src.stopped >= 0, 'and everything in it stopped')
+  const out = ctx.destination as FakeOutput
+  assert.equal(out.channelCount, 2)
+  assert.ok(ctx.of(FakePanner).some((p) => p.panningModel === 'HRTF') && s.status().hrtf, 'filtered as a head filters')
+  assert.equal(worksOf(s), works, 'what was worked out for the sky and the rooms is not worked out again')
+  assert.deepEqual(ctx.calls.slice(calls), [], 'the output itself went on')
+  run(60)
+  const l = ctx.listener as ParamListener
+  near(l.positionX.target, 200, 1e-6); near(l.positionZ.target, 205, 1e-6)
+  assert.ok(voiceOf(s, 0) && voiceUp(s, 1), 'the car and the train are back')
+  const p = peersOf(s).peers.get(1)!
+  assert.ok(p.live && p.pan.node instanceof FakePanner)
+  joins(source, [p.gain], 'the friend talks through the new one alone')
+  peer.place(220, 205)
+  near(p.pan.node.positionX.target, 220, 1e-6)
+  assert.ok(events.every((e) => e.kind !== 'peer' || e.phase !== 'stop'), 'and never left')
+  // Off again: six speakers, the same way.
+  s.setWorn(false)
+  run(40)
+  assert.equal(s.speakers, 6)
+  assert.equal(out.channelCount, 6)
+  run(60)
+  near(l.positionX.target, 0, 1e-6); near(l.forwardZ.target, -1, 1e-6)
+  assert.equal(s.probe().failure, '')
+  peer.detach()
+  assert.equal(peersOf(s).peers.size, 0)
+  s.dispose()
+}))
+
+test('worn on a head: a phone in a viewer plays for the ears, not for its own little speaker, and is a phone again afterwards', withFakes(() => {
+  const s = new Soundscape({ small: true })
+  s.setGrade('light')
+  s.unlock()
+  const ctx = ctxOf(), run = (n: number) => { for (let i = 0; i < n; i++) tick(s, frame()) }
+  const now = () => { const g = s as unknown as { graph: { voices: { pan: { node: FakePanner } }[] } }; return [nearOf(s).gain.value, g.graph.voices[0].pan.node.panningModel, s.graded] }
+  assert.deepEqual(now(), [LEVEL.small.near, 'equalpower', 'light'])
+  run(30)
+  s.setWorn(true)
+  run(30)
+  assert.deepEqual(now(), [1, 'HRTF', 'light'])
+  s.setWorn(false)
+  run(30)
+  assert.deepEqual(now(), [LEVEL.small.near, 'equalpower', 'light'])
+  assert.equal(s.small, true, 'what the device is does not change')
+  // Put on before there was any sound, it is right from the start.
+  const before = new Soundscape({ small: true })
+  before.setWorn(true)
+  before.unlock()
+  const g = before as unknown as { graph: unknown }, first = g.graph
+  for (let i = 0; i < 60; i++) tick(before, frame())
+  assert.equal(nearOf(before).gain.value, 1)
+  assert.equal(g.graph, first)
+  assert.equal(ctx.state, 'running')
+  s.dispose(); before.dispose()
+}))
+
 // ---------------------------------------------------------------------------- six speakers
 
 /** A sound's place on a surround output (audio.ts Spatial): what a source joins, the six channels out, a gain a speaker. */
@@ -3447,7 +3963,7 @@ const sharesOf = (pan: unknown): number[] => ringOf(pan).shares.map((k) => (k ? 
 interface SixView {
   six: boolean; exit: FakeNode; limiter: FakeCompressor; bus: FakeNode
   voices: { pan: unknown; tail: unknown; echoes: { pan: unknown }[] | null }[]
-  beds: { pan: unknown }[]; air: { pan: unknown }[]; tonePan: unknown; cues: { pan: unknown }[]; speech: { pan: unknown }
+  beds: { pan: unknown }[]; air: { pan: unknown }[]; sky: { pan: unknown }[]; tonePan: unknown; cues: { pan: unknown }[]; speech: { pan: unknown }
 }
 const sixOf = (s: Soundscape) => (s as unknown as { graph: SixView }).graph
 /** Where what is said to the operator joins: past the cabin, the leveller and the city's stepping aside. */
@@ -3474,7 +3990,7 @@ test('an output with six channels is driven as six speakers: every sound a share
   assert.equal(output.channelInterpretation, 'speakers')
 
   // Every sound's place: one channel in, a gain a ring speaker, each into its own channel of six, born silent.
-  const places = [...g.voices.flatMap((v) => [v.pan, v.tail, ...v.echoes!.map((e) => e.pan)]), ...g.beds.map((b) => b.pan), ...g.air.map((a) => a.pan), g.tonePan, ...g.cues.map((c) => c.pan), g.speech.pan]
+  const places = [...g.voices.flatMap((v) => [v.pan, v.tail, ...v.echoes!.map((e) => e.pan)]), ...g.beds.map((b) => b.pan), ...g.air.map((a) => a.pan), ...g.sky.map((v) => v.pan), g.tonePan, ...g.cues.map((c) => c.pan), g.speech.pan]
   assert.equal(places.length, pannersOf(VOICE.count, MURMUR.sources) + VOICE.count * 2, 'as many places as the two-channel graph has panners')
   for (const p of places) {
     const r = ringOf(p)
@@ -3500,7 +4016,7 @@ test('an output with six channels is driven as six speakers: every sound a share
   }
   // A car's places join the city when a voice takes a car; the rest are there from the start.
   tick(s, frame({ cars: Array.from({ length: VOICE.count }, (_, i) => car(200, 210 + i, 8)) }))
-  for (const p of places) assert.ok(reachesDestination(ctx, ringOf(p).out))
+  for (const p of places) assert.equal(reachesDestination(ctx, ringOf(p).out), !g.sky.some((v) => v.pan === p), 'but for a sky with nothing in it')
 
   // The way out. The master is six channels whatever joins it: the chime, which has no place, is the centre's.
   const master = ctx.of(FakeGain).find((n) => n.gain === graphOf(s).master.param)!
