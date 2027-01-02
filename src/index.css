@@ -71,6 +71,23 @@ html[data-contrast='high'] .noir-titlebar {
 :root {
   --ui-zoom: 1;
 }
+/* The web copy's line asking for Sloane's model (07_Execute_Actions/ModelAskBar.tsx publishes its foot as
+   --ask-bottom in window pixels while it shows): what stands at the top makes way for it, and every place reads these
+   three, so they agree without a word between them. --ask-floor is 0.5 rem under the line's foot in the zoom's rem
+   (0.5 rem while no line shows). --frame-top is the compact HUD's frame on a phone held upright (Hud.tsx
+   FRAME_UPRIGHT): under the line where the screen above the touch buttons, less the on-screen keys, holds the line,
+   the HUD's 7.5 rem and 12 rem of Sloane's card; else at the top inset, under the line, which is answered in one tap
+   (the step is 0 while it holds, else the screen's height). The buttons' top it reads is latched at its highest,
+   counting the room Enter car takes before it shows (--touch-top-peak, 04_Connect_Hardware/TouchControls.tsx), so
+   the frame never jumps as Enter car comes and goes.
+   --under-map is under that frame's minimap and never above the line's foot: Sloane's chip and card and the
+   conversation's panel start there (Concierge.tsx, TalkLayer.tsx). Custom properties carry the expression, not its
+   value: each place works it out in its own zoom, as it did when it was written out in each. */
+:root {
+  --ask-floor: calc(calc(var(--ask-bottom, 0px) / var(--ui-zoom, 1)) + 0.5rem);
+  --frame-top: max(max(0.75rem, env(safe-area-inset-top)), calc(var(--ask-floor) - clamp(0px, calc((var(--ask-floor) + 19.5rem - calc(calc(calc(100dvh - var(--keys-height, 0px)) / var(--ui-zoom, 1)) - calc(var(--touch-top-peak, var(--touch-top, 0px)) / var(--ui-zoom, 1)))) * 10000), 100vh)));
+  --under-map: max(calc(var(--frame-top) + 7.5rem), var(--ask-floor));
+}
 .ui-zoom {
   zoom: var(--ui-zoom);
 }

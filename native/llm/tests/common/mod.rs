@@ -67,6 +67,11 @@ pub fn req(id: u32, messages: Vec<Message>, max_tokens: u32) -> GenRequest {
     GenRequest { id, messages, max_tokens, think: false }
 }
 
+/// A request that asks a model with a thinking mode to think first (the page never sends one today).
+pub fn req_thinking(id: u32, messages: Vec<Message>, max_tokens: u32) -> GenRequest {
+    GenRequest { think: true, ..req(id, messages, max_tokens) }
+}
+
 /// The events an answer streamed, in order, and how it ended.
 pub fn ask(engine: &Engine, request: GenRequest) -> (Vec<RunEvent>, Answer) {
     let events = Arc::new(Mutex::new(Vec::new()));

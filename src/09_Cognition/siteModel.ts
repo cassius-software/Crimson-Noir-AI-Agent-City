@@ -49,36 +49,39 @@ export interface SiteModelPin {
 }
 
 /**
- * Qwen2.5 0.5B Instruct at Q4_K_M, as quantized with an importance matrix by bartowski from Qwen's own weights
- * (Apache-2.0, Copyright 2024 Alibaba Cloud; third_party/qwen2.5-0.5b-instruct/ holds the licence and the notice).
- * About 0.4 GB: small enough for a phone's in-page limit (inPagePlan.ts) and to run on a processor alone. Its byte
- * count and hash equal the SHA256SUMS line beside the notice (siteModel.test.ts).
+ * Qwen3.5 0.8B at Q4_K_M, as quantized by bartowski from Qwen's own weights (Apache-2.0, Copyright 2026 Alibaba
+ * Cloud; third_party/qwen3.5-0.8b/ holds the licence and the notice): the model ladder's smallest rung (modelLadder.ts
+ * q0.8b; siteLadder.test.ts holds this pin equal to it). About 0.6 GB: small enough for a phone's in-page limit
+ * (inPagePlan.ts) where the phone reports 2 GB of memory or more or does not say (one that reports 1 GB is refused it,
+ * siteLadder.test.ts), and to run on a processor alone. Its byte count and hash equal the SHA256SUMS line beside the
+ * notice (siteModel.test.ts).
  */
 export const SITE_MODEL: SiteModelPin = Object.freeze({
-  file: 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf',
-  bytes: 397_808_192,
-  sha256: '6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653',
-  repo: 'bartowski/Qwen2.5-0.5B-Instruct-GGUF',
-  revision: '41ba88dbac95fed2528c92514c131d73eb5a174b',
-  title: 'Qwen2.5 0.5B Instruct',
+  file: 'Qwen_Qwen3.5-0.8B-Q4_K_M.gguf',
+  bytes: 579_615_840,
+  sha256: 'fb044e93939a70469c905781334f5de1e6c8b608ced6cbc8c9249bd4127d9526',
+  repo: 'bartowski/Qwen_Qwen3.5-0.8B-GGUF',
+  revision: 'f36b1ea49a332ede8fe5f389bbf5b3575ef71f48',
+  title: 'Qwen3.5 0.8B',
 })
 
 /**
- * Qwen2.5 1.5B Instruct at Q4_K_M, the same quantization by bartowski of Qwen's own weights (Apache-2.0, Copyright
- * 2024 Alibaba Cloud; third_party/qwen2.5-1.5b-instruct/ holds the licence and the notice): the model the Windows app's
- * installer carries beside the app (src-tauri/tauri.model.conf.json, src-tauri/src/model.rs) and the NixOS package's
- * launcher serves beside the page (tools/nix/model.nix, tools/web/launch.mjs), which the page copies into its own
- * storage once the city is on screen, as the web copy gets SITE_MODEL. About 0.9 GB: a desktop's in-page limits take
- * it (inPagePlan.ts), and it answers better than the 0.5B. Its byte count and hash equal the SHA256SUMS line beside its
- * notice, and src-tauri/src/model_file.rs and tools/nix/model.nix name the same file and size (siteModel.test.ts).
+ * Qwen3.5 2B at Q4_K_M, the same quantization by bartowski of Qwen's own weights (Apache-2.0, Copyright 2026 Alibaba
+ * Cloud; third_party/qwen3.5-2b/ holds the licence and the notice): the ladder's next rung (modelLadder.ts q2b;
+ * siteLadder.test.ts holds this pin equal to it), and the model the Windows app's installer carries beside the app
+ * (src-tauri/tauri.model.conf.json, src-tauri/src/model.rs) and the NixOS package's launcher serves beside the page
+ * (tools/nix/model.nix, tools/web/launch.mjs), which the page copies into its own storage once the city is on screen,
+ * as the web copy gets SITE_MODEL. About 1.4 GB: a desktop's in-page limits take it (inPagePlan.ts), and it is the
+ * bigger of the two. Its byte count and hash equal the SHA256SUMS line beside its notice, and
+ * src-tauri/src/model_file.rs and tools/nix/model.nix name the same file and size (siteModel.test.ts).
  */
 export const APP_MODEL: SiteModelPin = Object.freeze({
-  file: 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf',
-  bytes: 986_048_768,
-  sha256: '1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370',
-  repo: 'bartowski/Qwen2.5-1.5B-Instruct-GGUF',
-  revision: '9eadc66189c7641e1ddd226b8267a9119b2ce2d4',
-  title: 'Qwen2.5 1.5B Instruct',
+  file: 'Qwen_Qwen3.5-2B-Q4_K_M.gguf',
+  bytes: 1_396_198_496,
+  sha256: '57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8',
+  repo: 'bartowski/Qwen_Qwen3.5-2B-GGUF',
+  revision: '7d26695454df6de5fbcce2e58681e62dae06ce43',
+  title: 'Qwen3.5 2B',
 })
 
 /**
@@ -88,6 +91,46 @@ export const APP_MODEL: SiteModelPin = Object.freeze({
  * 127.0.0.1: launcherServes). The words a visitor reads follow it; the checks are the same.
  */
 export type SiteModelFrom = 'site' | 'app' | 'launcher'
+
+/** A model a source served or carried before its pin moved (RETIRED): its file's name, size, SHA-256 and plain name. */
+export interface RetiredPin {
+  readonly file: string
+  readonly bytes: number
+  readonly sha256: string
+  readonly title: string
+}
+
+/** The Windows app's and the NixOS launcher's former model: APP_MODEL as it stood before it moved to Qwen3.5 2B. */
+const RETIRED_APP: readonly RetiredPin[] = Object.freeze([
+  Object.freeze({ file: 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf', bytes: 986_048_768, sha256: '1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370', title: 'Qwen2.5 1.5B Instruct' }),
+])
+
+/**
+ * The pins each source used before its current one: the web copy's site served Qwen2.5 0.5B Instruct until SITE_MODEL
+ * moved to Qwen3.5 0.8B, and the Windows app and the NixOS launcher carried Qwen2.5 1.5B Instruct until APP_MODEL
+ * moved to Qwen3.5 2B (each the old pin's file, size and SHA-256 as they stood). A file kept in this page whose name
+ * and size are one of its source's former pins (formerOf) is the page's own copy of that model, not a file of the
+ * visitor's: the page's own start gets the current pin as it would for a fresh visitor (the start's record is the
+ * current pin's, siteAuto.ts createAutoRecord), and the former copy is forgotten only once the new one is kept and
+ * has loaded on this device (siteAuto.ts ownModel, keepReplacing and createLoadedMark, which App.tsx calls; a copy
+ * left beside the kept pin goes at the pin's load here or at a later start, tidyFormer, and never while this tab
+ * holds it or another tab of this build has it chosen or loaded, as its Web Locks tell). A file of another size
+ * under the same name is the visitor's own. The SHA-256s are the record of which files these were: nothing hashes a
+ * kept file again to tell, and the browser smoke's pinnedPage refuses a second copy of the current pin's SHA-256
+ * only.
+ */
+export const RETIRED: Readonly<Record<SiteModelFrom, readonly RetiredPin[]>> = Object.freeze({
+  site: Object.freeze([
+    Object.freeze({ file: 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf', bytes: 397_808_192, sha256: '6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653', title: 'Qwen2.5 0.5B Instruct' }),
+  ]),
+  app: RETIRED_APP,
+  launcher: RETIRED_APP,
+})
+
+/** The former pin in `retired` that the kept file `m` is (the same name and the same size in bytes), or null. */
+export function formerOf(m: { readonly name: string; readonly bytes: number }, retired: readonly RetiredPin[]): RetiredPin | null {
+  return retired.find((r) => r.file === m.name && r.bytes === m.bytes) ?? null
+}
 
 /** The word the NixOS launcher adds to the address when it serves a model beside the page (tools/web/launch.mjs
  *  serveModels): models=1. */
@@ -170,12 +213,15 @@ export type SiteFetch = (path: string, init: RequestInit) => Promise<Response>
 const MIB = 1024 * 1024
 
 /**
- * The plain sentence for a download that ended short of the model: whole megabytes while they differ, bytes once it
- * stopped inside the last megabyte, so a download that ended short never reads "379 of 379 MB".
+ * The plain sentence for a download that ended short of the model: whole megabytes while they differ, bytes once they
+ * would read the same, so a download that ended short never reads "552 of 552 MB". What arrived is counted down to
+ * whole megabytes and the model's size rounded, as the card's progress line counts them (Concierge.tsx gettingLine)
+ * and its size reads (App.tsx sizeText, "553 MB"): "of 553 MB" for the site's model, "of 1332 MB" for the app's.
  */
 const shortOf = (got: number, pin: SiteModelPin, from: SiteModelFrom = 'site', kept = false): string => {
-  const mb = (n: number): number => Math.floor(n / MIB)
-  const at = mb(got) < mb(pin.bytes) ? `${mb(got)} of ${mb(pin.bytes)} MB` : `${got.toLocaleString('en-US')} of ${pin.bytes.toLocaleString('en-US')} bytes`
+  const done = Math.floor(got / MIB)
+  const total = Math.round(pin.bytes / MIB)
+  const at = done < total ? `${done} of ${total} MB` : `${got.toLocaleString('en-US')} of ${pin.bytes.toLocaleString('en-US')} bytes`
   // `kept`: what arrived waits in a part the next try picks up, so that try asks only for the rest.
   return `${from === 'site' ? 'the download' : `the copy from ${sender(from)}`} stopped at ${at}: try again${kept && got > 0 ? `, and the next try asks ${sender(from)} only for the rest` : ''}`
 }
@@ -452,4 +498,11 @@ export interface SiteModelHost {
   readonly job: SiteJob
   /** Where the model comes from, for the card's words: this site (the default) or the app that carries it. */
   readonly from?: SiteModelFrom
+  /**
+   * Optional: the plain name of the model this source served or carried before (RETIRED) where its kept copy is the
+   * in-page model chosen or in use now (siteAuto.ts formerInUse), else null, and null too where this device cannot
+   * run the current pin at all (a tap could only fail); read from memory, asking nothing. Sloane's card then offers
+   * the current pin under her reply too (siteOffer.ts).
+   */
+  former?(): string | null
 }

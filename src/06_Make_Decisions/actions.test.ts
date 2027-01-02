@@ -8,7 +8,11 @@
  * with the verb's hint, a dial out of range is clamped and noted, the text is the answer with the line removed); every
  * verb's synonyms and values at both ends of their range; a clock reading never wraps; every sentence, done line and
  * hint passes the 14A screen, the card's content rules and has no exclamation mark; the four prompt lines name every
- * verb; the light ranges equal world.ts by its source text (world.ts itself is never imported: it needs the GPU);
+ * verb; the gate that says which asks are taught the line (asksForChange), over a table and over the questions the
+ * browser smoke's realmodel asks, and its time, linear up to the console's longest line however many greetings and
+ * names stand in front; whether an answer has words besides its ACTION line (hasWords, what the console's
+ * ask sets aside without), over a table; the light ranges equal world.ts by its source text (world.ts itself is never
+ * imported: it needs the GPU);
  * `perform` makes exactly one facade call per verb (one setMode per car not driven, 64 at most) and reaches rain mode
  * and the sound only through the city knobs; the `act list` rows; and the scripted provider's line over the prompts
  * the browser smoke types.
@@ -23,7 +27,7 @@ import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { LITE_TIER, TIERS } from '../05_Observe_Environment/governor.ts'
 import type { ScriptApi } from '../07_Execute_Actions/operator.ts'
 import {
-  ACTION_RULES, catalogueLines, HINTS, LIGHT_RANGE, MAX_CAR_SENDS, MORE_THAN_ONE, NOT_ALONE, parseAction, perform, scriptedAction, sentence, VERBS,
+  ACTION_RULES, actionCut, asksForChange, catalogueLines, hasWords, HINTS, LIGHT_RANGE, MAX_CAR_SENDS, MORE_THAN_ONE, NOT_ALONE, parseAction, perform, scriptedAction, sentence, VERBS,
   type Action, type CityKnobs, type Parsed,
 } from './actions.ts'
 import { TIMES } from './intent.ts'
@@ -324,23 +328,193 @@ test('content sweep: every sentence, done line, hint, row and prompt line passes
   assert.deepEqual(new Set(sentences).size, sentences.length, 'every value its own sentence')
 })
 
-test('the four prompt lines: the example stands alone and parses, every verb is named, nothing in them is refused by the screen or carries an exclamation mark', () => {
+test('the four prompt lines: the list first, words first, the fixed example alone and parsed, no none form; every verb and time named, nothing refused by the screen or carrying an exclamation mark', () => {
   assert.equal(ACTION_RULES.length, 4)
   assert.ok(Object.isFrozen(ACTION_RULES))
-  assert.equal(ACTION_RULES[1], 'ACTION: time 20:00')
-  assert.equal(canonical(ACTION_RULES[1]), 'time 20:00')
-  assert.match(ACTION_RULES[0], /^City actions: /)
-  assert.match(ACTION_RULES[0], /exactly like this example:$/)
-  for (const verb of VERBS) assert.match(ACTION_RULES[2], new RegExp(`\\b${verb}\\b`), verb)
-  for (const [, name] of TIMES) assert.ok(ACTION_RULES[2].includes(name), name)
-  assert.match(ACTION_RULES[3], /ACTION: none also means none/)
+  assert.equal(ACTION_RULES[2], 'ACTION: time 20:00')
+  assert.equal(canonical(ACTION_RULES[2]), 'time 20:00')
+  assert.match(ACTION_RULES[0], /^City actions: you may ask the operator for one change to the city, from this list: time HH:MM /)
+  for (const verb of VERBS) assert.match(ACTION_RULES[0], new RegExp(`\\b${verb}\\b`), verb)
+  for (const [, name] of TIMES) assert.ok(ACTION_RULES[0].includes(name), name)
+  assert.equal(ACTION_RULES[1], 'Answer in words first, then put the one action alone on the last line, exactly like this example:')
+  assert.match(ACTION_RULES[1], /exactly like this example:$/)
+  assert.match(ACTION_RULES[3], /never without words before it/)
   assert.match(ACTION_RULES[3], /never say that it happened\.$/)
   for (const line of ACTION_RULES) {
     assert.equal(screen(line).admissible, true, line)
     assert.doesNotMatch(line, /!/, line)
     assert.doesNotMatch(line, /\n/, line)
+    // No line offers a line that says nothing as an answer (the parser still reads `ACTION: none` as nothing).
+    assert.doesNotMatch(line, /ACTION:\s*none/i, line)
   }
-  assert.equal(parseAction(ACTION_RULES.join('\n')).kind, 'proposed', 'the whole rule text has one line standing alone (the example)')
+  // Only the example is a line: the list, the words-first line and the limits are prose to the parser.
+  for (const line of [ACTION_RULES[0], ACTION_RULES[1], ACTION_RULES[3]]) assert.equal(actionCut(line), -1, line)
+  const whole = parseAction(ACTION_RULES.join('\n'))
+  assert.equal(whole.kind, 'proposed', 'the whole rule text has one line standing alone (the example)')
+  assert.equal(whole.kind === 'proposed' ? whole.line : '', 'ACTION: time 20:00')
+  assert.equal(parseAction('ok\nACTION: none').kind, 'none', 'the none form is still read as nothing')
+})
+
+test('asksForChange: an ask that reads as a request for a change, and not a question or a request for words; the classifier alone reads two of CI\'s questions as a time', () => {
+  const change = [
+    'make it night', 'Make it night, please.', 'make it noon', 'make it golden hour', 'thin the crowd', 'lowest quality please', 'rain on',
+    'rain on please', 'turn rain mode on', 'make it rain', 'night', 'It is too dark here', 'can you make it brighter?', 'more haze please',
+    'turn up the exposure', 'mute', 'too loud', 'park the cars', 'Could you stop the traffic?', 'set the clock to 21:30', 'fewer people please',
+    'hello, make it night',
+  ]
+  const words = [
+    'Say hello to the city in one short sentence.', 'Name one colour you can see in the city at night, in a few words.',
+    'What is 17 plus 25? Answer with the number.', 'Say good evening in one short sentence.', 'hi', 'Good evening', 'what time is it?',
+    'Is it raining?', 'Tell me about the night sky', 'Describe the evening light', 'Can you see the cars from here?', 'why is it so laggy?',
+    'how does grip work?', '',
+  ]
+  assert.equal(change.length, 22)
+  assert.equal(words.length, 14)
+  for (const prompt of change) assert.equal(asksForChange(prompt), true, prompt)
+  for (const prompt of words) assert.equal(asksForChange(prompt), false, prompt)
+  // The prompts the browser smoke's actions scenario types, to the scripted provider: each one is taught and read.
+  for (const prompt of ['make it night', 'make it noon', 'thin the crowd', 'lowest quality please', 'make it golden hour']) assert.equal(asksForChange(prompt), true, prompt)
+  // Why the classifier alone cannot be the gate: it reads these questions as a time, and the script would propose it.
+  assert.equal(scriptedAction('Say good evening in one short sentence.'), 'ACTION: time 20:00')
+  assert.equal(scriptedAction('Name one colour you can see in the city at night, in a few words.'), 'ACTION: time 22:00')
+  // Questions that open with will it, or with when or where as a question (followed by a verb such as is, has,
+  // might or won't, or when's, when'll, where'd and the like, or a clause with no comma, or one whose comma leads to
+  // a question, to nothing, to the name it is put to or to other words that end the line with a question mark, a
+  // comma of the question's own among them), after a clause opened by whenever, if, at, after or another lead and its
+  // comma, after a greeting (hi, hello, hey, good morning, afternoon, evening, night or day, or morning, afternoon or
+  // evening alone, with a space, comma, full stop or `!` after it), a name, a comma and a space, or quote marks at
+  // the start (straight, curly, low, angle, corner): never taught the line.
+  const questions = [
+    'When does the crowd thin out?', 'When is sunset?', 'When will it be night?', 'Where\'s the sun?', 'Where’s the rain?',
+    'Where are the cars going?', 'Will it rain tonight?', 'Will the crowd thin out?', 'Will there be rain?',
+    'Good evening! What time is it?', 'Good evening, what time is it?', 'Good afternoon, what are you working on?',
+    'Morning, how is the build going?', 'Morning, can you tell me the time?', 'Good night, what is the weather like?',
+    'Evening, what time is it?', 'Sloane, is it raining?', 'Hey Sloane, what time is it?', 'Agent 72, what time is it?',
+    'Good evening agent 72, what time is it?', '"Is it raining?"',
+    'When\'s sunset?', 'Whens the rain due?', 'Wheres the rain?', 'Where were the cars going?', 'When would it be night?',
+    'Hi 5, what time is it?', 'Hi,. what time is it?', 'Say, make it night',
+    'When exactly is sunset?', 'When  is sunset?', 'When\'ll it be night?', 'When might it rain?',
+    'When doesn\'t the crowd thin out?', 'When won\'t it rain?', 'When could it be night?', 'Where has the sun gone?',
+    'Where have the cars gone?', 'Where\'d the cars go?', 'Where\'re the cars?', 'Where else is it raining?',
+    'Where in the city is it raining?', 'Where on the map are the cars parked?', 'Where am I?',
+    'When it rains, where do the people go?', 'When the sun sets, what colour is the sky?',
+    'When it rains, do the cars park?', 'Where the crowd is thickest, how many cars are there?',
+    'When is sunset, Sloane?', 'When, exactly, is sunset?', 'When it rains, Sloane?', 'Sloane, when is sunset?',
+    '“Is it raining?”', '«Is it raining?»', '„Is it raining?“', '「Is it raining?」', 'When it rains,',
+    'Where exactly do the cars park, near the river?', 'When exactly does the rain stop, tonight or tomorrow?',
+    'Where exactly is the rain heaviest, north or south?', 'When, after sunset, does the crowd thin out?',
+    'Where, in the city, do the cars park?', 'When it rains, the crowd thins, right?',
+    'When it rains, if the cars park, where do people go?', 'When it rains, any cars left driving?',
+    'When it rains, could it be night?', 'Whenever it rains, where do the people go?',
+    'Whenever it rains, why do the cars park?', 'If it rains, where do the people go?',
+    'At night, where do the people go?', 'After sunset, what happens to the cars?',
+  ]
+  for (const prompt of questions) assert.equal(asksForChange(prompt), false, prompt)
+  // A name, a greeting or a quote mark in front of a request leaves it a request; so does a clause and its comma
+  // (a when- or where-clause, or one opened by whenever, if, at or another lead), and so does a lead with no comma.
+  // After a clause's comma a request that opens with please, could you, make, park and the like stays one with a
+  // question mark at the end.
+  for (const prompt of [
+    'Agent 72, make it night', 'Hey Sloane, make it night', 'Good evening! Make it night.', 'Rain, please', 'Morning!', '"Make it night"',
+    'Will you make it night?', 'Evening light please', 'When you can, turn the rain on', 'When you are ready, make it night',
+    'When it gets dark, turn the sound off', 'Where the crowd is, make it rain',
+    'When you get a chance, make it rain', 'Where possible, lower the quality', 'When it\'s dark, turn the sound off',
+    'When the clock hits ten, make it rain', 'When you can, Sloane, make it night', 'Whenever you can, make it night',
+    '“Make it rain”', 'If it rains, park the cars', 'If possible make it night', 'At night, make it rain',
+    'When you can, could you turn the rain on?', 'If it rains, park the cars?', 'When it gets dark, more haze please',
+  ]) {
+    assert.equal(asksForChange(prompt), true, prompt)
+  }
+  // It reads words, so it can misread, pinned as it reads today: an ask that only names the night or the sun is
+  // taught the line (a proposal still waits for the operator's OK), and so is a question that opens with could, can
+  // or might it, which reads as a request as often; a request shaped as a question is not, nor is a request after a
+  // when- or where-clause with no comma, nor one after a clause's comma that ends with a question mark and opens with
+  // no word a request opens with.
+  for (const prompt of ['Good night, agent', 'Design a sun shader', 'Could it be night already?']) {
+    assert.equal(asksForChange(prompt), true, prompt)
+  }
+  for (const prompt of [
+    'Is it possible to make it night?', 'how about rain?', 'When you can make it rain',
+    'When it rains, maybe park the cars?',
+  ]) {
+    assert.equal(asksForChange(prompt), false, prompt)
+  }
+  // Only the first line is read; a curly apostrophe reads as a straight one; pure and deterministic.
+  assert.equal(asksForChange('make it night\nwhat time is it?'), true)
+  assert.equal(asksForChange('what time is it?\nmake it night'), false)
+  assert.equal(asksForChange('what’s the time'), false)
+  assert.equal(asksForChange('make it night'), asksForChange('make it night'))
+})
+
+test('asksForChange runs in linear time: any run of greetings, fillers and names in front of an ask, up to the console\'s 8,192 characters, is read well within 250 ms', () => {
+  // The console's longest line (Terminal.tsx MAX_CHARS), and a bound no linear read of it comes near on a slow
+  // runner: a gate that tried every way of splitting the front into greetings and names doubled its time with each
+  // one, and took seconds at 25 of them and hours at 35.
+  const MAX_CHARS = 8192
+  const BOUND_MS = 250
+  const fronts = [
+    'please, ', 'ok, ', 'hi, ', 'hey, ', 'so, ', 'morning, ', 'um, ', 'Agent 7, ', 'Sloane, ', 'good evening! ', 'hi 5, ',
+    'please, ok, Agent 7, hi, Sloane, good evening! um, ', 'hey Sloane, so, Agent 72, morning, ',
+    // when- and where-clauses, and clauses opened by another lead, each read past its comma
+    'when, ', 'When it rains, ', 'where, when, ', 'Sloane, when it rains, ', 'If it rains, ', 'at night, ',
+    'whenever, ', 'after sunset, when it rains, ',
+  ]
+  const tails: readonly (readonly [string, boolean | null])[] = [['make it rain', true], ['what time is it?', false], ['the city is quiet', null]]
+  for (const front of fronts) {
+    for (const [tail, verdict] of tails) {
+      const most = Math.floor((MAX_CHARS - tail.length) / front.length)
+      // One more each time while a doubling time would still be short (so a gate that doubles fails here, in about
+      // a second, and does not hang the run), then doubling, and the longest that fits last.
+      const counts = new Set<number>()
+      for (let n = 0; n <= Math.min(most, 40); n++) counts.add(n)
+      for (let n = 64; n < most; n *= 2) counts.add(n)
+      counts.add(most)
+      for (const n of counts) {
+        const prompt = front.repeat(n) + tail
+        assert.ok(prompt.length <= MAX_CHARS)
+        const began = performance.now()
+        const said = asksForChange(prompt)
+        const ms = performance.now() - began
+        assert.ok(ms < BOUND_MS, `${JSON.stringify(front)} × ${n} + ${JSON.stringify(tail)}: ${ms.toFixed(0)} ms`)
+        if (verdict !== null) assert.equal(said, verdict, `${JSON.stringify(front)} × ${n} + ${JSON.stringify(tail)}`)
+      }
+    }
+  }
+  // A clause with no comma is the question itself, read once to the end of the line however long it is.
+  for (const front of ['when ', 'where when ', 'When it rains and ']) {
+    const prompt = front.repeat(Math.floor((MAX_CHARS - 12) / front.length)) + 'make it rain'
+    const began = performance.now()
+    assert.equal(asksForChange(prompt), false, front)
+    assert.ok(performance.now() - began < BOUND_MS, front)
+  }
+})
+
+test('source pin against the browser smoke: realmodel\'s four questions for words are never taught the line, and its change question is', () => {
+  const smoke = readFileSync(new URL('../../tools/browser/smoke.mjs', import.meta.url), 'utf8')
+  const block = /\nconst REAL_ASKS = Object\.freeze\(\{\n((?: {2}\w+: '[^'\n]*',\n)+)\}\)\n/.exec(smoke)
+  assert.ok(block, 'smoke.mjs has its REAL_ASKS')
+  const asks = Object.fromEntries([...block[1].matchAll(/ {2}(\w+): '([^'\n]*)',\n/g)].map((m) => [m[1], m[2]]))
+  assert.deepEqual(Object.keys(asks), ['first', 'second', 'think', 'phone', 'change'])
+  for (const ask of ['first', 'second', 'think', 'phone']) assert.equal(asksForChange(asks[ask]), false, `${ask}: ${asks[ask]}`)
+  assert.equal(asksForChange(asks.change), true, `change: ${asks.change}`)
+})
+
+test('hasWords: a letter or a digit on some line once the ACTION lines are taken out and a list number or mark cut from its start; the rule the console\'s ask sets an answer aside by', () => {
+  const rows: readonly (readonly [string, boolean])[] = [
+    // In words: a letter or a digit anywhere outside a line the parser takes out, in any script.
+    ['Good evening.', true], ['42', true], ['17 plus 25 equals 42.', true], ['ok\nACTION: time 22:00', true],
+    ['ACTION: time 22:00\nok', true], ['Done. ACTION: time 22:00', true], ['1. Hello', true], ['- red', true],
+    ['**Hi**', true], ['Bonsoir', true], ['こんばんは', true], ['٤٢', true], ['ACTION', true], ['GREETING: hello', true],
+    ['The best course of action: wait.', true], ['1 .', true],
+    // No words: nothing, white space, marks, a list number or list mark alone, or only ACTION lines however dressed.
+    ['', false], ['   \n\t', false], ['1.', false], ['2)', false], ['**', false], ['...', false], ['- * •', false],
+    ['> #', false], ['ACTION: greeting 0', false], ['\nACTION: none', false], ['ACTION: time 22:00', false],
+    ['**ACTION:** time 22:00', false], ['1. ACTION: rain on', false], ['City action: crowd 50', false],
+    ['ACTION time 22:00', false], ['ACTION:', false], ['1.\n**\nACTION: time 20:00', false],
+  ]
+  for (const [text, words] of rows) assert.equal(hasWords(text), words, JSON.stringify(text))
+  // Pure and total, as the parser is.
+  for (const v of [undefined, null, 42] as unknown as string[]) assert.equal(typeof hasWords(v), 'boolean')
 })
 
 test('source pin against world.ts: the light ranges mirrored here equal LIGHT_TUNE_RANGE by its source text, and world.ts is never imported', () => {

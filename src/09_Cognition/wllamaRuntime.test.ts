@@ -32,6 +32,7 @@ import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import type { ChatChunk, ChatOptions, LoadOptions } from './inPage.ts'
 import { probe } from './inPageCaps.ts'
+import { THINK_BUDGET_MESSAGE } from './inPagePlan.ts'
 import { CognitionError } from './localCompute.ts'
 import { createWllamaRuntime, EXIT_MS, LOG_LINES, STOP_MS, wasmBlobUrl, type WllamaChatParams, type WllamaInstance, type WllamaLib, type WllamaLoadParams, type WllamaLogger, type WllamaStorage } from './wllamaRuntime.ts'
 
@@ -246,7 +247,7 @@ function setup() {
   return { world, runtime, calls }
 }
 
-const loadOptions = (o: Partial<LoadOptions> = {}): LoadOptions => ({ ctx: 512, threads: 1, gpu: false, warmup: false, signal: new AbortController().signal, startMs: 5_000, loadMs: 10_000, ...o })
+const loadOptions = (o: Partial<LoadOptions> = {}): LoadOptions => ({ ctx: 512, threads: 1, gpu: false, warmup: false, thinkBudget: 8, signal: new AbortController().signal, startMs: 5_000, loadMs: 10_000, ...o })
 const MODEL = [new File([new Uint8Array(64).fill(7)], 'tiny-a.gguf')]
 
 function chatOptions(o: Partial<ChatOptions> = {}): ChatOptions & { got: ChatChunk[] } {
@@ -344,7 +345,7 @@ test('a damaged runtime module fails the load as server before any wllama is mad
 test('a load makes a fresh wllama with a cache that keeps nothing, switches its compatibility build off first, and hands it the placement and the files in order', SETTLES, async () => {
   const { world, runtime, calls } = setup()
   const files = [new File([new Uint8Array(10)], 'm-00002-of-00002.gguf'), new File([new Uint8Array(10)], 'm-00001-of-00002.gguf')]
-  const r = await runtime.load(files, loadOptions({ ctx: 4096, threads: 2 }))
+  const r = await runtime.load(files, loadOptions({ ctx: 4096, threads: 2, thinkBudget: 256 }))
   assert.equal(r.gpu, false)
   assert.ok(r.ms >= 0)
   assert.equal(runtime.loaded(), true)
@@ -363,9 +364,13 @@ test('a load makes a fresh wllama with a cache that keeps nothing, switches its 
   assert.deepEqual(await backend.list(), [])
   assert.equal(await backend.delete('k'), undefined)
   await assert.rejects(backend.write('k', new Blob(['x']).stream()), /keeps no files/)
-  // The placement, as wllama's load options: one sequence, unified KV, jinja, no reasoning at load, the processor.
+  // The placement, as wllama's load options: one sequence, unified KV, jinja, no reasoning at load, the processor,
+  // and the thinking budget with the words that close a block at it (llama.cpp's reasoning budget).
   const { blobs, params } = w.loads[0]
-  assert.deepEqual(params, { n_ctx: 4096, n_threads: 2, n_gpu_layers: 0, n_parallel: 1, kv_unified: true, jinja: true, warmup: false, log_level: 2 })
+  assert.deepEqual(params, {
+    n_ctx: 4096, n_threads: 2, n_gpu_layers: 0, n_parallel: 1, kv_unified: true, jinja: true, warmup: false, log_level: 2,
+    reasoning_budget_tokens: 256, reasoning_budget_message: THINK_BUDGET_MESSAGE,
+  })
   assert.ok(!('reasoning' in params))
   assert.equal(blobs.length, 2)
   assert.ok(blobs[0] === files[0] && blobs[1] === files[1], 'the files in the order given')
@@ -374,7 +379,10 @@ test('a load makes a fresh wllama with a cache that keeps nothing, switches its 
 
   // Batch sizes when the placement has them; the GPU by leaving n_gpu_layers out (wllama's default offloads every layer).
   await runtime.load(MODEL, loadOptions({ gpu: true, batch: 256, ubatch: 128, warmup: true }))
-  assert.deepEqual(world.made[1].loads[0].params, { n_ctx: 512, n_threads: 1, n_batch: 256, n_ubatch: 128, n_parallel: 1, kv_unified: true, jinja: true, warmup: true, log_level: 2 })
+  assert.deepEqual(world.made[1].loads[0].params, {
+    n_ctx: 512, n_threads: 1, n_batch: 256, n_ubatch: 128, n_parallel: 1, kv_unified: true, jinja: true, warmup: true, log_level: 2,
+    reasoning_budget_tokens: 8, reasoning_budget_message: THINK_BUDGET_MESSAGE,
+  })
   assert.deepEqual(calls, { lib: 1, wasm: 1 }, 'the module is imported and the runtime prepared once')
   assert.deepEqual(world.events.slice(3), ['exit #1', 'new #2', 'setCompat null #2', 'load #2'], 'the first instance goes before the second is made')
 })

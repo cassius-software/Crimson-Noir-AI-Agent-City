@@ -10,6 +10,7 @@
  * from under a thumb about to tap it. So that choice reads the highest foot seen since the window took its size:
  * once the chips have needed the room, the layout keeps it until the window changes size (a rotation, a new
  * viewport), when the latch lets go and starts again from the foot of that moment. Pure: a function a Node test runs.
+ * The touch buttons' top is latched the same way (04_Connect_Hardware/TouchControls.tsx, --touch-top-peak).
  * What breaks if it is removed? Sloane's chip and the walk's card jump between their two places with the captions.
  */
 

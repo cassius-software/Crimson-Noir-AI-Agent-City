@@ -42,10 +42,10 @@ import { fileURLToPath } from 'node:url'
 import { APP_MODEL, SITE_DIR, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-/** The site's model's licence and notice (third_party/qwen2.5-0.5b-instruct/), served beside it. */
-export const LICENCE_DIR = join(ROOT, 'third_party', 'qwen2.5-0.5b-instruct')
-/** The app's model's licence and notice (third_party/qwen2.5-1.5b-instruct/), carried beside it. */
-export const APP_LICENCE_DIR = join(ROOT, 'third_party', 'qwen2.5-1.5b-instruct')
+/** The site's model's licence and notice (third_party/qwen3.5-0.8b/), served beside it. */
+export const LICENCE_DIR = join(ROOT, 'third_party', 'qwen3.5-0.8b')
+/** The app's model's licence and notice (third_party/qwen3.5-2b/), carried beside it. */
+export const APP_LICENCE_DIR = join(ROOT, 'third_party', 'qwen3.5-2b')
 export const LICENCE_FILES = Object.freeze(['LICENSE', 'NOTICE'])
 /** The desktop app's folder, whose models/ the installer config bundles (src-tauri/tauri.model.conf.json). */
 export const APP_OUT = join(ROOT, 'src-tauri')

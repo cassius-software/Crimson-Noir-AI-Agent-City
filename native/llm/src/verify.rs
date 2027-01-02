@@ -323,11 +323,12 @@ mod tests {
         let parts = |name: &str| split_parts(Path::new("models").join(name).as_path());
         assert_eq!(parts("tiny-a-00001-of-00002.gguf"), Some(2));
         assert_eq!(parts("big-model-q4_k_m-00003-of-00004.gguf"), Some(4));
+        assert_eq!(parts("Qwen_Qwen3.5-122B-A10B-Q4_K_M-00001-of-00002.gguf"), Some(2), "the model ladder's split rung");
         assert_eq!(parts("m-00002-of-00002.gguf"), Some(2));
         // Look-alikes that llama.cpp loads as one file.
         assert_eq!(parts("m-00001-of-00001.gguf"), None, "one part is the whole model");
         assert_eq!(parts("tiny-a.gguf"), None);
-        assert_eq!(parts("Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"), None);
+        assert_eq!(parts("Qwen_Qwen3.5-0.8B-Q4_K_M.gguf"), None);
         assert_eq!(parts("m-0001-of-0002.gguf"), None, "four digits");
         assert_eq!(parts("m-00001-of-00002.bin"), None);
         assert_eq!(parts("m-00001-of-00002.gguf.part"), None);

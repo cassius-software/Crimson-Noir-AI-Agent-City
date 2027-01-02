@@ -959,7 +959,8 @@ test('what the runtime is handed: the shared system prompt and the prompt, its h
   assert.deepEqual(chat, { maxTokens: place.maxTokens, think: false, firstMs: FIRST_PIECE_MS, stallMs: STALL_MS })
   const { signal: loadSignal, ...load } = h.r.loads[0].o
   assert.ok(loadSignal instanceof AbortSignal)
-  assert.deepEqual(load, { ctx: 8192, threads: 4, gpu: false, warmup: true, startMs: START_MS, loadMs: LOAD_MS }, 'a discrete desktop leaves the batches to wllama')
+  // Half the answer's cap for a thinking block (2,048 tokens on a desktop, inPagePlan.ts thinkBudget).
+  assert.deepEqual(load, { ctx: 8192, threads: 4, gpu: false, warmup: true, thinkBudget: 1024, startMs: START_MS, loadMs: LOAD_MS }, 'a discrete desktop leaves the batches to wllama')
   assert.equal(h.r.loads[0].files.length, 1)
   assert.equal((h.r.loads[0].files[0] as File).name, 'tiny.gguf')
 
@@ -968,7 +969,7 @@ test('what the runtime is handed: the shared system prompt and the prompt, its h
   assert.equal(phone.mind.setThink?.(true), true)
   await phone.mind.answer(req(), () => {})
   const { signal: _p, ...phoneLoad } = phone.r.loads[0].o
-  assert.deepEqual(phoneLoad, { ctx: 4096, threads: 1, gpu: false, batch: 64, ubatch: 64, warmup: false, startMs: 8, loadMs: 7 })
+  assert.deepEqual(phoneLoad, { ctx: 4096, threads: 1, gpu: false, batch: 64, ubatch: 64, warmup: false, thinkBudget: 256, startMs: 8, loadMs: 7 })
   const { signal: _c, onChunk: _o, ...phoneChat } = phone.r.chats[0].o
   assert.deepEqual(phoneChat, { maxTokens: 512, think: true, firstMs: 5, stallMs: 6 })
 })

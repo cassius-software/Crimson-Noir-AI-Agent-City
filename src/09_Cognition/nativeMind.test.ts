@@ -168,7 +168,7 @@ test('the request: exactly the runner\'s fields, the same two messages every pro
   const r = s.sent[0]
   assert.deepEqual(Object.keys(r).sort(), Object.keys(WIRE.request).sort(), 'no field the runner would refuse')
   assert.deepEqual(r.messages, [{ role: 'system', content: TALK_PROMPT }, { role: 'user', content: 'hi' }])
-  assert.deepEqual([r.maxTokens, r.think], [512, false], 'the models carried have no thinking mode')
+  assert.deepEqual([r.maxTokens, r.think], [512, false], 'the page never asks the model to think: the runner closes its thinking block')
   assert.ok(Number.isInteger(r.id) && r.id >= 0 && r.id < 2 ** 32, String(r.id))
   assert.deepEqual(a, { text: 'Hello', thinking: 0, tokens: 9, reason: 'stop', promptHash: promptHash(TALK_PROMPT) })
   const b = createNativeMind({ host: s.host })

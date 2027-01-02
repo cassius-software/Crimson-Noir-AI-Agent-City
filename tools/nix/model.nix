@@ -3,10 +3,10 @@
 # Auxiliary tooling of Crimson Noir OS / Agent City, open source under the MIT License (LICENSES/MIT.txt).
 #
 # Why does this file exist? It is Sloane's model for the NixOS package, so the city a Nix user starts can talk from the
-# first launch with nothing to find or download by hand: Qwen2.5 1.5B Instruct at Q4_K_M (Apache-2.0), the same file the
-# Windows installer carries (src/09_Cognition/siteModel.ts APP_MODEL; src/09_Cognition/siteModel.test.ts holds this
-# file's pin to it). fetchurl gets it once, from Hugging Face at the pinned revision, and refuses any other bytes (the
-# SHA-256 below). This folder puts it beside its LICENSE and NOTICE (third_party/qwen2.5-1.5b-instruct/) and the
+# first launch with nothing to find or download by hand: Qwen3.5 2B at Q4_K_M (Apache-2.0), the same file the Windows
+# installer carries (src/09_Cognition/siteModel.ts APP_MODEL; src/09_Cognition/siteModel.test.ts holds this file's pin
+# to it). fetchurl gets it once, from Hugging Face at the pinned revision, and refuses any other bytes (the SHA-256
+# below). This folder puts it beside its LICENSE and NOTICE (third_party/qwen3.5-2b/) and the
 # manifest the page reads, which says what tools/web/siteModel.mjs writes for the web copy. The launcher
 # (tools/web/launch.mjs) serves the folder beside the page at models/, and the page copies the model into its own
 # storage once the city is on screen, checking its size and SHA-256 on every byte. The model is linked from its fetch's
@@ -19,11 +19,11 @@
 }:
 
 let
-  file = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf";
-  bytes = 986048768;
-  sha256 = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370";
-  repo = "bartowski/Qwen2.5-1.5B-Instruct-GGUF";
-  revision = "9eadc66189c7641e1ddd226b8267a9119b2ce2d4";
+  file = "Qwen_Qwen3.5-2B-Q4_K_M.gguf";
+  bytes = 1396198496;
+  sha256 = "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8";
+  repo = "bartowski/Qwen_Qwen3.5-2B-GGUF";
+  revision = "7d26695454df6de5fbcce2e58681e62dae06ce43";
   # Named for the file, so CI can put the same bytes in the store before the build (`nix-store --add-fixed sha256` gives
   # the path this fetch would) and nothing is fetched twice.
   gguf = fetchurl {
@@ -48,7 +48,7 @@ runCommand "crimson-noir-agent-city-model"
         ;
     };
     meta = {
-      description = "Sloane's model for Crimson Noir: Agent City (Qwen2.5 1.5B Instruct, Q4_K_M GGUF), with its licence and NOTICE";
+      description = "Sloane's model for Crimson Noir: Agent City (Qwen3.5 2B, Q4_K_M GGUF), with its licence and NOTICE";
       homepage = "https://huggingface.co/${repo}";
       license = lib.licenses.asl20;
       platforms = lib.platforms.all;
@@ -59,7 +59,7 @@ runCommand "crimson-noir-agent-city-model"
     mkdir -p $dir
     ln -s ${gguf} $dir/${file}
     test "$(stat -L -c %s $dir/${file})" = ${toString bytes}
-    install -m444 ${../../third_party/qwen2.5-1.5b-instruct/LICENSE} $dir/LICENSE
-    install -m444 ${../../third_party/qwen2.5-1.5b-instruct/NOTICE} $dir/NOTICE
+    install -m444 ${../../third_party/qwen3.5-2b/LICENSE} $dir/LICENSE
+    install -m444 ${../../third_party/qwen3.5-2b/NOTICE} $dir/NOTICE
     printf '%s\n' ${lib.escapeShellArg manifest} > $dir/manifest.json
   ''

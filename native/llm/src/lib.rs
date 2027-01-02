@@ -11,8 +11,9 @@
 //! - the model file is checked against its pin (size, SHA-256) once and remembered, or copied out and checked on the
 //!   way where the platform keeps it inside a package (`verify`); a pin covers one file, so one part of a split model
 //!   is refused, since llama.cpp would open its other parts unchecked;
-//! - an answer is a job: the chat rendered with the model's own template, the prompt read in chunks (reusing what the
-//!   last answer left in the context), then one token at a time, streamed as small text events (`gen`, `text`);
+//! - an answer is a job: the chat rendered with the model's own template (its thinking block closed unless asked),
+//!   the prompt read in chunks (reusing what the last answer left in the context), then one token at a time, streamed
+//!   as small text events with no thinking in them (`gen`, `text`);
 //! - a Stop sets the job's flag, read between decode calls, and a stopped job is sent nothing more; jobs run in order,
 //!   and a queued one is told it waits;
 //! - what the shell and the page exchange is plain data with fixed names (`wire`), pinned by tests/wire.json.
@@ -34,5 +35,6 @@ pub mod wire;
 
 pub use backend::backend;
 pub use engine::{half_the_threads, Answer, Engine, Gpu, Opener, Plan, Sampling, Sink, Source};
+pub use gen::{think_budget, THINK_BUDGET_MESSAGE};
 pub use verify::Pin;
 pub use wire::{ErrorCode, GenDone, GenRequest, Message, NativeModel, Reason, Role, RunError, RunEvent, Status};

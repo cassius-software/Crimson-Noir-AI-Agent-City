@@ -21,13 +21,14 @@
  * button pressed while the other thumb holds the stick would never fire. Every held control is owned by the pointer
  * that pressed it (touchLayout.ts PointerOwner): a second finger neither presses it again nor, lifting, lets it go.
  */
-import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import type { Input, TouchButton } from './input.ts'
 import { menuItems, menuText } from './menuItems.ts'
 import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
 import { tr } from '../lang/store.ts'
 import { useLang } from '../lang/useLang.ts'
 import { layoutAttribute, PointerOwner, stickCentreBounds, TOUCH, validateTouchLayout, type ControlKind, type ControlRect, type Viewport } from './touchLayout.ts'
+import { nextFootPeak, type FootPeak } from '../07_Execute_Actions/footPeak.ts'
 
 const STICK = { zone: 184, base: 116, knob: 52, travel: 42, deadPx: 5 } as const
 
@@ -128,6 +129,13 @@ export interface TouchMenuHost {
 
 interface Props { input: Input; driving: boolean; nearVehicle: boolean; menu?: TouchMenuHost }
 
+/** The latches behind --touch-top-peak, one on foot and one at the wheel (TouchLayer's publish). */
+const touchPeaks = new Map<'foot' | 'wheel', FootPeak>()
+/** What Enter car adds to the buttons' top on foot where it stands over the Menu (a phone under 376 px across held
+ *  upright): its own 3 rem (TapButton's h-12) and the row's gap as drawn (gap-3, 0.75 rem); 3 rem alone where no
+ *  Menu shares its row. In rem of the page's own text size, which a phone's text scaling changes. */
+const ENTER_REM = 3
+
 export function TouchControls({ input, driving, nearVehicle, menu }: Props) {
   if (!input.touch) return null
   return <TouchLayer input={input} driving={driving} nearVehicle={nearVehicle} menu={menu} />
@@ -178,15 +186,34 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
   // --touch-stick-top, the height from the screen's foot to the zone's top edge.
   // The same pass measures every control and judges the layout (touchLayout.ts), into data-touch-layout on the layer:
   // on mount, on every resize, whenever the cluster changes size, and when the buttons change with the mode.
+  // And --touch-top-peak, the buttons' top latched at its highest since the window took its size (footPeak.ts), on
+  // foot and at the wheel apart, and on foot counting the room Enter car would take while no car is near: the HUD's
+  // upright frame reads it to choose whether it starts under the web copy's line asking for Sloane's model
+  // (index.css --frame-top), so Enter car coming and going never moves the frame (her chip's cap above the buttons
+  // follows them as they are). A layout effect, so the buttons a commit swaps in are measured by this commit's
+  // observer alone, before any paint (a passive one left the last mode's observer up a frame, to latch the wheel's
+  // buttons as the foot's).
   const cluster = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = cluster.current, root = layer.current
     if (!el || !root) return
     const page = document.documentElement.style
     const publish = () => {
+      if (!el.isConnected) return
       const r = el.getBoundingClientRect()
-      page.setProperty('--touch-top', `${Math.round(window.innerHeight - r.top)}px`)
+      const top = Math.round(window.innerHeight - r.top)
+      page.setProperty('--touch-top', `${top}px`)
+      const mode = driving ? 'wheel' : 'foot'
+      const row = root.querySelector<HTMLElement>('[data-touch-enter-row]')
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const rowStyle = row && getComputedStyle(row)
+      const unseen = mode === 'foot' && !nearVehicle && row !== null && rowStyle
+        ? row.childElementCount === 0 ? ENTER_REM * rem : rowStyle.flexDirection === 'column-reverse' ? ENTER_REM * rem + (parseFloat(rowStyle.rowGap) || 0) : 0
+        : 0
+      const peak = nextFootPeak(touchPeaks.get(mode) ?? null, `${window.innerWidth}x${window.innerHeight}`, Math.round(top + unseen))
+      touchPeaks.set(mode, peak)
+      page.setProperty('--touch-top-peak', `${peak.peak}px`)
       page.setProperty('--touch-left', `${Math.round(window.innerWidth - r.left)}px`)
       const stick = root.querySelector<HTMLElement>('[data-touch="stick"]')
       if (stick) page.setProperty('--touch-stick-top', `${Math.round(window.innerHeight - stick.getBoundingClientRect().top)}px`)
@@ -200,6 +227,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
       watch?.disconnect()
       window.removeEventListener('resize', publish)
       page.removeProperty('--touch-top')
+      page.removeProperty('--touch-top-peak')
       page.removeProperty('--touch-left')
       page.removeProperty('--touch-stick-top')
     }
@@ -248,7 +276,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
             </div>
           ) : (
             <div className="flex flex-col items-end gap-3">
-              <div className="flex items-end gap-3 portrait:max-[376px]:flex-col-reverse">
+              <div className="flex items-end gap-3 portrait:max-[376px]:flex-col-reverse" data-touch-enter-row>
                 {menuButton}
                 {nearVehicle && <TapButton label="Enter car" tap="enter" onTap={press(() => input.press('interact'))} />}
               </div>

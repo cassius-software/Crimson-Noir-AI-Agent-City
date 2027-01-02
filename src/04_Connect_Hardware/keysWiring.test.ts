@@ -67,7 +67,7 @@ test('a card that must be answered first closes the pad\'s menu and folds the ke
 })
 
 test('a finger on a key is not a press outside Sloane\'s card or the first walk', () => {
-  assert.match(CONCIERGE, /if \(e\.pointerType === 'mouse' \|\| cardRef\.current\?\.contains\(e\.target as Node\) \|\| insideKeys\(e\.target\)\) return/)
+  assert.match(CONCIERGE, /if \(e\.pointerType === 'mouse' \|\| cardRef\.current\?\.contains\(e\.target as Node\) \|\| insideKeys\(e\.target\) \|\| insideAsk\(e\.target\)\) return/)
   assert.match(FIRST_WALK, /if \(e\.pointerType === 'mouse' \|\| insideKeys\(e\.target\)\) return/)
   assert.match(SCREEN_KEYS, /<div \{\.\.\.\{ \[KEYS_ROOT\]: '' \}\} data-way-out="">/)
 })

@@ -80,19 +80,22 @@ any licence above: third_party/wllama/ holds the WebAssembly module of wllama (M
 a page that carries the in-page model runtime carries as that runtime. The NOTICE file beside the module lists what is
 compiled into it (llama.cpp and ggml, nlohmann/json, stb_image, miniaudio, the SHA-256 code llama.cpp vendors, Dawn,
 the Emscripten runtime, musl, LLVM libc++) with each one's licence in full, and the build embeds it in dist/index.html
-whenever the page carries the module. The directory third_party/qwen2.5-0.5b-instruct/ is the record (its licence,
-its notice and its SHA-256) of the one model the web copy serves beside its page, Qwen2.5 0.5B Instruct (Apache-2.0,
-Copyright 2024 Alibaba Cloud, as quantized by bartowski), whose weights are not in the repository and remain under
-their own licence, not under any licence above. The directory third_party/qwen2.5-1.5b-instruct/ is the same record of
-the one model the Windows installer carries beside the app and the NixOS package's launcher serves beside its page
-(tools/nix/model.nix fetches it), Qwen2.5 1.5B Instruct (Apache-2.0, Copyright 2024 Alibaba Cloud, as quantized by
-bartowski), whose weights are not in the repository either and remain under their own licence, not under any licence
-above. The directories third_party/moonshine-tiny-en/ and third_party/onnxruntime-web/ are the record (the licences,
-the notices and the SHA-256 sums) of the speech pack the web copy serves beside its page: Moonshine Tiny, the English
-speech-to-text model (MIT, Copyright (c) 2025 Useful Sensors, Inc.), whose two model files are not in the repository
-(its vocabulary, tokens.json, is), and the WebAssembly module of ONNX Runtime Web (MIT, Copyright (c) Microsoft
-Corporation), which is not in the repository either; the notices there list what is compiled into that module. Both
-remain under their own licences, not under any licence above.
+whenever the page carries the module. The directory third_party/qwen3.5-0.8b/ is the record (its licence, its
+notice and its SHA-256) of the one model the web copy serves beside its page, Qwen3.5 0.8B (Apache-2.0, Copyright
+2026 Alibaba Cloud, as quantized by bartowski), whose weights are not in the repository and remain under their own
+licence, not under any licence above. The directory third_party/qwen3.5-2b/ is the same record of the one model the
+desktop apps carry (the Windows installer, the Linux packages and the macOS app, beside the app) and the NixOS
+package's launcher serves beside its page (tools/nix/model.nix fetches it), Qwen3.5 2B (Apache-2.0, Copyright 2026
+Alibaba Cloud, as quantized by bartowski), whose weights are not in the repository either and remain under their own
+licence, not under any licence above. The directory third_party/model-ladder/ is the record (the licence texts, a
+notice and the SHA-256 sums) of the ladder of models those two are the smallest of, whose weights are not in the
+repository either and remain under their own licences, not under any licence above. The directories
+third_party/moonshine-tiny-en/ and third_party/onnxruntime-web/ are the record (the licences, the notices and the
+SHA-256 sums) of the speech pack the web copy serves beside its page: Moonshine Tiny, the English speech-to-text model
+(MIT, Copyright (c) 2025 Useful Sensors, Inc.), whose two model files are not in the repository (its vocabulary,
+tokens.json, is), and the WebAssembly module of ONNX Runtime Web (MIT, Copyright (c) Microsoft Corporation), which is
+not in the repository either; the notices there list what is compiled into that module. Both remain under their own
+licences, not under any licence above.
 
 
 5. Prior releases of Crimson Noir OS

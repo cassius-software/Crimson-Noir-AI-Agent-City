@@ -97,7 +97,11 @@ test('the record beside the licence: SHA256SUMS and the notice name every pin, a
     assert.ok(rows.some((l) => l.startsWith(`  ${r.title} `) && l.endsWith(` ${r.bytes} bytes`)), `the notice gives ${r.title} and its size on one row`)
   }
   assert.match(notice, /Copyright 2026 Alibaba Cloud/)
-  assert.match(notice, /no build yet carries or fetches/)
+  // Which rungs the builds use today: the two smallest, each from its own folder (siteModel.ts SITE_MODEL and
+  // APP_MODEL; siteLadder.test.ts holds them to these rungs), and none of the others.
+  const flat = notice.replace(/\s+/g, ' ')
+  assert.match(flat, /the web copy serves Qwen3\.5 0\.8B beside its page \(third_party\/qwen3\.5-0\.8b\/\), and the desktop apps and the NixOS package carry Qwen3\.5 2B \(third_party\/qwen3\.5-2b\/\)\./)
+  assert.match(flat, /No build yet carries or fetches the other rungs/)
   const files = new Set(LADDER.map((r) => r.licence.file))
   assert.deepEqual([...files].sort(), ['LICENSE', 'LICENSE.Qwen3.6-35B-A3B'])
   for (const r of LADDER) {

@@ -195,13 +195,15 @@ test('the panel stands in places of its own, clear of Sloane\'s chip: under it u
   assert.match(LAYER, /const WIDE_CLEAR_REM = 43\n/, '18.5 rem and the frame\'s 1.25 rem to her chip\'s right, a 22 rem column and the frame\'s 1.25 rem')
   const at = between(LAYER, 'const PANEL_AT = {', '} as const')
   const place = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(at)?.[1] ?? ''
-  const under = 'max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))'
+  // Upright under the minimap, which the HUD's frame moves below the web copy's line asking for Sloane's model while
+  // it shows (--under-map, index.css), and no place starts above that line's foot (--ask-floor).
+  const under = 'max(var(--under-map),calc(var(--chip-bottom,0px)_+_0.5rem))'
   for (const name of ['tall', 'tallTouch']) {
     assert.ok(place(name).startsWith(`top-[${under}]`), `${name}: under her chip (the first walk's compact rule)`)
     assert.ok(place(name).includes(`_-_${under}_-_`), `${name}: its height under the same top`)
   }
-  for (const name of ['tallTucked', 'tallTouchTucked']) assert.ok(place(name).startsWith('top-[max(0.75rem,env(safe-area-inset-top))]'), `${name}: the whole height, her chip tucked`)
-  assert.match(place('shortRaised'), /max\(max\(0\.75rem,env\(safe-area-inset-top\)\),calc\(var\(--chip-bottom,0px\)_\+_0\.5rem\)\)\)\]/, 'a short window: under her chip')
+  for (const name of ['tallTucked', 'tallTouchTucked']) assert.ok(place(name).startsWith('top-[max(max(0.75rem,env(safe-area-inset-top)),var(--ask-floor))]'), `${name}: the whole height, her chip tucked`)
+  assert.match(place('shortRaised'), /max\(max\(max\(0\.75rem,env\(safe-area-inset-top\)\),var\(--ask-floor\)\),calc\(var\(--chip-bottom,0px\)_\+_0\.5rem\)\)\)\]/, 'a short window: under her chip')
   // Above the HUD's chips at the foot (the captions among them) in every compact place.
   for (const name of ['tall', 'tallTouch', 'tallTucked', 'tallTouchTucked', 'short', 'shortRaised', 'shortRaisedTucked']) {
     assert.ok(place(name).includes('calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))'), `${name}: above the HUD's foot`)
@@ -253,8 +255,9 @@ test('the microphone\'s badge is never under the panel: upright her chip tucked,
   const place = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(at)?.[1] ?? ''
   const probes = between(LAYER, 'const PROBE_AT = {', '} as const')
   const probe = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(probes)?.[1] ?? ''
-  // Under the minimap's column (the frame's 0.75 rem and its 7.5 rem), measured by a probe of its own.
-  const map = 'calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)'
+  // Under the minimap's column (the frame's top and its 7.5 rem, never above the line asking for Sloane's model:
+  // --under-map, index.css), measured by a probe of its own.
+  const map = 'var(--under-map)'
   for (const name of ['tallMap', 'tallTouchMap']) {
     assert.ok(place(name).startsWith(`top-[${map}]`), `${name}: under the minimap`)
     assert.ok(place(name).includes(`_-_${map}_-_`), `${name}: its height under the same top`)
@@ -298,9 +301,9 @@ test('the panel\'s head and field stay in view at any text size: 11 rem above th
   const lift = 'calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)'
   // Where the captions stand at the frame's foot: above them while 11 rem is left, else at the foot at once.
   const step = (top: string, hard: string, up: string) => `max(${hard},calc(${up}_-_clamp(0px,calc(calc(${up}_+_11rem_+_${top}_-_${H})_*_10000),100vh)))`
-  const under = 'max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))'
-  const map = 'calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)'
-  const top = 'max(0.75rem,env(safe-area-inset-top))'
+  const under = 'max(var(--under-map),calc(var(--chip-bottom,0px)_+_0.5rem))'
+  const map = 'var(--under-map)'
+  const top = 'max(max(0.75rem,env(safe-area-inset-top)),var(--ask-floor))'
   const foot = 'max(0.75rem,env(safe-area-inset-bottom))'
   for (const [name, t] of [['tall', under], ['tallMap', map], ['tallTucked', top]] as const) {
     assert.ok(place(name).includes(`max-h-[calc(${H}_-_${t}_-_${step(t, foot, lift)})]`), `${name}: down to the captions while 11 rem is left, else the foot`)
@@ -308,7 +311,7 @@ test('the panel\'s head and field stay in view at any text size: 11 rem above th
   const shortFoot = step(top, foot, lift)
   assert.ok(place('short').includes(`bottom-[${shortFoot}]`) && place('short').includes(`max-h-[calc(${H}_-_${shortFoot}_-_${top})]`), 'short: the same')
   const raise = `max(calc(${foot}_+_4.5rem),${lift})`
-  const chipTop = 'max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem))'
+  const chipTop = `max(${top},calc(var(--chip-bottom,0px)_+_0.5rem))`
   for (const [name, t] of [['shortRaised', chipTop], ['shortRaisedTucked', top]] as const) {
     const b = step(t, foot, raise)
     assert.ok(place(name).includes(`bottom-[${b}]`) && place(name).includes(`max-h-[calc(${H}_-_${b}_-_${t})]`), `${name}: over the prompts and captions while 11 rem is left, else the foot`)
@@ -354,7 +357,8 @@ test('the panel keeps off the stick\'s zone and the minimap where 10 rem is left
 
 test('in a wide column her card and the panel never run past the screen\'s top: past the frame and the spacer\'s least height, what lies between their head and field gives way', () => {
   const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
-  const frame = 'max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))'
+  // Never above the foot of the web copy's line asking for Sloane's model while it shows (--ask-floor, index.css).
+  const frame = 'max(max(1.25rem,env(safe-area-inset-top)),var(--ask-floor))_-_max(1.25rem,env(safe-area-inset-bottom))'
   const cap = `max-h-[calc(${H}_-_${frame}_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(${H}_-_${frame}_-_5rem)]`
   // The spacer under the card: 3.25 rem at least, 5 rem in a window of at least 1,100 x 600.
   assert.match(CONCIERGE, /export const WIDE_SPACER = 'h-\[8\.5rem\] min-h-\[3\.25rem\] shrink \[@media\(min-width:1100px\)_and_\(min-height:600px\)\]:min-h-\[5rem\]'/)
@@ -363,6 +367,9 @@ test('in a wide column her card and the panel never run past the screen\'s top: 
   // The panel's least spacer is its own: 3.25 rem (5 rem), or the clearance over the HUD's captions where 11 rem is left.
   const step = /\nconst WIDE_SPACER_TALK = 'h-\[max\(8\.5rem,[^\]]*\)\] min-h-\[max\(3\.25rem,(.*)\)\] shrink /.exec(LAYER)?.[1] ?? ''
   assert.ok(step.length > 0)
+  // Its 11 rem are counted from the line's foot while the line asking for Sloane's model shows, as the card's top is.
+  assert.ok(step.includes('_+_11rem_+_max(max(1.25rem,env(safe-area-inset-top)),var(--ask-floor))_+_'), 'the step counts from the line')
+  assert.ok(!step.includes('_+_11rem_+_max(1.25rem,'), 'never from the top inset alone')
   assert.equal(/\nconst WIDE_CARD = '([^']*)'/.exec(LAYER)?.[1], `shrink-0 ${cap.replace('_-_3.25rem)]', `_-_max(3.25rem,${step}))]`).replace('_-_5rem)]', `_-_max(5rem,${step}))]`)}`, 'the panel')
   assert.match(LAYER, /const at = wide \? `relative \$\{WIDE_CARD\}` : `absolute \$\{place\}`/)
 })
@@ -410,7 +417,7 @@ test('her wide card is a column: Close above and her field with its buttons belo
   assert.equal(forms.match(/<form onSubmit=\{submit(?:Goal)?\} className=[^>]*\bshrink-0\b/g)?.length, 3, 'the name, the goal and the conversation\'s')
   assert.match(forms, /className=\{`\$\{chatTop \? 'mt-2' : gap\} flex shrink-0 items-center gap-2`\}/, 'the usual gap under her line where nothing stands over the conversation\'s field')
   assert.match(card, /<div className=\{chatTop \? gap : undefined\} data-chat=\{talk\?\.state \?\? 'none'\}>/, 'the conversation\'s state stays on the card for the smoke run, with no margin of its own when empty')
-  assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped'\n/)
+  assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped' \|\| formerRow\n/)
   // The fine print shrinks to two lines that scroll before the card itself would; the site's strip keeps its size.
   assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
   assert.match(card, /flex shrink-0 items-center gap-3 border-t \$\{rule\}`\} data-site-strip=/)
@@ -473,10 +480,11 @@ test('on a wide screen a conversation never moves the HUD\'s captions: the panel
   assert.match(pub, /window\.addEventListener\('resize', captionsLetGo\)\n[^\n]*\n\s+if \(typeof MutationObserver === 'function'\) new MutationObserver\(captionsLetGo\)\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['style'\] \}\)\n/)
   assert.match(HUD, /\nfunction captionsSize\(px: number\): void \{\n\s+captionsPx = px\n\s+captionsLetGo\(\)\n\}\n/)
   // The panel's spacer stands 0.5 rem above that peak while 11 rem is left over it (else its usual least), and its card
-  // stops at the same spacer, so it never runs past the frame's top either way.
+  // stops at the same spacer, so it never runs past the frame's top either way (nor, while the web copy's line asking
+  // for Sloane's model shows, past that line's foot: --ask-floor, index.css).
   const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
   const clear = 'calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)'
-  const step = `calc(${clear}_-_clamp(0px,calc(calc(${clear}_+_11rem_+_max(1.25rem,env(safe-area-inset-top))_+_max(1.25rem,env(safe-area-inset-bottom))_-_${H})_*_10000),100vh))`
+  const step = `calc(${clear}_-_clamp(0px,calc(calc(${clear}_+_11rem_+_max(max(1.25rem,env(safe-area-inset-top)),var(--ask-floor))_+_max(1.25rem,env(safe-area-inset-bottom))_-_${H})_*_10000),100vh))`
   assert.equal(/\nconst WIDE_SPACER_TALK = '([^']*)'/.exec(LAYER)?.[1], `h-[max(8.5rem,${clear})] min-h-[max(3.25rem,${step})] shrink [@media(min-width:1100px)_and_(min-height:600px)]:min-h-[max(5rem,${step})]`)
   assert.match(LAYER, /\{card\}<div aria-hidden className=\{WIDE_SPACER_TALK\} \/><\/div> : card\)\}/)
   const card = /\nconst WIDE_CARD = '([^']*)'/.exec(LAYER)?.[1] ?? ''

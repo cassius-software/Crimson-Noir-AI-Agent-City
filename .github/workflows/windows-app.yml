@@ -17,7 +17,7 @@
 # for a call. The concurrency group carries the commit, so a push to main never cancels a call's build.
 # The bare .exe is published as crimson-noir-app_<version>_x64.exe, so it never shares a name with the Windows on Arm
 # one build-matrix.yml makes (crimson-noir-app_<version>_arm64.exe) on a release that carries both.
-# The installer and the .msi carry a model beside the app (src-tauri/tauri.model.conf.json: Qwen2.5 1.5B Instruct,
+# The installer and the .msi carry a model beside the app (src-tauri/tauri.model.conf.json: Qwen3.5 2B,
 # Apache-2.0, with its LICENSE and NOTICE), so Sloane talks from the first launch: the file is fetched from Hugging Face
 # at the page's own pin (src/09_Cognition/siteModel.ts APP_MODEL) whenever the cache keyed by that pin does not hold
 # it, and checked byte for byte on every build before it goes in (tools/web/siteModel.mjs app). The bare .exe carries

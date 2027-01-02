@@ -51,15 +51,32 @@ export function PadMenu({ open, items, onClose }: { open: boolean; items: readon
   return <Panel items={items} onClose={onClose} />
 }
 
+/** Where the highlight is: on its item, or, where its item went, at its place (the item now there). */
+function placeOf(at: { id: string | null; i: number }, items: readonly MenuItem[]): number {
+  const found = at.id === null ? -1 : items.findIndex((it) => it.id === at.id)
+  return found >= 0 ? found : Math.min(at.i, items.length - 1)
+}
+
 function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => void }): JSX.Element {
   // Its words come from the catalogs: drawn again when the player switches language (the item cycles it in place).
   useLang()
-  const [at, setAt] = useState(0)
+  // The highlight follows its item, not its place: items that come or go above it while the menu is open (the web
+  // copy's two answers to its line asking for Sloane's model) leave it on the same item, so a press never runs
+  // another. Where its item went, it keeps its place (the item now there).
+  const [at, setAt] = useState<{ id: string | null; i: number }>(() => ({ id: items[0]?.id ?? null, i: 0 }))
   const [note, setNote] = useState<string | null>(null)
   const [family, setFamily] = useState<PadFamily>('generic')
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const n = items.length
-  const here = Math.min(at, n - 1)
+  const here = placeOf(at, items)
+  const moveTo = (i: number): void => { setAt({ id: items[i]?.id ?? null, i }) }
+  /** One step up or down from where the last move left it (two in one frame step twice). */
+  const step = (by: number): void => {
+    setAt((a) => {
+      const i = (placeOf(a, items) + by + n) % n
+      return { id: items[i]?.id ?? null, i }
+    })
+  }
 
   const choose = (i: number): void => {
     const it = items[i]
@@ -73,8 +90,8 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
   }
   const ask = useEffectEvent((control: string) => {
     switch (control) {
-      case 'up': case 'left': setAt((a) => (Math.min(a, n - 1) - 1 + n) % n); setNote(null); return
-      case 'down': case 'right': setAt((a) => (Math.min(a, n - 1) + 1) % n); setNote(null); return
+      case 'up': case 'left': step(-1); setNote(null); return
+      case 'down': case 'right': step(1); setNote(null); return
       case 'press': choose(here); return
       // The left shoulder too: a pad read by position with no centre buttons opens the menu with it (gamepad.ts PAD_UI).
       case 'close': case 'enter': case 'back': case 'caretLeft': onClose(); return
@@ -110,7 +127,8 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
     }
   }, [])
   // The highlighted item has the focus, so a screen reader says it and the focus ring shows it.
-  useEffect(() => { buttons.current[here]?.focus({ preventScroll: true }) }, [here])
+  const hereId = items[here]?.id
+  useEffect(() => { buttons.current[here]?.focus({ preventScroll: true }) }, [here, hereId])
 
   return (
     <div className="ui-zoom pointer-events-none absolute inset-0 z-[10000] flex items-center justify-center p-4">
@@ -129,7 +147,7 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
             role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
             aria-checked={it.on}
             data-at={i === here ? '' : undefined}
-            onClick={() => { setAt(i); choose(i) }}
+            onClick={() => { moveTo(i); choose(i) }}
             className={`noir-control h-11 shrink-0 rounded-noir-control px-4 text-left text-[14px] font-semibold tracking-tight ${i === here ? 'outline-4 outline-offset-0 outline-[#ffd400]' : ''}`}
           >
             {it.icon === 'language' && <LanguageGlyph />}

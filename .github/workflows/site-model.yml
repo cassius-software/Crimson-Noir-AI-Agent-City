@@ -6,11 +6,20 @@
 # wrong pin would be found only once it had already stopped the live copy following main. This workflow fetches the
 # pinned file the same way on a pull request that touches the pin, the tool or the model's record, and checks it with
 # the same tool (tools/web/siteModel.mjs check, then place into a stand-in web copy), so a wrong pin is red before it
-# can be merged. Run by hand, it checks the pin as main has it. The app's pin (APP_MODEL, the model the Windows
-# installer carries) is checked the same way in a job of its own, on Linux, so a wrong one is red here in minutes and
-# not only after the Windows build has fetched it.
+# can be merged. Run by hand, it checks the pin as the branch it is run on has it; with its `rounds` input above 0 (20
+# at most), realmodel then asks its four short questions that many more times on the desktop page and counts each kind
+# of answer (smoke.mjs REALMODEL_ROUNDS, tools/browser/realAnswers.mjs), recorded and never checked, and each job's
+# time limit rises to fit them. The app's pin (APP_MODEL, the model the Windows installer carries) is checked the same
+# way in a job of its own, on Linux, so a wrong one is red here in minutes and not only after the Windows build has
+# fetched it. Each job then builds the page and runs its pinned file through the
+# model in the page in the runner's Chrome (tools/browser/smoke.mjs realmodel): kept in the page's storage, loaded by
+# the in-page runtime (wllama) on the processor, its architecture read from the runtime's log, and asked as the city
+# asks it, with thinking off and on. Every other browser check runs a tiny stand-in model, so this is the only one
+# that loads a real model into the in-page runtime; a change to that runtime or what builds it runs it too.
 # What breaks if it is removed? A pin that names a file Hugging Face does not serve, or a size or hash that is off,
-# would pass review and break the next publish of the web copy (or, for the app's, the next Windows build).
+# would pass review and break the next publish of the web copy (or, for the app's, the next Windows build); and a
+# model or runtime change that the in-page runtime cannot load, or that answers with template tags, would reach
+# visitors unseen.
 
 name: site-model
 
@@ -19,13 +28,36 @@ on:
     paths:
       - src/09_Cognition/siteModel.ts
       - tools/web/siteModel.mjs
-      - third_party/qwen2.5-0.5b-instruct/**
-      - third_party/qwen2.5-1.5b-instruct/**
+      - third_party/qwen3.5-0.8b/**
+      - third_party/qwen3.5-2b/**
       - src-tauri/tauri.model.conf.json
       - .github/workflows/site-model.yml
       - .github/workflows/web.yml
       - .github/workflows/windows-app.yml
+      # The in-page runtime and what builds and drives it in the browser check (realmodel).
+      - src/09_Cognition/wllamaRuntime.ts
+      - src/09_Cognition/inPage.ts
+      - src/09_Cognition/inPagePlan.ts
+      - src/09_Cognition/gguf.ts
+      - src/09_Cognition/inPageCaps.ts
+      - src/09_Cognition/localCompute.ts
+      - third_party/wllama/**
+      - tools/browser/smoke.mjs
+      - tools/browser/shard.mjs
+      - tools/browser/cdp.mjs
+      - package-lock.json
+      - vite.config.ts
+      # What the model is told and how its answer is read (actions.ts: the city actions' rules; operator.ts: the
+      # tier's ask), and how realmodel reads what each answer is.
+      - src/06_Make_Decisions/actions.ts
+      - src/07_Execute_Actions/operator.ts
+      - tools/browser/realAnswers.mjs
   workflow_dispatch:
+    inputs:
+      rounds:
+        description: 'realmodel: after its checks, ask its four short questions this many more times on the desktop page and count each kind of answer (0: none; 20 at most)'
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -37,7 +69,14 @@ concurrency:
 jobs:
   pin:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The fetch and its checks took minutes; the build and the browser check add the city booted twice on the software
+    # adapter, the model copied into the page's storage and loaded twice, and four answers on the runner's processor,
+    # one thought over (up to 2,048 tokens). Not yet measured on CI, so this limit is a guess, to be checked against
+    # the first runs. A run it cuts off still leaves the page consoles and transcripts the browser check wrote as they
+    # grew, for the upload below. With the `rounds` input above 0 (a run by hand), 200: each round is four more
+    # answers, 35 to 65 s each on this model in CI's runs so far, so 20 rounds take under 90 minutes. On a pull
+    # request the input is empty, so 45.
+    timeout-minutes: ${{ inputs.rounds > 0 && 200 || 45 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,11 +84,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
       - id: model
         name: The site's model, by the page's own pin
         run: node tools/web/siteModel.mjs pin | tee -a "$GITHUB_OUTPUT"
+      # Restored here and saved right after the check below, not by actions/cache's own step at the job's end,
+      # which saves only when the whole job passed: a file that passed its check is kept whatever the browser check
+      # does.
       - id: model-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/site-model
           key: ${{ steps.model.outputs.key }}
@@ -63,6 +106,12 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSfL --retry 4 --retry-all-errors --retry-delay 5 "$URL" -o "$RUNNER_TEMP/site-model/$FILE"
       - name: It is exactly the pinned file (size and SHA-256)
         run: node tools/web/siteModel.mjs check --from "$RUNNER_TEMP/site-model"
+      - name: The checked file, kept in the cache (only when the cache did not hold it)
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/site-model
+          key: ${{ steps.model.outputs.key }}
       - name: It goes beside a web copy with its manifest and licence (a stand-in page)
         run: |
           mkdir -p "$RUNNER_TEMP/web"
@@ -70,10 +119,28 @@ jobs:
           node tools/web/siteModel.mjs place --from "$RUNNER_TEMP/site-model" --out "$RUNNER_TEMP/web"
           ls -l "$RUNNER_TEMP/web/models"
           cat "$RUNNER_TEMP/web/models/manifest.json"
+      - run: npm ci --no-audit --no-fund
+      - name: The page, built as the browser check needs it
+        run: npm run build
+      - name: The site's model in the page itself, in Chrome (smoke.mjs realmodel)
+        env:
+          FILE: ${{ steps.model.outputs.file }}
+          REALMODEL_ROUNDS: ${{ inputs.rounds }}
+        run: node tools/browser/smoke.mjs --only realmodel --model "$RUNNER_TEMP/site-model/$FILE" --expect-arch qwen35 --expect-think --out "$RUNNER_TEMP/real-smoke"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: site-model-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/real-smoke/
+          if-no-files-found: ignore
+          retention-days: 30
 
   app:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # As the pin job, with a model more than twice the size to copy, load and ask; its limit is a guess too. With the
+    # `rounds` input above 0, 240: 65 to 155 s an answer on this model in CI's runs so far, so 20 rounds take up to
+    # about 210 minutes.
+    timeout-minutes: ${{ inputs.rounds > 0 && 240 || 60 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,11 +148,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
       - id: model
         name: The app's model, by the page's own pin
         run: node tools/web/siteModel.mjs pin --pin app | tee -a "$GITHUB_OUTPUT"
+      # Restored here and saved right after the check below, not by actions/cache's own step at the job's end,
+      # which saves only when the whole job passed: a file that passed its check is kept whatever the browser check
+      # does.
       - id: model-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/app-model
           key: ${{ steps.model.outputs.key }}
@@ -99,8 +170,29 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSfL --retry 4 --retry-all-errors --retry-delay 5 "$URL" -o "$RUNNER_TEMP/app-model/$FILE"
       - name: It is exactly the pinned file (size and SHA-256)
         run: node tools/web/siteModel.mjs check --pin app --from "$RUNNER_TEMP/app-model"
+      - name: The checked file, kept in the cache (only when the cache did not hold it)
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/app-model
+          key: ${{ steps.model.outputs.key }}
       - name: It goes into a stand-in app folder with its licence and notice, as the installer takes it
         run: |
           mkdir -p "$RUNNER_TEMP/app"
           node tools/web/siteModel.mjs app --from "$RUNNER_TEMP/app-model" --out "$RUNNER_TEMP/app"
           ls -l "$RUNNER_TEMP/app/models"
+      - run: npm ci --no-audit --no-fund
+      - name: The page, built as the browser check needs it
+        run: npm run build
+      - name: The app's model in the page itself, in Chrome (smoke.mjs realmodel)
+        env:
+          FILE: ${{ steps.model.outputs.file }}
+          REALMODEL_ROUNDS: ${{ inputs.rounds }}
+        run: node tools/browser/smoke.mjs --only realmodel --model "$RUNNER_TEMP/app-model/$FILE" --expect-arch qwen35 --expect-think --out "$RUNNER_TEMP/real-smoke"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-model-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/real-smoke/
+          if-no-files-found: ignore
+          retention-days: 30

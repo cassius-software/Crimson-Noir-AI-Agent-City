@@ -101,7 +101,12 @@ export interface BrainReadout {
  * whether this page is one its source serves a model to, why this page cannot run it (inPageCaps.ts runtimeMode), the
  * source's offer as last heard (true: it serves the pin; false: it serves none; null: not asked yet, or it could not
  * say), whether it is kept in this page as last read (or chosen there), and the line the page's own start ended with
- * (siteAuto.ts createSiteAuto; null until it has).
+ * (siteAuto.ts createSiteAuto; null until it has). `former`: the file's name of the model its source served before
+ * (siteModel.ts RETIRED) where a copy of it is kept in this page as last read, which the page forgets at the soonest
+ * once the current one is kept to last and has loaded on this device (siteAuto.ts keepReplacing, tidyFormer, which
+ * also wait while this tab has it chosen or in use, or another tab of this build has it chosen or loaded, as the
+ * browser's Web Locks tell); null or absent where none is. `loaded`: whether the current one has loaded on this
+ * device once, as last read (siteAuto.ts createLoadedMark); absent where not known.
  */
 export interface SiteFacts {
   readonly from: 'site' | 'app' | 'launcher'
@@ -113,6 +118,10 @@ export interface SiteFacts {
   readonly offered: boolean | null
   readonly kept: boolean
   readonly decided: string | null
+  readonly former?: string | null
+  readonly loaded?: boolean
+  /** The web copy's start asks the visitor first and waits for the answer (modelConsent.ts); absent where not. */
+  readonly asking?: boolean
 }
 
 /** Everything buildBrain decides by, read from memory (createBrainReadout reads it from the sources). */
@@ -179,6 +188,8 @@ const NO_PAGE_MODEL = 'no model file is kept in this page'
 
 /** Why a default model the page got this visit is not kept now (ask file forget removed it). */
 const FORGOTTEN = "it is no longer kept in this page, and the button on Sloane's card gets it again"
+/** Why it waits while the web copy asks first (modelConsent.ts askLine). */
+export const ASKING = 'it waits for an answer to the line asking for it, Get it or Not now'
 
 /** A share in whole percent (0 with nothing to count). */
 const pct = (done: number, total: number): number => (total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0)
@@ -209,6 +220,7 @@ function defaultOf(f: BrainFacts): BrainDefault | null {
   if (j?.phase === 'failed') return Object.freeze({ ...base, state: 'held', why: j.why })
   if (j?.phase === 'stopped') return Object.freeze({ ...base, state: 'held', why: STOPPED_BY[j.by] })
   if (s.decided !== null) return Object.freeze({ ...base, state: 'held', why: s.decided })
+  if (s.asking) return Object.freeze({ ...base, state: 'held', why: ASKING })
   return Object.freeze({ ...base, state: 'waiting' })
 }
 
@@ -229,6 +241,29 @@ function defaultLine(d: BrainDefault | null, brain: Brain | null, model: string 
   if (d.state === 'held') return `; ${name} waits: ${d.why ?? 'the page did not say why'}`
   if (d.state === 'waiting') return `; ${name} is not decided yet: the page decides once the city is on screen`
   return ''
+}
+
+/**
+ * What the default model's part adds of the former model kept in this page (SiteFacts former), '' where there is none
+ * or nothing to say of it (the app's own runner, a page served no default model): while the default model comes, that
+ * the former one stays kept at least until the new one is kept and has loaded here; while it is kept, that the former
+ * one still is too, at least until the default model has loaded here where that is not known to have happened yet
+ * (`loaded` false: siteAuto.ts forgetFormer waits for it). Each says "at least": the forget also waits while this tab
+ * has the former one chosen or in use, or another tab of this build has it, as the browser's Web Locks tell (a tab
+ * of an earlier build, or any tab in a browser without Web Locks, is not seen), and never comes where the new copy is
+ * for this visit only. Else that it stays until it is replaced.
+ */
+function formerLine(d: BrainDefault | null, former: string | null | undefined, loaded: boolean | undefined): string {
+  if (!former || d === null || d.from === 'native' || d.state === 'none') return ''
+  if (d.state === 'getting') {
+    return `: it replaces ${former}, which stays kept in this page at least until the new one is kept and has loaded`
+      + ' here'
+  }
+  if (d.state === 'kept') {
+    const until = loaded === false ? ', at least until her default model has loaded here' : ''
+    return `; ${former}, the model it replaces, is still kept in this page${until}`
+  }
+  return `; ${former} stays kept in this page until her default model replaces it`
 }
 
 /**
@@ -281,7 +316,8 @@ export function buildBrain(f: BrainFacts): BrainReadout {
     server,
     model,
     // The reason the head gave is not said twice by the default's part.
-    where: `${head}${cannot !== null && d?.state === 'held' && d.why === cannot ? '' : defaultLine(d, brain, model)}`,
+    where: `${head}${cannot !== null && d?.state === 'held' && d.why === cannot ? '' : defaultLine(d, brain, model)}`
+      + formerLine(d, f.site?.former, f.site?.loaded),
     downloading: d?.state === 'getting' ? Object.freeze({ done: d.done, total: d.total }) : null,
     default: d,
   })

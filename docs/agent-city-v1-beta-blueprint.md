@@ -424,9 +424,10 @@ the page carries the runtime, and the file is the operator's. The MANUAL's A mod
 `claude`. Where there is no runner (a browser, the Windows app, a Linux or macOS build without the feature) it lists
 nothing, so every look reads as it did. The Linux app's `.deb`, `.rpm` and `.AppImage` (the build matrix's
 `linux-x64` and `linux-arm64`) and the macOS app's `.dmg` and zipped `.app` (`macos-universal`, 14 November 2026)
-are built with the runner and carry Qwen2.5 1.5B Instruct for it (the MANUAL's The Linux app's model and The macOS
-app's model); CI checks the real model in those packages, not the container that wrote this, and no macOS run of
-that check had happened when the macOS app was added. The page's half is
+are built with the runner and carry Qwen3.5 2B for it (Qwen2.5 1.5B Instruct before the move to Qwen3.5 in PR #191;
+the MANUAL's The Linux app's model and The macOS app's model); CI checks the real model in those packages, not
+the container that wrote this (it had run with the 1.5B, not yet with the 2B), and no macOS run of that check had
+happened when the macOS app was added. The page's half is
 also proven against a fake shell that replays `native/llm/tests/wire.json`.
 
 ### 8.4 Pings and closed captions

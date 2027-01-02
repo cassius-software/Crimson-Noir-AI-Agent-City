@@ -37,12 +37,14 @@ import { pageHand } from './padNav.ts'
 import { GlyphKey } from './Hud.tsx'
 import type { SiteModelFrom, SiteModelHost, SiteModelLine, SiteModelProgress } from '../09_Cognition/siteModel.ts'
 import type { SiteJobState } from '../09_Cognition/siteJob.ts'
+import { siteOffer } from '../09_Cognition/siteOffer.ts'
 import type { Nudge } from '../09_Cognition/tutorial.ts'
 import type { LaneLine } from '../08_Swarm/team.ts'
 import { phaseLine, type Chat, type ChatTurn, type Voice } from './onboarding/voice.ts'
 import { CONCIERGE_NAME } from './onboarding/script.ts'
 import { heardGoal } from './onboarding/heard.ts'
 import { insideKeys } from '../04_Connect_Hardware/keyboardSense.ts'
+import { ASK_ROOT } from './ModelAskBar.tsx'
 import { keysView } from '../04_Connect_Hardware/keysHost.ts'
 import { languageName, tr } from '../lang/store.ts'
 import { useLang } from '../lang/useLang.ts'
@@ -66,6 +68,11 @@ const SLOANE = {
 type View = 'ask' | 'greet' | 'help' | 'chip' | 'goal' | 'nudge'
 type Mood = 'new' | 'back' | 'renamed' | 'skipped'
 
+/** The press landed on the web copy's line asking for her model (ModelAskBar.tsx), which is not a step away. */
+function insideAsk(target: unknown): boolean {
+  const el = target as { closest?: (selector: string) => unknown } | null
+  return !!el && typeof el.closest === 'function' && el.closest(ASK_ROOT) !== null
+}
 /** Keys that mean the player is under way: the open card steps aside. */
 const MOVE_KEYS: ReadonlySet<string> = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE'])
 
@@ -89,7 +96,7 @@ const TALK_KEPT = 16
 /** What Sloane says when no model answers this page: plainly that none does, and what they can still do. */
 const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat. I can still change the city for you: try “make it night”.'
 /** A model file small enough for a first visit, named in the hint beside the picker (it runs on a processor alone). */
-const SMALL_MODEL_HINT = 'A small model file runs right in this page: a .gguf such as Qwen2.5 0.5B Instruct at Q4_K_M, about 0.4 GB.'
+const SMALL_MODEL_HINT = 'A small model file runs right in this page: a .gguf such as Qwen3.5 0.8B at Q4_K_M, about 550 MB.'
 /** A page Ollama answers by default (localhost, 127.0.0.1 and 0.0.0.0 on any port; not [::1]). */
 const LOOPBACK_PAGE = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?$/
 /** The card's line for a reply. */
@@ -134,7 +141,15 @@ const [ORC_BEFORE, ORC_AFTER] = ORC_NOTICE.split(ORC_REGISTRATION)
  *  phone it gives up the stick's inner edge rather than shrink under 15.5 rem); at the wheel it stands over
  *  them. Upright a card starts 7.5 rem under the frame's top: under the minimap and the HUD's one panel beside it,
  *  with the first walk's strip, which ends level with the minimap (status chips below that line take no taps, and an
- *  open card lies over them). On a short screen every card scrolls inside its own height rather than run off the top
+ *  open card lies over them). While the web copy's line asking for her model stands at the top (ModelAskBar.tsx), the
+ *  upright frame starts below it where the screen has room (--frame-top, index.css), so the card hangs from below its
+ *  minimap (--under-map) and never starts above the line's foot; her chip stands there too, but its top stays 2.5 rem
+ *  above the touch buttons (so it still ends above them), and at a large text size on a small phone, where the line's
+ *  foot is lower than that, the chip lies behind the line's glass until it is answered. Sideways her chip stands
+ *  below the line the same way, and every card of hers grows up to its foot at most. On a wide screen her cards do
+ *  too, and her chip keeps its place above the minimap (in a short window at a large text size it can lie behind the
+ *  line's glass).
+ *  On a short screen every card scrolls inside its own height rather than run off the top
  *  (the controls list grows by the Menu's row on touch). The chip stands under the minimap and under the HUD's panels (their foot
  *  is --hud-bottom, published by the HUD), ending above the touch buttons; upright on foot the HUD's toasts start
  *  below it (--chip-bottom, published here), and at the wheel one toast stands with the panels and the chip below it. On a short touch screen in landscape it rises to end above the buttons when they reach up that far, and
@@ -169,13 +184,13 @@ export const WIDE_SPACER = 'h-[8.5rem] min-h-[3.25rem] shrink [@media(min-width:
  *  under them first shrinking to two lines that scroll (or waiting in the full list: NOTICE_ROOM_REM); only where even
  *  those outrun it does the whole card scroll. Scrolled as one block, her goal field (focused without a scroll) stood
  *  below the card's foot at 1280 x 720 and 200 % text, with Continue and Cancel, and typing scrolled Close off its top. */
-const WIDE_CARD_AT = 'relative flex shrink-0 flex-col max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
+const WIDE_CARD_AT = 'relative flex shrink-0 flex-col max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(max(1.25rem,env(safe-area-inset-top)),var(--ask-floor))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(max(1.25rem,env(safe-area-inset-top)),var(--ask-floor))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
 const CARD_AT = {
-  tall: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_max(0.75rem,env(safe-area-inset-bottom)))] max-w-[28rem] overflow-y-auto overscroll-contain',
-  tallTouch: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1))_-_0.5rem)] max-w-[28rem] overflow-y-auto overscroll-contain',
-  short: 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(calc(env(safe-area-inset-left,0px)+0.75rem),min(calc(env(safe-area-inset-left,0px)+12.5rem),calc(100%_-_calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_-_16rem)))] right-[calc(calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_+_0.5rem)] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-bottom))_-_max(0.75rem,env(safe-area-inset-top)))] max-w-[28rem] overflow-y-auto overscroll-contain',
-  shortDriving: 'bottom-[calc(calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_+_0.5rem)] left-[max(calc(env(safe-area-inset-left,0px)+0.75rem),min(calc(env(safe-area-inset-left,0px)+12.5rem),calc(100%_-_max(0.75rem,env(safe-area-inset-right))_-_15.5rem)))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_-_0.5rem_-_max(0.75rem,env(safe-area-inset-top)))] max-w-[28rem] overflow-y-auto overscroll-contain',
-  shortRaised: 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-bottom))_-_4.5rem_-_max(0.75rem,env(safe-area-inset-top)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[18rem] -translate-x-1/2 overflow-y-auto overscroll-contain',
+  tall: 'top-[var(--under-map)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_var(--under-map)_-_max(0.75rem,env(safe-area-inset-bottom)))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  tallTouch: 'top-[var(--under-map)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_var(--under-map)_-_calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1))_-_0.5rem)] max-w-[28rem] overflow-y-auto overscroll-contain',
+  short: 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(calc(env(safe-area-inset-left,0px)+0.75rem),min(calc(env(safe-area-inset-left,0px)+12.5rem),calc(100%_-_calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_-_16rem)))] right-[calc(calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_+_0.5rem)] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-bottom))_-_max(max(0.75rem,env(safe-area-inset-top)),var(--ask-floor)))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  shortDriving: 'bottom-[calc(calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_+_0.5rem)] left-[max(calc(env(safe-area-inset-left,0px)+0.75rem),min(calc(env(safe-area-inset-left,0px)+12.5rem),calc(100%_-_max(0.75rem,env(safe-area-inset-right))_-_15.5rem)))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_-_0.5rem_-_max(max(0.75rem,env(safe-area-inset-top)),var(--ask-floor)))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  shortRaised: 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-bottom))_-_4.5rem_-_max(max(0.75rem,env(safe-area-inset-top)),var(--ask-floor)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[18rem] -translate-x-1/2 overflow-y-auto overscroll-contain',
 } as const
 /** Her chip's places. wide, above the minimap (its 13 rem and 0.75 rem apart), up to 18 rem, but never past the frame's
  *  top inset: the chip is 2.125 rem tall (her 24 px mark, its padding and border), and at 200 % text it ran 48 px off the
@@ -188,12 +203,14 @@ const CARD_AT = {
 const CHIP_AT = {
   wide: 'bottom-[min(calc(max(1.25rem,env(safe-area-inset-bottom))_+_13.75rem),calc(100%_-_max(1.25rem,env(safe-area-inset-top))_-_2.125rem))] left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]',
   compact: 'right-[max(0.75rem,env(safe-area-inset-right))] max-w-[min(18rem,calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_max(0.75rem,env(safe-area-inset-right))))]',
-  shortTouch: '[--chip-top:min(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem))] [--chip-right:calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0rem,calc((max(0.75rem,env(safe-area-inset-top))_+_7.25rem_-_var(--chip-top))_*_100),7.5rem))] [--chip-left:max(calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem),min(calc(calc(var(--hud-right,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem_+_clamp(0px,calc((calc(var(--hud-row-bottom,0px)_/_var(--ui-zoom,1))_+_0.25rem_-_var(--chip-top))_*_10000),100vw))))] top-(--chip-top) right-(--chip-right) max-w-[min(max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left)))),calc(100%_-_var(--chip-right)_-_max(0.75rem,env(safe-area-inset-left))))]',
+  shortTouch: '[--chip-top:min(max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),var(--ask-floor)),calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem))] [--chip-right:calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0rem,calc((max(0.75rem,env(safe-area-inset-top))_+_7.25rem_-_var(--chip-top))_*_100),7.5rem))] [--chip-left:max(calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem),min(calc(calc(var(--hud-right,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem_+_clamp(0px,calc((calc(var(--hud-row-bottom,0px)_/_var(--ui-zoom,1))_+_0.25rem_-_var(--chip-top))_*_10000),100vw))))] top-(--chip-top) right-(--chip-right) max-w-[min(max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left)))),calc(100%_-_var(--chip-right)_-_max(0.75rem,env(safe-area-inset-left))))]',
 } as const
 /** The compact chip's top (inline, not a class, because the same expression is published as --chip-bottom): under
  *  the minimap, or the speed chip at the wheel, and under the HUD's panels (--hud-bottom, from Hud.tsx) when they
- *  reach lower, as a readout with a device line does on an upright phone, but always ending above the touch buttons
- *  (where both cannot hold it stands over a panel, which takes no taps, never over a button). */
+ *  reach lower, as a readout with a device line does on an upright phone, and below the web copy's line asking for
+ *  her model while it shows (--ask-floor and --under-map, index.css), but always ending above the touch buttons
+ *  (where they cannot all hold it stands over a panel, which takes no taps, or behind the line's glass, which is
+ *  answered in one tap, never over a button). */
 const CHIP_TOP = {
   /** On a short touch screen in landscape while the first walk's card is up between the thumbs (onboarding/FirstWalk.tsx
    *  AT.between, `beside` here): CHIP_AT.shortTouch's own top, unless the walk card's band, from 10.5 rem under the top
@@ -203,9 +220,12 @@ const CHIP_TOP = {
    *  same step (0 while the band holds 8 rem, else the screen's height), so they agree without a word between them;
    *  the step reads the HUD's foot latched at its highest (--hud-foot-peak, footPeak.ts), so captions coming and going
    *  never flip the chip from under a thumb. The chip publishes its foot as --chip-bottom for the card. */
-  walk: 'max(max(0.75rem, env(safe-area-inset-top)), calc(min(calc(max(0.75rem, env(safe-area-inset-top)) + 7.5rem), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem)) - clamp(0px, calc((8rem - calc(calc(100dvh / var(--ui-zoom, 1)) - max(0.75rem, env(safe-area-inset-top)) - 10.5rem - max(max(0.75rem, env(safe-area-inset-bottom)), calc(calc(var(--hud-foot-peak, var(--hud-foot, 0px)) / var(--ui-zoom, 1)) + 0.5rem)))) * 10000), 100vh)))',
-  foot: 'min(max(calc(max(0.75rem, env(safe-area-inset-top)) + 7.5rem), calc(calc(var(--hud-bottom, 0px) / var(--ui-zoom, 1)) + 0.5rem)), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem))',
-  driving: 'min(max(calc(max(0.75rem, env(safe-area-inset-top)) + 11.75rem), calc(calc(var(--hud-bottom, 0px) / var(--ui-zoom, 1)) + 0.5rem)), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem))',
+  walk: 'max(max(max(0.75rem, env(safe-area-inset-top)), min(var(--ask-floor), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem))), calc(min(max(calc(max(0.75rem, env(safe-area-inset-top)) + 7.5rem), var(--ask-floor)), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem)) - clamp(0px, calc((8rem - calc(calc(100dvh / var(--ui-zoom, 1)) - max(0.75rem, env(safe-area-inset-top)) - 10.5rem - max(max(0.75rem, env(safe-area-inset-bottom)), calc(calc(var(--hud-foot-peak, var(--hud-foot, 0px)) / var(--ui-zoom, 1)) + 0.5rem)))) * 10000), 100vh)))',
+  foot: 'min(max(var(--under-map), calc(calc(var(--hud-bottom, 0px) / var(--ui-zoom, 1)) + 0.5rem)), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem))',
+  driving: 'min(max(calc(var(--frame-top) + 11.75rem), calc(calc(var(--hud-bottom, 0px) / var(--ui-zoom, 1)) + 0.5rem), var(--ask-floor)), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem))',
+  /** A low window without the touch buttons (layout short, not a phone held sideways): the HUD's frame does not move
+   *  there (Hud.tsx upright is compact and not short), so the chip stands under its minimap and the line alone. */
+  low: 'min(max(calc(max(0.75rem, env(safe-area-inset-top)) + 7.5rem), calc(calc(var(--hud-bottom, 0px) / var(--ui-zoom, 1)) + 0.5rem), var(--ask-floor)), calc(calc(100dvh / var(--ui-zoom, 1)) - calc(var(--touch-top, 0px) / var(--ui-zoom, 1)) - 2.5rem))',
 } as const
 
 /** A media query as a stable external store (same queries as the HUD's compact layout). */
@@ -360,9 +380,11 @@ export interface ConciergeProps {
   appModel?: AppModelLine | null
   /**
    * Optional: the model this site serves beside the page (09_Cognition/siteModel.ts, built by App.tsx), offered when no
-   * model answers: one tap downloads it, checks it, keeps it and asks the last turn again. The page may get it by itself
-   * too (09_Cognition/siteAuto.ts): either way its one job (siteJob.ts) shows its progress and its Stop here, on the
-   * conversation, on the card's other views and on the chip. Null: nothing to offer.
+   * model answers: one tap downloads it, checks it, keeps it and asks the last turn again; and under her reply while
+   * the in-page model chosen or in use is the one the site served before (siteOffer.ts: a returning visitor's
+   * page may wait for this button). The page may get it by itself too (09_Cognition/siteAuto.ts): either way its one
+   * job (siteJob.ts) shows its progress and its Stop here, on the conversation, on the card's other views and on the
+   * chip. Null: nothing to offer.
    */
   siteModel?: SiteModelHost | null
   /** Optional: the lanes of the team the host opened for the brief (08_Swarm/team.ts lines), shown under it as they run. */
@@ -491,10 +513,15 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   /** Whether the card is on a conversation, read when a download ends minutes after the render that started it. */
   const onChat = useRef(false)
   useEffect(() => { onChat.current = dialogue.brief?.chat === true })
-  const offering = talk?.state === 'none' && siteModel !== null && !noPageModel
-  // Asked again at each conversation that ends with no model, and after each try to get it: whether the site serves it
-  // (the host asks the manifest once a visit, again only after the site could not be reached) and whether this
-  // browser keeps it now, so the button never says "kept" of a copy that has gone, nor hides an offer for good.
+  /** The model the site served before, while it is the in-page model chosen or in use (read from memory), or null. */
+  const former = siteModel?.former?.() ?? null
+  /** Where the site's model is offered in this conversation: in place of a reply, under one, or not at all. */
+  const offer = siteOffer(talk?.state, former)
+  const offering = offer !== null && siteModel !== null && !noPageModel
+  // Asked again at each conversation that ends with no model, or whose reply comes while the former model is chosen
+  // or in use, and after each try to get it: whether the site serves it (the host asks the manifest once a visit,
+  // again only after the site could not be reached) and whether this browser keeps it now, so the button never says
+  // "kept" of a copy that has gone, nor hides an offer for good.
   const noneOf = talk?.id
   const fetchingSite = getting !== null
   useEffect(() => {
@@ -772,7 +799,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // First movement puts the card away: walking keys (not typed into a field) or a touch outside the card
   // (the stick, the look drag, a car button). Mouse clicks and drags are looking, not moving. Esc dismisses
   // (in the goal dialogue, it backs out one step). Space on one of the card's own buttons (a chip reached
-  // with Tab) presses it, as Enter does; it is not a step.
+  // with Tab), or on the web copy's line asking for her model, presses it, as Enter does; it is not a step.
   const onWindowKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || isEditable(e.target)) return
     if (e.key === 'Escape') {
@@ -780,13 +807,14 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       else if (view === 'goal') backOut()
       else settle()
     } else if (MOVE_KEYS.has(e.code)) {
-      const pressing = e.code === 'Space' && e.target instanceof HTMLButtonElement && cardRef.current?.contains(e.target)
+      const pressing = e.code === 'Space' && e.target instanceof HTMLButtonElement && (cardRef.current?.contains(e.target) || insideAsk(e.target))
       if (!pressing) settle()
     }
   })
   const onWindowPointer = useEffectEvent((e: PointerEvent) => {
-    // A press on the on-screen keys is typing in the card's field, not a step away from it.
-    if (e.pointerType === 'mouse' || cardRef.current?.contains(e.target as Node) || insideKeys(e.target)) return
+    // A press on the on-screen keys is typing in the card's field, not a step away from it, and an answer to the web
+    // copy's line asking for her model (ModelAskBar.tsx) is not one either.
+    if (e.pointerType === 'mouse' || cardRef.current?.contains(e.target as Node) || insideKeys(e.target) || insideAsk(e.target)) return
     settle()
   })
   // Ground covered since the card opened (or came back into view) is movement whatever the input. A
@@ -850,7 +878,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // it rather than pass under it; sideways during the first walk the walk's card stands under it (CHIP_TOP.walk). A
   // ref callback (a new one when the top changes), cleaned up when the chip goes.
   const sideways = layout === 'short' && overlay && landscape
-  const chipTop = layout === 'wide' || sideways ? null : CHIP_TOP[layout === 'tall' && driving ? 'driving' : 'foot']
+  const chipTop = layout === 'wide' || sideways ? null : CHIP_TOP[layout === 'short' ? 'low' : driving ? 'driving' : 'foot']
   const walkTop = sideways && beside && !driving ? CHIP_TOP.walk : null
   const footOf = chipTop ?? walkTop
   const chipRef = useCallback((el: HTMLElement | null) => {
@@ -997,9 +1025,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // One filled button a view: while the conversation offers a model (the site's, or a file to choose) the offer is it,
   // and Send stands beside it as a plain button.
   const offered = talk?.state === 'none' && !getting && (!!site || (!!onPickModel && !noPageModel))
-  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason): the field keeps
-  // the card's usual gap under her line where it does not.
-  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped'
+  // Whether the offer under a reply shows (siteOffer.ts 'former'): the site's model, while the in-page model chosen or
+  // in use is the one the site served before, and no try to get it is under way.
+  const formerRow = offer === 'former' && former !== null && !!site && !getting && !noPageModel
+  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason, the offer under
+  // a reply): the field keeps the card's usual gap under her line where it does not.
+  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped' || formerRow
 
   // A speaker layout: Sloane's mark beside their name and line, everything they offer under the line.
   const card = (
@@ -1113,6 +1144,24 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     {talk.state !== 'held' && <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>}
                     {talk.why && <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>{talk.why}</span>}
+                  </div>
+                )}
+                {formerRow && site && former !== null && (
+                  <div className="mt-1.5" data-former-model>
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>
+                        {formerHint(former, site, from)}
+                      </span>
+                      <button type="button" onClick={getSite} className={link} data-action="site-model-former">
+                        {site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}
+                      </button>
+                    </div>
+                    {/* Why the last try to get it ended short (a tap's, or the page's own): the button is back. */}
+                    {gotWhy && (
+                      <p role="status" className={`mt-1 text-[11px] leading-snug break-words ${muted}`} data-former-why>
+                        {gotWhy}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1388,7 +1437,18 @@ function siteHint(site: SiteModelLine, from: SiteModelFrom = 'site'): string {
   if (site.kept) return `${site.title} is kept in this ${from === 'app' ? 'page' : 'browser'} already. `
   if (from === 'app') return `${site.title}, ${site.size}: it came with this app, and is checked against the copy the app was built for and kept in this page (Apache-2.0). `
   if (from === 'launcher') return `${site.title}, ${site.size}: it came with this package and is served by its launcher on this machine, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
-  return `${site.title}, ${site.size}: downloaded once from this site, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
+  return `${site.title}, ${site.size}: downloaded from this site, later updates to it included, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
+}
+
+/**
+ * The line beside the offer under a reply while the in-page model chosen or in use is the source's former model
+ * (siteOffer.ts 'former'): which model that is, that this page still has it chosen or loaded (all the in-page mind
+ * tells: another brain may have given this reply), and what replaces it.
+ */
+function formerHint(former: string, site: SiteModelLine, from: SiteModelFrom = 'site'): string {
+  const was = from === 'app' ? 'this app carried' : from === 'launcher' ? 'this package carried' : 'this site served'
+  const next = site.kept ? `${site.title} is kept here already.` : `${site.title} replaces it.`
+  return `${former} is the model ${was} before, and this page still has it chosen or loaded. ${next}`
 }
 
 /** The hint where the app's own model could not start: its reason, never the model's name (nativeMind.ts takes it out). */
