@@ -278,7 +278,8 @@ test('every resting piece carries its group, and what must never rest carries no
     visit(file)
   }
   assert.equal(glass, 10 + 5, 'every piece but the minimap was read')
-  assert.match(HUD, /className=\{`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 \$\{mapRing\}`\}/, "the minimap's canvas is its own glass ring")
+  // (Without overflow-hidden, which would square it in Firefox: a canvas told to hide its overflow is not rounded there.)
+  assert.match(HUD, /className=\{`absolute bottom-0 left-0 h-52 w-52 rounded-full border-4 \$\{mapRing\}`\}/, "the minimap's canvas is its own glass ring")
 })
 
 test('the stylesheet fades each group to its level from the tokens, slowly out and fast in, and leaves a lit piece alone', () => {

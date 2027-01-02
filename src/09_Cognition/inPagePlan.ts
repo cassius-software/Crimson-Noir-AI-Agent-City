@@ -28,6 +28,7 @@ export interface PlanEnv {
   memoryGb: number | undefined  // navigator.deviceMemory
   isolated: boolean             // canShareMemory(): threads > 1 only when true
   f16: boolean                  // the city's GPU device has 'shader-f16'
+  late?: boolean                // the browser hands the GPU's results back late (gpuDevice.ts handsBackLate), as Firefox does
   gpuMode: GpuMode
   gpuFailed: boolean            // a GPU load failed this visit
 }
@@ -127,14 +128,15 @@ function profileOf(env: Pick<PlanEnv, 'mobile' | 'lite' | 'gpuClass'>): Profile 
 /**
  * Whether the model runs on the GPU. The operator's `off` and a GPU load that already failed this visit both mean
  * the processor; `on` means the GPU on any device; otherwise a desktop uses it only when the city's GPU device has
- * shader-f16 (the spike saw wllama, asked for the GPU on a device without it, run on the processor without a word),
- * and a phone never does, so the model does not take the GPU the city is drawn with. A failed load wins over `on`
- * for the rest of the visit (inPage.ts).
+ * shader-f16 (the spike saw wllama, asked for the GPU on a device without it, run on the processor without a word)
+ * and only in a browser that hands the GPU's results back at once (the runtime waits for dozens with every token: some
+ * seconds a token where the browser looks for them ten times a second), and a phone never does, so the model does not
+ * take the GPU the city is drawn with. A failed load wins over `on` for the rest of the visit (inPage.ts).
  */
 function gpuFor(env: PlanEnv, profile: Profile): boolean {
   if (env.gpuMode === 'off' || env.gpuFailed) return false
   if (env.gpuMode === 'on') return true
-  return (profile === 'discrete' || profile === 'integrated') && env.f16
+  return (profile === 'discrete' || profile === 'integrated') && env.f16 && env.late !== true
 }
 
 /**

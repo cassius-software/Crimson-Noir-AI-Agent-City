@@ -36,6 +36,9 @@ run_one() {
     # Not in ALL: it needs a Chrome or Chromium (ci.yml's browser job has one) and dist/ from page-build. The
     # screenshots go to $BROWSER_SHOTS when it is set; $BROWSER_SHARD (i/n) runs only part i of n of the scenarios.
     page-browser)  node tools/browser/smoke.mjs ${BROWSER_SHOTS:+--out "$BROWSER_SHOTS"} ${BROWSER_SHARD:+--shard "$BROWSER_SHARD"} ;;
+    # Not in ALL: it needs a Firefox, a Vulkan driver and a PulseAudio server (ci.yml's firefox job has all three), and
+    # dist/ from page-build. The city started and every control pressed in Firefox; the screenshots go where the others do.
+    page-firefox)  node tools/browser/smoke.mjs --firefox ${BROWSER_SHOTS:+--out "$BROWSER_SHOTS"} ;;
     # Not in ALL: it needs a Chrome or Chromium too. Every crowd kernel's passes compiled under the browser's WebGPU.
     page-kernels)  node tools/browser/kernels.mjs ;;
     # Not in ALL: it needs a Chrome or Chromium too (not dist/). Nightglass's scenes drawn by its WebGPU back end in the

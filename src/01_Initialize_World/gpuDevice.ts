@@ -172,6 +172,57 @@ export async function acquireDevice(gpu: GpuEntry | null | undefined, secure: bo
   return { adapter, device }
 }
 
+/** How many trivial results in a row the page asks the GPU for, to hear how the browser hands them back; the first is not timed. */
+const LATE_ASKS = 5
+/**
+ * They come late when the timed ones took longer than this together, ms. Chrome needs a few for each. A browser that
+ * looks ten times a second needs three of its tenths at the least, however late the page itself hears of each.
+ */
+export const LATE_MS = 200
+/** How many times the page asks before it takes late answers for the browser's way, and how long it waits between two, ms. */
+const LATE_TRIES = 30
+const LATE_PAUSE_MS = 1000
+
+/**
+ * Whether this browser hands the GPU's results back late, whatever the GPU. Firefox looks for them on a timer, ten
+ * times a second (its bug 1870699; 100 ms for four bytes in Firefox 162, on the page and in a worker), where Chrome
+ * hands each one over as it is ready. The city never waits for a result within a frame, so it draws the same; a
+ * model's runtime waits for dozens with every token it writes (4.7 s a token in Firefox 162, for a model of 153 KB that
+ * writes a hundred a second on the processor), and is then slower on the best GPU than on the processor (inPagePlan.ts).
+ * Asked of the browser and not read off its name, so a Firefox that has mended it is believed the same day.
+ * It is asked on a device of its own that draws nothing, because Firefox also hands a device's results over at that
+ * device's next submit: on the city's, sixty frames a second would hide the timer (measured: 16 ms). One prompt run of
+ * answers settles it. A page in the middle of something long hears late in any browser, so it is asked again, for half
+ * a minute; a GPU that the city leaves no time (a software one) is late all through, and no place for a model either.
+ * Until it is settled, with no device to ask, with one that goes meanwhile, or once the asker is `gone`, the answer is
+ * late. `now` and `sleep` are the tests' clock.
+ */
+export async function handsBackLate(gpu: GpuEntry | null | undefined, o: { gone?: () => boolean; now?: () => number; sleep?: (ms: number) => Promise<void> } = {}): Promise<boolean> {
+  const now = o.now ?? (() => performance.now())
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  let device: GPUDevice | null = null
+  try {
+    const adapter = await gpu?.requestAdapter({ powerPreference: POWER })
+    if (!adapter) return true
+    device = await adapter.requestDevice({ label: 'page: is the GPU heard at once' })
+    for (let n = 1; ; n++) {
+      let from = 0
+      for (let k = 0; k < LATE_ASKS; k++) {
+        device.queue.submit([device.createCommandEncoder().finish()])
+        await device.queue.onSubmittedWorkDone()
+        if (k === 0) from = now()
+      }
+      if (now() - from < LATE_MS) return false
+      if (n === LATE_TRIES || o.gone?.()) return true
+      await sleep(LATE_PAUSE_MS)
+    }
+  } catch {
+    return true
+  } finally {
+    device?.destroy()
+  }
+}
+
 /** How often a page that lost the GPU asks whether it is back before it starts again, ms. */
 export const GPU_BACK_EVERY_MS = 500
 /** How long it asks at most before it starts again regardless, ms. */

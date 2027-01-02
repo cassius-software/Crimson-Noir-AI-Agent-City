@@ -119,6 +119,17 @@ test('the GPU: off and a failed GPU load mean the processor, on means the GPU, a
   }
 })
 
+test('the GPU: a browser that hands its results back late (Firefox) runs the model on the processor, unless the operator asks for the GPU', () => {
+  for (const [row, e] of Object.entries(ROWS)) {
+    const at = (gpuMode: GpuMode, late?: boolean) => placement({ ...e, gpuMode, f16: true, late })
+    assert.equal(at('auto', true).gpu, false, `${row} auto, late`)
+    assert.equal(at('auto', false).gpu, at('auto').gpu, `${row} auto, prompt: as if it had not been asked`)
+    assert.equal(at('on', true).gpu, true, `${row} on, late: the operator's word`)
+    assert.equal(at('off', true).gpu, false, `${row} off, late`)
+    assert.deepEqual(at('auto', true), { ...at('auto'), gpu: false }, `${row}: nothing else of the plan moves`)
+  }
+})
+
 test('threads: one in a page that is not isolated; otherwise per profile, clamped to the cores there are', () => {
   for (const [row, e] of Object.entries(ROWS)) {
     for (const cores of [1, 2, 4, 8, 16, 64]) assert.equal(placement({ ...e, cores, isolated: false }).threads, 1, `${row}, ${cores} cores, not isolated`)

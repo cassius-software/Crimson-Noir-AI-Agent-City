@@ -16,8 +16,11 @@
  * Each stage's bindings are counted against what WebGPU promises every adapter (twelve uniform buffers a stage, eight
  * storage buffers, sixteen textures and samplers): the crowd's fragment stage reached thirteen uniform buffers, one
  * per palette, when the wardrobe's coats, trims and scarves were added, and no body's pipeline built on any device.
+ * And no stage hands `mix` or `smoothstep` numbers alone (numbersAlone): Firefox's compiler refuses the module, and the
+ * city does not start in it. The far crowd's tweed did, `mix( 0.08, 0.08, 0.0 )`, for six weeks, and Chrome took it.
  * What breaks if it is removed? A material whose shader grows without bound in either pass, or that takes rain mode
- * twice, or that binds more than a stage is promised, would only show on a device drawing that map with shadows on.
+ * twice, or that binds more than a stage is promised, would only show on a device drawing that map with shadows on;
+ * a line only Firefox refuses, only on the page of a visitor who uses it.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -182,6 +185,25 @@ function firstSetInBranch(fragment: string): string[] {
   return out
 }
 
+/**
+ * The calls of `mix` and `smoothstep` in a stage whose arguments are numbers alone, no name among them. WGSL leaves such
+ * a call without a concrete type, to be worked out while compiling, and the compiler Firefox uses (naga) works out most
+ * of the built-in functions so but not these two: "Abstract types may only appear in constant expressions", and the
+ * module is refused. (Asked of Firefox 162 for 45 built-in functions, in five places a call can stand: these two alone, in
+ * every place; an argument with a type of its own, f32( 0.5 ), is enough for it to take them.)
+ */
+function numbersAlone(wgsl: string): string[] {
+  const out: string[] = []
+  for (const m of wgsl.matchAll(/\b(?:mix|smoothstep)\s*\(/g)) {
+    let depth = 1, end = m.index + m[0].length
+    for (; end < wgsl.length && depth > 0; end++) depth += wgsl[end] === '(' ? 1 : wgsl[end] === ')' ? -1 : 0
+    const args = wgsl.slice(m.index + m[0].length, end - 1)
+    // A number may hold letters of its own: 1e-6, 0.5f, 2u.
+    if (!/[A-Za-z_]/.test(args.replace(/\b\d[\d.]*(?:e[-+]?\d+)?[fhiu]?\b/g, '0'))) out.push(wgsl.slice(m.index, end))
+  }
+  return out
+}
+
 /** Runs `fn` with three's console caught: what three says that is not a plain log line (a warning, an error). */
 function caught<T>(fn: () => T): { value: T; logged: string[] } {
   const logged: string[] = []
@@ -297,6 +319,7 @@ function buildScene(label: string, renderer: WebGPURenderer, scene: Scene, camer
       if (pass === 'main') assert.deepEqual(firstSetInBranch(s.fragment), [], `${name}: every view variable three sets on first read is first set at the top of the stage, not inside a branch`)
       assert.ok(s.vertex.length <= STAGE_BUDGET, `${name}: vertex stage ${s.vertex.length} characters, budget ${STAGE_BUDGET}`)
       assert.ok(s.fragment.length <= STAGE_BUDGET, `${name}: fragment stage ${s.fragment.length} characters, budget ${STAGE_BUDGET}`)
+      assert.deepEqual([...numbersAlone(s.vertex), ...numbersAlone(s.fragment)], [], `${name}: no mix or smoothstep of numbers alone (Firefox refuses the module)`)
       if (pass === 'main' && NEAR_BODY.test(draw)) {
         assert.ok(s.fragment.length <= NEAR_TARGET, `${name}: the near body's fragment stage is ${s.fragment.length} characters, target ${NEAR_TARGET}`)
         // Where a chosen look's ink shows (crowd.ts inkShown, its beard's cover from 1.548 up in front of z -0.03): written
@@ -363,6 +386,13 @@ test('a view variable first set inside a branch is found, one set at the top of 
   const branch = 'fn main() {\n\tif ( x ) {\n\t\tnormalView = a;\n\t\tpositionViewDirection = b;\n\t}\n\tnormalView = a;\n\tc = dot( normalView, positionViewDirection );\n}'
   assert.deepEqual(firstSetInBranch(top), [])
   assert.deepEqual(firstSetInBranch(branch), ['normalView', 'positionViewDirection'])
+})
+
+test('a mix or a smoothstep of numbers alone is found, one with a name or a type in it is not', () => {
+  // The line Firefox refused, as three wrote it.
+  assert.deepEqual(numbersAlone('nodeVar7 = mix( a, b, ( mix( 0.08, 0.08, 0.0 ) * 0.6 ) );'), ['mix( 0.08, 0.08, 0.0 )'])
+  assert.deepEqual(numbersAlone('x = smoothstep( 0.25, ( 0.5 * 2.0 ), 1e-6 );\ny = mix( - 0.5f, 1.0, 0.5 );'), ['smoothstep( 0.25, ( 0.5 * 2.0 ), 1e-6 )', 'mix( - 0.5f, 1.0, 0.5 )'])
+  assert.deepEqual(numbersAlone('x = mix( 0.08, 0.08, k ) + smoothstep( 0.2, 0.45, f32( 0.3 ) ) + mix( vec3<f32>( 0.1 ), c, 0.5 ) + max( 0.5, 0.25 ) + remix( 0.1, 0.2, 0.3 );'), [])
 })
 
 test('the procedural city, its crowd, fleet, rigs and network ghosts: every material builds in both passes, inside the budget, rain mode once', () => {

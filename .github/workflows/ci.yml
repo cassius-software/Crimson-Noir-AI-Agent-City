@@ -22,9 +22,16 @@
 #   after a crash, in a swarm step, on the GPU or not, every worker it starts attached and audited for any address off
 #   the machine), the Lakefront Metro map with its workplaces handed to its crowd, and a city action proposed by the
 #   script, allowed from the card's key, refused, withdrawn, locked away and ended by a lost tether; the Nightglass
-#   scenes compared between WebGPU and the reference renderer (tools/browser/nightglass.mjs); the scenarios run as two
+#   scenes compared between WebGPU and the reference renderer (tools/browser/nightglass.mjs); the scenarios run as four
 #   parallel jobs (tools/browser/shard.mjs), and each job's screenshots and console transcripts are kept as an
 #   artifact;
+# - firefox: the same built page in the runner's Firefox, whose shader compiler and graphics are its own
+#   (tools/browser/smoke.mjs --firefox): the city started at three quality tiers with no shader refused, every control
+#   pressed by keyboard and mouse, gamepad and touch, the sound check's beeps played, a tiny model kept, loaded and
+#   answering in the page, the launcher's model fetched by itself, the page opened from disk, the lite profile, and the
+#   card a Firefox without WebGPU is shown. WebGPU is switched on there by preference (on Linux a released Firefox has
+#   it off), the graphics are Mesa's software driver and the sound goes nowhere: not a Windows PC, a Mac, a phone, or a
+#   graphics card;
 # - speech: the page's own speech recogniser, heard for real. A sentence is synthesized on the runner (espeak-ng; no
 #   recording is kept in the repository), the speech pack (tools/web/speechPack.mjs) reads it under Node through the
 #   page's own detector, tap and reader, and then the web copy with the pack beside it is opened in the runner's
@@ -137,18 +144,19 @@ jobs:
   # compile after them (about a minute) was cut off three seconds in. That was the runner, not the page: the two builds
   # boot in the same time on one machine (94 s and 91 s under SwiftShader, the median of three each). 90 holds that
   # runner with room for the scenarios still to come.
-  # The browser smoke runs as two jobs in parallel, each taking half of the scenarios by how long they take
-  # (tools/browser/shard.mjs; every scenario runs in exactly one of them), so neither comes near the time limit. The
-  # second also compiles every crowd kernel (about a minute); the first also runs the Nightglass check (its scenes on
-  # the WebGPU back end against the reference renderer, and its corpus compiled: about 15 s on SwiftShader, capped at
-  # 120 s). A failure in one does not cancel the other.
+  # The browser smoke runs as four jobs in parallel, each taking about a quarter of the scenarios by how long they take
+  # (tools/browser/shard.mjs; every scenario runs in exactly one of them). It was two until 27 December 2026, when the
+  # longer one took 60 to 70 minutes and every other job of a round on Linux was done in 15; on the seconds of four
+  # whole runs the longest of four takes 23 to 32. The second also compiles every crowd kernel (about a minute); the
+  # first also runs the Nightglass check (its scenes on the WebGPU back end against the reference renderer, and its
+  # corpus compiled: about 15 s on SwiftShader, capped at 120 s). A failure in one does not cancel the others.
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,16 +166,52 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: The build, then half of the city's scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page, city actions, the first walk, Lakefront Metro, the homes); the first half also compares the Nightglass scenes, the second compiles every crowd kernel
+      - name: The build, then a quarter of the city's scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page, city actions, the first walk, Lakefront Metro, the homes); the first job also compares the Nightglass scenes, the second compiles every crowd kernel
         env:
           BROWSER_SHOTS: ${{ runner.temp }}/browser
-          BROWSER_SHARD: ${{ matrix.shard }}/2
-        run: sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || 'page-nightglass' }}
+          BROWSER_SHARD: ${{ matrix.shard }}/4
+        run: sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 1 && 'page-nightglass' || matrix.shard == 2 && 'page-kernels' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: browser-smoke-${{ github.run_id }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/browser/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The other engine: the runner's own Firefox (see the header). Its WebGPU asks the machine for a Vulkan driver and its
+  # sound for a PulseAudio server, and a runner has neither: Mesa's lavapipe draws on the processor, and a null sink
+  # plays into nothing, at the pace a loudspeaker would.
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: A graphics driver and a sound output that need no hardware
+        env:
+          PULSE: ${{ runner.temp }}/pulse
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers pulseaudio
+          pulseaudio -n --daemonize=yes --use-pid-file=no --exit-idle-time=-1 -L "module-null-sink" -L "module-native-protocol-unix socket=$PULSE auth-anonymous=1"
+          echo "PULSE_SERVER=unix:$PULSE" >> "$GITHUB_ENV"
+          firefox --version
+      - name: The build, then the city in Firefox (its start at Medium, Lite and Ultra, every control, a model in the page, and the card where WebGPU is off)
+        env:
+          BROWSER_SHOTS: ${{ runner.temp }}/firefox
+        run: sh tools/selfheal/checks.sh page-build page-firefox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/firefox/
           if-no-files-found: ignore
           retention-days: 30
 

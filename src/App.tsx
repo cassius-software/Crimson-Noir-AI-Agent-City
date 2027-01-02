@@ -23,6 +23,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Engine, type EngineOptions } from './07_Execute_Actions/engine.ts'
+import { answerTail } from './07_Execute_Actions/answerTail.ts'
 import { Hud } from './07_Execute_Actions/Hud.tsx'
 import { Terminal, type TerminalHandle } from './07_Execute_Actions/terminal/Terminal.tsx'
 import { consoleDisk } from './07_Execute_Actions/consoleDisk.ts'
@@ -198,8 +199,6 @@ function noteKernelRestart(note: Omit<KernelRestartNote, 'at'>): boolean {
 const COGNITION_KEY = 'civic-simulation:cognition:v2'
 /** Where the local speech server's settings (its server, voice, model, auto) are kept between visits. */
 const SPEECH_KEY = 'civic-simulation:speech:v1'
-/** Characters of a streaming answer the HUD shows. */
-const ANSWER_TAIL = 72
 /** Where the network session token (`net join <url> <token>`) is kept between visits, like the cognition key; never in the page source. */
 const NET_TOKEN_KEY = 'civic-simulation:net:v1'
 /** The elite tier's passphrase record (operator.ts EliteVault): a salted hash, never the words. */
@@ -528,9 +527,10 @@ function lookBridge(host: { worn(): Look; seed(): number; wear(look: Look): void
 }
 
 /**
- * The HUD's view of the operator's local model and voice: an answer streaming in (its latest words, that the model
- * is still thinking, or what the model in this page is doing first: loading, reading the prompt), what the model in
- * this page is doing with no answer waiting (loading, a file being kept), or who is speaking aloud.
+ * The HUD's view of the operator's local model and voice: an answer streaming in (its latest words that the 14A screen
+ * let through, that the model is still thinking, or what the model in this page is doing first: loading, reading the
+ * prompt), what the model in this page is doing with no answer waiting (loading, a file being kept), or who is speaking
+ * aloud.
  */
 function activityText(a: { thinking: number; tail: string } | null, speaking: number, model: string | null = null): string {
   if (!a) return model ? `${model.charAt(0).toUpperCase()}${model.slice(1)}` : speaking >= 0 ? `Speaking · agent ${speaking}` : ''
@@ -559,7 +559,7 @@ function deviceMemory(): number | undefined {
 function gpuLine(mode: GpuMode): string {
   if (mode === 'on') return 'on: the model runs on the GPU from its next load (one the GPU cannot load runs on the processor)'
   if (mode === 'off') return 'off: the model runs on the processor from its next load'
-  return 'auto: the model runs on the GPU from its next load on a desktop whose GPU has shader-f16, else on the processor'
+  return 'auto: the model runs on the GPU from its next load on a desktop whose GPU has shader-f16, in a browser that hands its results back at once, else on the processor'
 }
 
 /** The browser's file picker over the page's hidden file input (filePicker). */
@@ -1772,7 +1772,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     /** The last success worth a cue (progress.ts cueOf), set by that listener and read by the loop for the HUD's chip:
      *  a plain variable, so a check earned inside a frame or a worker message touches no React state. */
     let cue: ProgressCue | null = null
-    /** The answer streaming in from the local model, for the HUD (null when none is). */
+    /** The answer streaming in from the local model, for the HUD (null when none is): its newest words as the 14A screen lets them be shown. */
     let answering: { thinking: number; tail: string } | null = null
     /** The city router's model kept in this page (inPage.ts), shut down with the city; null until the engine is up. */
     let inPageMind: InPageMind | null = null
@@ -1901,7 +1901,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         let brainHeard = noop
         const device = (): PageDevice => ({
           mobile: e.profile.mobile, lite: e.profile.lite, gpuClass: e.profile.gpuClass,
-          cores: navigator.hardwareConcurrency || 4, memoryGb: deviceMemory(), isolated: canShareMemory(), f16: e.gpuF16,
+          cores: navigator.hardwareConcurrency || 4, memoryGb: deviceMemory(), isolated: canShareMemory(), f16: e.gpuF16, late: e.gpuLate,
         })
         const { router: local, inPage, native: appMind } = minds.createPageMind({
           fetch: pageFetch,
@@ -1945,11 +1945,14 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           ...local,
           answer: (req, onPiece) => {
             const live = { thinking: 0, tail: '' }
+            // The model's own pieces, before anything that shows them has screened them: the HUD shows only the newest
+            // words the 14A screen has read and let through (answerTail.ts), and none once any of the answer is refused.
+            const shown = answerTail()
             answering = live
             noteRef.current('talk')
             return local.answer(req, (p) => {
               onPiece(p)
-              if (p.kind === 'text') live.tail = (live.tail + p.text).slice(-ANSWER_TAIL)
+              if (p.kind === 'text') live.tail = shown(p.text)
               else live.thinking++
             }).finally(() => { if (answering === live) answering = null })
           },

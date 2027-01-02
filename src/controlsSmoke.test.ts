@@ -104,6 +104,22 @@ test('the routine checks every action, and counts them at the end', () => {
   assert.ok(routine.includes("mic0 === 'Microphone muted' ? 'Microphone listening' : 'Microphone muted'"), 'the microphone must settle open or muted, the other of the two')
 })
 
+test('a ping is told by its number, so an older one going out in the same moment hides nothing', () => {
+  const source = /^ {2}ping: '(.*)',$/m.exec(SMOKE)
+  assert.ok(source, 'CTL.ping is one expression on one line')
+  /** The expression as the page would answer it with these pings standing. */
+  const newest = (pings: { id: number }[] | undefined): number =>
+    (new Function('window', `return ${source[1]}`) as (w: unknown) => number)({ __SIM__: { snapshot: () => ({ output: { pings } }) } })
+  assert.equal(newest(undefined), 0, 'nothing pinged yet: the page leaves the list out')
+  assert.equal(newest([]), 0)
+  assert.equal(newest([{ id: 1 }]), 1)
+  // Seen in Firefox on 27 December 2026: the keys' ping (1) went out as the pad's (2) landed, one standing either way.
+  assert.ok(newest([{ id: 2 }]) > newest([{ id: 1 }]))
+  assert.ok(newest([{ id: 3 }, { id: 4 }]) > newest([{ id: 3 }]))
+  assert.ok(!(newest([{ id: 1 }]) > newest([{ id: 1 }])), 'a press that left nothing is still no ping')
+  assert.ok(bodyOf('async function pressEveryControl(p, family, d) {').includes('const pinged = await until(`${CTL.ping} > ${p0}`)'))
+})
+
 test('the scenario runs the routine for all four families: keys and a pad on a desktop, touch on both phones', () => {
   const from = SMOKE.indexOf('\n  async controls(chrome, origin) {\n')
   assert.ok(from > 0, 'smoke.mjs has the controls scenario')

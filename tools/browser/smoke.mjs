@@ -222,6 +222,15 @@
  *   card says none is left, and the start after that asks for no adapter), a realm halt for a lost crowd device, and a
  *   frame that throws on every frame. Where a failure is the point, the GPU-error check is left out; nothing may throw
  *   uncaught in any of them.
+ * With `--firefox [path]` every browser it opens is a real Firefox instead (firefox.mjs), driven by the same scenarios. A
+ * plain run there takes three of its own (IN_FIREFOX) and the shared ones written for both browsers (FIREFOX_RUNS):
+ * - engine: the city started at the tier the page picks there itself, at Lite and at Ultra multisampled, none of the
+ *   shaders it makes refused by Firefox's own compiler, the crowd moving, and a picture of a city on the page;
+ * - nogpu: a Firefox without WebGPU, as it ships on Linux and on Android: the card's words for it, and its way to the
+ *   console by a click and by a finger;
+ * - mind: a tiny model picked at the console, kept, loaded and answering in the page, on the processor by the page's own
+ *   choice (this browser hands the GPU's results back late), and loaded on its WebGPU when asked to be;
+ * - controls (without the iPhone: every browser there is Safari's engine), file, lite and launcher, as above.
  * Every scenario also fails on an exception in the page, a GPU validation error, a lost device, or the crowd's flow
  * field falling back to the CPU. Every page also keeps the message of each error event its window hears
  * (WINDOW_ERRORS), which the DevTools protocol's exceptions never show for a ResizeObserver loop; the desktop and phone
@@ -232,7 +241,8 @@
  * asserted) and exits 1 if any fails.
  * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
- * browser jobs do.
+ * browser jobs do. `--firefox [path]` runs FIREFOX_RUNS in Firefox, or what --only names (CI's firefox job); it
+ * needs a Vulkan driver, and a PulseAudio server for the sound check's beeps (one that plays into nothing will do).
  * Needs `npm run build`.
  * What breaks if it is removed? Nothing at runtime; the page loses its only end-to-end check in a browser, and with it
  * the proof that the city renders and that every control reaches the avatar.
@@ -244,6 +254,7 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Browser, findChrome, loopbackOnly, SOFTWARE_WEBGPU, watchTargets } from './cdp.mjs'
+import { findFirefox, Firefox } from './firefox.mjs'
 import { HPARAMS, tinyGguf } from './tinyGguf.mjs'
 import { parseShard, shardOf } from './shard.mjs'
 import { APP_NAME, build as buildWeb, CACHED, ICONS } from '../web/pwa.mjs'
@@ -270,7 +281,11 @@ const arg = (name) => {
   return i > 0 ? process.argv[i + 1] : undefined
 }
 const OUT = arg('out') ?? mkdtempSync(join(tmpdir(), 'agent-city-smoke-out-'))
-const ONLY = arg('only')?.split(',').map((s) => s.trim()).filter(Boolean)
+/** `--firefox [path]`: every browser this run opens is a real Firefox (firefox.mjs), driven by the same scenarios. */
+const FIREFOX = process.argv.includes('--firefox')
+/** What a run with --firefox takes when no --only names others: its own three (IN_FIREFOX), and those of SCENARIOS written for both browsers. */
+const FIREFOX_RUNS = ['engine', 'nogpu', 'mind', 'controls', 'file', 'lite', 'launcher']
+const ONLY = arg('only')?.split(',').map((s) => s.trim()).filter(Boolean) ?? (FIREFOX ? FIREFOX_RUNS : undefined)
 /** The part of the scenarios this run takes (`--shard i/n`, shard.mjs), or null for all of them. */
 const SHARD = arg('shard') === undefined ? null : parseShard(arg('shard'))
 /** The software adapter renders a few frames a second: everything here waits on the page's own state, never on time. */
@@ -303,6 +318,23 @@ const FRAME_STALL_MS = 60_000
 
 /** The share of its limit above which a wait that was met is listed (nearLimit): past it, a slower runner fails it. */
 const NEAR_LIMIT = 0.5
+/**
+ * The frames a second at which a wait for what a control did counts its seconds (Page.shown): a page that draws
+ * slower has the frames instead, as many as its seconds hold at this rate, each as long as it takes. What such a wait
+ * is for comes a frame at a time: the page reads its controls once a frame and steps the realm by the frame's own
+ * time, a twentieth of a second at the most (engine.ts frame()), so on any machine that draws fewer than twenty
+ * frames a second it takes the same count of frames. Counted on this cloud machine (2026-12-23), on its four
+ * processors and on one of them alike: the realm's second 20 or 21 frames on the desktop page (9 or fewer on a
+ * phone's), a car's first half metre 9 to 12, the avatar's on foot 6, a button of the pad 1 or 2, and nothing else
+ * more than 2. In seconds alone those waits were limits on the runner: on the one processor (the `controls` scenario
+ * in 1,154 s, against 319 to 601 s in 32 runs of ci) the realm's second ran out once at its 30 s and the car's half
+ * metre twice at its 10 s, the second time with the car at 0.19 m, which failed three rows of the gamepad's checks
+ * on a page with nothing wrong. At three frames a second a wait of thirty seconds has ninety frames, one of ten has
+ * thirty and a button's three have nine: two and a half times what each was counted to need, or more. And ci, which
+ * drew the scenario's desktop page at 1.6 to 3.7 frames a second in those runs (twelve frames between two rows of
+ * its log took 3.3 to 7.3 s), is told of a control that is really broken in about twice the time it was, at the most.
+ */
+const SHOWN_FPS = 3
 /** The met waits of the scenario that is running, each as { expression, ms, took }; `open` hears them from every browser. */
 let waits = []
 const heardWait = (expression, ms, took, met) => { if (met) waits.push({ expression, ms, took }) }
@@ -317,11 +349,18 @@ const gpuLine = (bytes) => `the GPU process held at most ${(bytes / 2 ** 30).toF
 /**
  * The waits among `list` that took more than NEAR_LIMIT of their limit, the nearest to it first, one line each for
  * the log: what it waited for, how long, and of what limit. A wait that passes at nine tenths of its limit is a
- * failure on the next slower runner; this says so while the run is still green.
+ * failure on the next slower runner; this says so while the run is still green. A wait of Page.shown fails past its
+ * seconds only, and then on the frames the page drew since it began or on a page that drew none for FRAME_STALL_MS:
+ * it is as near its limit as its seconds, or as the nearer of those two if that is less, and its line names what it
+ * counted.
  */
 function nearLimit(list, share = NEAR_LIMIT) {
-  return list.filter((w) => w.took > share * w.ms).sort((a, b) => b.took / b.ms - a.took / a.ms)
-    .map((w) => `${Math.round(100 * w.took / w.ms)} % of its limit (${(w.took / 1000).toFixed(1)} of ${(w.ms / 1000).toFixed(0)} s): ${w.expression.replace(/\s+/g, ' ').slice(0, 160)}`)
+  const shown = (w) => w.of > 0
+  const stopped = (w) => w.still / FRAME_STALL_MS
+  const used = (w) => (shown(w) ? Math.min(w.took / w.ms, Math.max(w.drawn / w.of, stopped(w))) : w.took / w.ms)
+  const counted = (w) => (!shown(w) ? '' : `, ${w.drawn} of ${w.of} frames${stopped(w) > w.drawn / w.of ? `, ${(w.still / 1000).toFixed(1)} of ${(FRAME_STALL_MS / 1000).toFixed(0)} s with no frame` : ''}`)
+  return list.filter((w) => (shown(w) ? used(w) > share : w.took > share * w.ms)).sort((a, b) => used(b) - used(a))
+    .map((w) => `${Math.round(shown(w) ? 100 * used(w) : 100 * w.took / w.ms)} % of its limit (${(w.took / 1000).toFixed(1)} of ${(w.ms / 1000).toFixed(0)} s${counted(w)}): ${w.expression.replace(/\s+/g, ' ').slice(0, 160)}`)
 }
 
 /**
@@ -365,9 +404,12 @@ const PAD_SHIM = `(() => {
 /**
  * The weakest phone the city serves, as Chrome on Android describes it (lite scenario): the reduced user agent, the
  * client hints that say mobile, a portrait 412 × 915 CSS-pixel screen at a device pixel ratio of 2.625, five touch points.
+ * Under --firefox it is that phone's Firefox, which sends no client hints.
  */
 const ANDROID = {
-  userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36',
+  userAgent: FIREFOX
+    ? 'Mozilla/5.0 (Android 14; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0'
+    : 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36',
   metadata: { platform: 'Android', platformVersion: '14.0.0', architecture: '', model: '', mobile: true },
   width: 412,
   height: 915,
@@ -443,6 +485,12 @@ const PEAK_STATE = `(() => { const S = window.__SIM__, s = S.snapshot(), e = S.e
 
 /** The in-page model's runtime, asked for the GPU, saying its worker found no adapter (ggml's WebGPU backend; echoed under ?debug). */
 const RUNTIME_NO_ADAPTER = /^\[\w+\] ggml_webgpu: Failed to get an adapter\b/
+/**
+ * What that runtime says of its work when it did get one, as Firefox gives its worker one: which adapter and buffers, at
+ * a level that is no warning and no error; and its one warning that the adapter has no fused attention, which it then
+ * goes without.
+ */
+const RUNTIME_TALK = /^\[(?:log|debug|info)\] (?:ggml|llama|load_tensors|sched_reserve)\w*: |^\[warning\] resolve_fused_ops: layer \d+ is assigned to device WebGPU but Flash Attention is assigned to device CPU/
 
 /** Counts animation frames, so a check can wait for the page to have read its input n more times. */
 /**
@@ -507,6 +555,31 @@ const RAIN_STATE = `(() => { const S = window.__SIM__, r = S.engine.world.rain
   return { on: S.snapshot().output.matrix, drawn: r.drawn, instances: r.mesh.geometry.instanceCount, streams: r.budget.streams, trail: r.budget.trail,
     splash: r.budget.splash, budget: r.budget.instances, inScene: r.mesh.parent !== null, shown: r.mesh.visible } })()`
 const rainLine = (r) => `rain mode ${r.on ? 'on' : 'off'}: the mesh ${r.shown ? 'shown' : 'hidden'}, ${r.instances} instances drawn of a budget of ${r.budget} (${r.streams} streams, ${r.trail} glyphs and ${r.splash} splash bits each)`
+
+/**
+ * What the browser's own shader compiler says of every WGSL module the page hands it, on every page under --firefox
+ * before its scripts: how many were made and read, and each one refused, with its line. A refusal is also an error on
+ * the page's console, so the checks every scenario ends with (Page.health) fail on it: Firefox itself tells the page
+ * of a refused module only when something is drawn with it. The page's modules alone: an init script does not reach a
+ * worker, where a refused crowd kernel shows as a crowd that does not move, or as the card.
+ */
+const SHADER_WORDS = `(() => { const W = window.__smokeShaders = { made: 0, read: 0, refused: [] }
+  if (typeof GPUDevice === 'undefined') return
+  const make = GPUDevice.prototype.createShaderModule
+  GPUDevice.prototype.createShaderModule = function (d) {
+    const m = make.call(this, d), code = String((d && d.code) || '')
+    W.made++
+    m.getCompilationInfo().then((i) => {
+      W.read++
+      const e = i.messages.find((x) => x.type === 'error')
+      if (!e) return
+      const line = ((d && d.label) || 'a shader') + ', line ' + e.lineNum + ': ' + e.message.replace(/\\s+/g, ' ').trim().slice(0, 300) + ' [' + (code.split('\\n')[e.lineNum - 1] || '').trim().slice(0, 200) + ']'
+      W.refused.push(line)
+      console.error('WebGPU refused ' + line)
+    }, () => { W.read++ })
+    return m
+  }
+})()`
 
 const FRAME_COUNTER = `(() => { window.__smokeFrames = 0; const tick = () => { window.__smokeFrames++; requestAnimationFrame(tick) }; requestAnimationFrame(tick) })()`
 /**
@@ -604,6 +677,44 @@ class Page {
       })
     }
   }
+  /**
+   * Polls `expression` until it is truthy and returns its value, as waitFor does, on a limit of two parts: it gives
+   * up only when `ms` have passed and the page has also drawn, since the wait began, the frames those seconds hold at
+   * SHOWN_FPS. A machine that draws sixty frames a second has its seconds, as before; one that draws a frame in two
+   * seconds has its frames, each as long as it takes. Past its seconds the wait also ends when the page draws no
+   * frame for FRAME_STALL_MS: a page that has stopped is not waited for. A wait that is met is kept with what it
+   * counted for the scenario's list of near waits (nearLimit); one that was not is the failed check itself.
+   */
+  async shown(expression, ms = 60_000, every = 250) {
+    const frames = Math.ceil(ms / 1000 * SHOWN_FPS)
+    const gone = (e) => { if (this.b.closed) throw e }
+    const start = Date.now()
+    let from, seen, seenAt = start, still = 0
+    for (;;) {
+      // The count of frames and the expression are asked together, not one after the other, so this wait asks as
+      // often as waitFor does: a button held until the page shows what it did is let go as soon. The count goes
+      // first: the frames it tells of were all drawn before the expression was last looked at. (As in waitFor, an
+      // expression that throws is not ready yet, and a browser that has gone will never be.)
+      const [n, v] = await Promise.all([this.eval('window.__smokeFrames').catch((e) => { gone(e); return null }), this.eval(expression).catch(gone)])
+      const now = Date.now(), late = now - start > ms
+      // (The longest the page went without a frame once the seconds were up: what a page that stopped is judged on.)
+      if (late) still = Math.max(still, now - seenAt)
+      if (n !== null) {
+        if (!Number.isFinite(n)) throw new Error(`the page counts no animation frames (window.__smokeFrames is ${n})`)
+        from ??= n
+        // (A count that is lower than the last one began again with a new document: what was drawn before is kept.)
+        if (n < seen) from -= seen - n
+        if (n !== seen) { seen = n; seenAt = now }
+      }
+      const drawn = from === undefined ? 0 : seen - from
+      if (v) { waits.push({ expression, ms, took: now - start, drawn, of: frames, still }); return v }
+      if (late) {
+        if (drawn >= frames) throw new Error(`timed out after ${ms} ms and ${drawn} frames waiting for ${expression}`)
+        if (now - seenAt > FRAME_STALL_MS) throw new Error(`no animation frame in ${FRAME_STALL_MS} ms, after ${drawn} of the ${frames} frames given to ${expression}`)
+      }
+      await new Promise((r) => setTimeout(r, every))
+    }
+  }
   key(type, code, key, vk) {
     return this.b.send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text: type === 'keyDown' && key.length === 1 ? key : undefined })
   }
@@ -674,10 +785,11 @@ class Page {
   /**
    * The checks every scenario ends with: nothing thrown, no GPU error, no CPU flow field. The in-page model's runtime
    * logs (under ?debug) that it found no GPU adapter when asked for one in its worker: that is where the model ran
-   * (the scenario records it), not an error of the city's GPU, so that one line is not counted.
+   * (the scenario records it), not an error of the city's GPU, so that one line is not counted; nor is what it says of
+   * the adapter and the buffers where it does get one.
    */
   health(name) {
-    const gpuErrors = this.console.filter((l) => /WebGPU|GPUValidationError|uncaptured|Device Lost|device lost/i.test(l) && !/experimental on this platform/.test(l) && !RUNTIME_NO_ADAPTER.test(l))
+    const gpuErrors = this.console.filter((l) => /WebGPU|GPUValidationError|uncaptured|Device Lost|device lost/i.test(l) && !/experimental on this platform/.test(l) && !RUNTIME_NO_ADAPTER.test(l) && !RUNTIME_TALK.test(l))
     check(this.errors.length === 0, `${name}: no exception in the page`, this.errors.slice(0, 3).join(' | ').slice(0, 400))
     check(gpuErrors.length === 0, `${name}: no WebGPU error or lost device`, gpuErrors.slice(0, 3).join(' | ').slice(0, 400))
     const cpuFlow = this.console.find((l) => /flow field is solved on the CPU/.test(l))
@@ -689,10 +801,12 @@ class Page {
   }
 }
 
-async function open(chrome, { mobile = false, width = 960, height = 540, args = [] } = {}) {
+async function open(chrome, { mobile = false, touch = mobile, webgpu = true, width = 960, height = 540, args = [] } = {}) {
   // Nothing but this machine: one resolver switch (a scenario's own rules merged in), no proxy, no proxy variables.
   const net = loopbackOnly([...SOFTWARE_WEBGPU, `--window-size=${width},${height}`, ...args])
-  const b = await Browser.launch(chrome, net.args, { env: net.env })
+  if (FIREFOX && mobile) throw new Error('no iPhone runs a browser of Firefox\'s own engine: this page is one for Chrome and for tools/browser/safari.mjs')
+  // (Firefox reads that its screen is touched as it starts; Chrome is told below, or by the phone's own set-up.)
+  const b = FIREFOX ? await Firefox.launch(chrome, { width, height, args, touch, webgpu }) : await Browser.launch(chrome, net.args, { env: net.env })
   b.onWait = heardWait
   opened.push(b)
   const page = new Page(b)
@@ -700,6 +814,7 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FRAME_COUNTER })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PIPELINE_COUNTER })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: WINDOW_ERRORS })
+  if (FIREFOX) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: SHADER_WORDS })
   if (mobile) {
     await b.send('Emulation.setUserAgentOverride', { userAgent: IPHONE.userAgent, platform: 'iPhone' })
     await b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.width, height: IPHONE.height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } })
@@ -712,7 +827,7 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
 
 /** A browser faking the lite scenario's phone (ANDROID, MALI_G52) before any page loads. */
 async function androidPhone(chrome, args = []) {
-  const p = await open(chrome, { width: ANDROID.width, height: ANDROID.height, args })
+  const p = await open(chrome, { width: ANDROID.width, height: ANDROID.height, args, touch: true })
   await p.b.send('Emulation.setUserAgentOverride', { userAgent: ANDROID.userAgent, platform: 'Linux armv8l', userAgentMetadata: ANDROID.metadata })
   await p.b.send('Emulation.setDeviceMetricsOverride', { width: ANDROID.width, height: ANDROID.height, deviceScaleFactor: ANDROID.dpr, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
   await p.b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
@@ -1456,7 +1571,11 @@ const CTL = {
   ghost: '(window.__SIM__.snapshot().output.ghost === true)',
   /** The HUD's minimap, which both of its layouts draw (Hud.tsx Minimap: a canvas of 208 by 208) and a hidden HUD does not. */
   hud: `(!!document.querySelector('canvas[width="208"][height="208"]'))`,
-  pings: '((window.__SIM__.snapshot().output.pings ?? []).length)',
+  /**
+   * The newest ping's number, 0 with none standing. Pings are numbered as they are placed, no number twice, and one
+   * stands ten seconds at most (ping.ts): counted instead, the keys' ping going out as the pad's landed hid the new one.
+   */
+  ping: '(Math.max(0, ...(window.__SIM__.snapshot().output.pings ?? []).map((p) => p.id)))',
   /**
    * The microphone's state as the screen reader's line tells it (Hud.tsx micTold: "Microphone listening",
    * "Microphone muted"), which is in the page on every layout and with the HUD hidden; a phone's badge is not.
@@ -1514,7 +1633,8 @@ async function pressEveryControl(p, family, d) {
   const pressed = []
   const say = (action, ok, detail) => { if (check(ok, d[action].label, detail)) pressed.push(action) }
   const at = () => p.eval(CTL.at)
-  const until = (x, ms = 10_000) => p.waitFor(x, ms).then(() => true, () => false)
+  // (Every wait here is for what a control did, which the page shows a frame at a time: seconds, and frames too.)
+  const until = (x, ms = 10_000) => p.shown(x, ms).then(() => true, () => false)
 
   // On foot. Walk, then the same walk with the run on: paced by the realm's clock.
   const m0 = await at()
@@ -1567,10 +1687,10 @@ async function pressEveryControl(p, family, d) {
   // at the road first, since a ray at the sky lands nowhere and places nothing.
   await p.eval('window.__SIM__.look(window.__SIM__.engine.input.yaw, -0.35)')
   await p.frames(2)
-  const p0 = Number(await p.eval(CTL.pings))
+  const p0 = Number(await p.eval(CTL.ping))
   await d.ping.tap()
-  const pinged = await until(`${CTL.pings} > ${p0}`)
-  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after`)
+  const pinged = await until(`${CTL.ping} > ${p0}`)
+  say('ping', pinged, `the newest was number ${p0}, after the press number ${await p.eval(CTL.ping)}`)
 
   const mic0 = String(await p.eval(CTL.mic))
   await d.mic.tap()
@@ -1694,11 +1814,12 @@ function padFamily(p) {
    * In the menu a button is let go as soon as the page shows what it did, not after a count of frames: a direction or
    * a press held there acts again after 380 ms (keysPad.ts KEYS_PAD), and with the menu's glass over the city three
    * frames on a software GPU took 1.3 to 1.5 s, so one counted press of the d-pad stepped three items and the
-   * highlight went round the twelve of them without ever landing on the last.
+   * highlight went round the twelve of them without ever landing on the last. Nor is it let go before the page has
+   * had the frames to read it (Page.shown), however long those take.
    */
   const pressUntil = async (b, seen, ms = 3_000) => {
     await button(b, true)
-    const ok = await p.waitFor(seen, ms).then(() => true, () => false)
+    const ok = await p.shown(seen, ms).then(() => true, () => false)
     await button(b, false)
     await p.frames(2)
     return ok
@@ -1711,10 +1832,13 @@ function padFamily(p) {
    * Start opens the menu, the d-pad steps the highlight to the item whose words match, the shorter way round (it
    * wraps at both ends: PadMenu.tsx), and the south button presses it, which closes the menu. An item the menu does
    * not hold, or that the highlight never reaches, is not pressed: the east button closes the menu, and the check
-   * that asked for the item fails on what it reads back.
+   * that asked for the item fails on what it reads back. A direction that moves nothing twice running is a menu the
+   * d-pad does not step, and the loop is left there, not held two dozen times over, each as long as a press may
+   * take: the check that asked for the item fails either way, and says so minutes sooner.
    */
   const menu = async (words) => {
     if (!await pressUntil(9, `!!document.querySelector('[data-pad-menu] [data-at]')`, 10_000)) return
+    let unmoved = 0
     for (let i = 0; i < 24; i++) {
       const m = await p.eval(MENU)
       if (!m) return
@@ -1722,7 +1846,8 @@ function padFamily(p) {
       if (want < 0 || m.at < 0) break
       if (want === m.at) { await pressUntil(0, MENU_SHUT); return }
       const down = (want - m.at + n) % n
-      await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)
+      if (await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)) unmoved = 0
+      else if (++unmoved > 1) break
     }
     await pressUntil(1, MENU_SHUT)
   }
@@ -3125,8 +3250,9 @@ const SCENARIOS = {
       p.health('controls, a desktop')
     } finally { await p.b.close() }
 
-    p = await open(chrome, { mobile: true, args: FAKE_MIC })
-    try {
+    // (Every browser on an iPhone is Safari's engine, so there is no iPhone for a real Firefox to be.)
+    if (!FIREFOX) p = await open(chrome, { mobile: true, args: FAKE_MIC })
+    if (!FIREFOX) try {
       await p.goto(`${origin}/?${LIGHT}`)
       await p.booted()
       await pressEveryControl(p, 'iPhone touch', touchFamily(p, 'iPhone'))
@@ -3678,7 +3804,8 @@ const SCENARIOS = {
           agents: e.sim.meta.agents, cars: e.sim.meta.count, craft: e.sim.meta.craft, rigSlots: e.sim.meta.rigSlots, gpu: s.process.gpu,
           post: e.quality.live.post, ratio: e.gpu.renderer.getPixelRatio(), dpr: window.devicePixelRatio, crowdFrames: s.process.crowdFrames,
           mobile: navigator.userAgentData && navigator.userAgentData.mobile, memory: navigator.deviceMemory, pipelines: window.__smokePipelines } })()`)
-      check(s.gpu === 'arm / bifrost' && s.mobile === true && s.memory === 4 && s.dpr === ANDROID.dpr, 'lite: the page sees the faked phone (adapter, client hints, memory, pixel ratio)', `${s.gpu}, mobile ${s.mobile}, ${s.memory} GB, dpr ${s.dpr}`)
+      // (Firefox has no client hints: there the user agent alone says phone.)
+      check(s.gpu === 'arm / bifrost' && s.mobile === (FIREFOX ? undefined : true) && s.memory === 4 && s.dpr === ANDROID.dpr, 'lite: the page sees the faked phone (adapter, client hints, memory, pixel ratio)', `${s.gpu}, mobile ${s.mobile}, ${s.memory} GB, dpr ${s.dpr}`)
       const q = s.quality
       check(q.tier === -1 && q.label === 'Lite' && q.auto === true && q.lite === true, 'lite: the governor starts it at tier -1, labelled Lite, in auto with the lite profile', JSON.stringify(q))
       check(s.reason === '' && s.min === -1 && s.max === 0, 'lite: it started there (no step yet), and its automatic range is Lite..Minimal', `reason '${s.reason}', range ${s.min}..${s.max}`)
@@ -5932,19 +6059,23 @@ const NO_ADAPTER = `GPU.prototype.requestAdapter = function () { return Promise.
 /** An adapter request that never answers: the boot hangs with no failure to show. */
 const HUNG = `GPU.prototype.requestAdapter = function () { return new Promise(() => {}) }`
 /**
- * The page's device, whose loss the test decides: requestDevice's device is handed over with a `lost` that also
- * settles when window.__smokeLose(message) is called, as a driver reset would settle it (reason 'unknown'). Only the
- * page's device: an init script does not reach the physics worker. headless Chrome has no way to reset its software
- * adapter on demand, and the page's own destroy() reads as 'destroyed', which is not a loss.
+ * The page's devices, whose loss the test decides: each one requestDevice gives is handed over with a `lost` that also
+ * settles when window.__smokeLose(message) is called, as a driver reset would settle it (reason 'unknown'). All of
+ * them, as a reset takes them all: the page asks for a second device as the city stands (gpuDevice.ts handsBackLate),
+ * and with only the newest one lost the city, when that was late, drew on. Only the page's: an init script does not
+ * reach the physics worker. headless Chrome has no way to reset its software adapter on demand, and the page's own
+ * destroy() reads as 'destroyed', which is not a loss.
  */
 const LOSABLE = `(() => {
   const ask = GPUAdapter.prototype.requestDevice
+  const each = []
+  window.__smokeLose = (message) => { for (const lose of each) lose({ reason: 'unknown', message }) }
   GPUAdapter.prototype.requestDevice = async function (...a) {
     const d = await ask.apply(this, a)
     let lose
     const fake = new Promise((r) => { lose = r })
     Object.defineProperty(d, 'lost', { configurable: true, value: Promise.race([d.lost, fake]) })
-    window.__smokeLose = (message) => lose({ reason: 'unknown', message })
+    each.push(lose)
     return d
   }
 })()`
@@ -6287,14 +6418,136 @@ async function afterBoot(chrome, origin, name, act, kind, headline) {
   } finally { await p.b.close() }
 }
 
+/** A page expression: how a start stands, or null while it is on its way: the card, or the city running with the veil gone. */
+const STARTED = `(() => { const c = ${CARD}; if (c) return { card: c.kind + ': ' + c.headline }
+  const S = window.__SIM__
+  if (!S || !(S.snapshot().output.fps > 0) || document.querySelector('.boot-veil')) return null
+  const q = S.snapshot().quality
+  return { live: true, tier: q?.label ?? null, auto: q?.auto ?? null, hardware: q?.hardware ?? null } })()`
+
+/**
+ * How many colours a picture of the page holds in its middle (the inner half each way, clear of the HUD), counted to
+ * sixteen steps a channel by the page itself: a canvas that was never presented is one.
+ */
+async function coloursIn(p) {
+  const png = (await p.b.screenshot()).toString('base64')
+  return Number(await p.eval(`(async () => { const i = new Image(); i.src = 'data:image/png;base64,${png}'; await i.decode()
+    const c = document.createElement('canvas'), w = c.width = i.width >> 1, h = c.height = i.height >> 1, g = c.getContext('2d')
+    g.drawImage(i, w >> 1, h >> 1, w, h, 0, 0, w, h)
+    const d = g.getImageData(0, 0, w, h).data, seen = new Set()
+    for (let k = 0; k < d.length; k += 4) seen.add((d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4)
+    return seen.size })()`))
+}
+
+/** What only a run with --firefox has: Firefox's own graphics engine under the city, and a Firefox that has none. */
+const IN_FIREFOX = {
+  /**
+   * The city started in Firefox as the page itself would have it on a computer (Medium), then at the lightest profile and
+   * at the highest tier, multisampled: each time it stands, no shader the page made is refused by Firefox's compiler
+   * (SHADER_WORDS), the crowd moves (its kernels run in a worker, on a device of its own), and a picture of the page is
+   * of a city, not of one colour. The refusal this was written for (one line of the crowd's far tweed, a mix of numbers
+   * alone) put a card in the city's place at Medium and at Ultra; at Lite the city stood, with four shaders refused.
+   */
+  async engine(firefox, origin) {
+    for (const [tier, query] of [['Medium', ''], ['Lite', '&lite=1'], ['Ultra', '&quality=4&msaa=1']]) {
+      const what = `firefox: ${tier}`
+      const p = await open(firefox)
+      try {
+        await p.goto(`${origin}/?${LIGHT}${query}`)
+        const up = await p.waitFor(STARTED, BOOT_MS).catch(() => null)
+        check(up?.live === true && up.tier === tier, `${what}: the city starts`, up ? up.card ?? `tier ${up.tier}` : `neither the city nor a card in ${BOOT_MS / 1000} s`)
+        if (query === '' && up?.live) check(up.auto === true && up.hardware === 'desktop', `${what}: the page chose that tier itself, taking this Firefox for a computer`, `auto ${up.auto}, hardware ${up.hardware}`)
+        const words = await p.eval('window.__smokeShaders')
+        check(words.made > 50 && words.read === words.made && words.refused.length === 0, `${what}: Firefox's compiler refuses none of the shaders the page makes`, `${words.made} made, ${words.read} read, ${words.refused.length} refused${words.refused.length ? `: ${words.refused.slice(0, 3).join(' | ')}` : ''}`)
+        if (up?.live) {
+          const s = await p.snap()
+          const moved = await p.shown(`window.__SIM__.snapshot().process.crowdFrames > ${s.crowdFrames + 2}`).then(() => true, () => false)
+          check(moved && s.errors.length === 0, `${what}: the crowd's kernels run in its worker, and the engine recorded no error`, s.errors.join(' | '))
+          const colours = await coloursIn(p)
+          check(colours > 40, `${what}: the picture is of a city`, `${colours} colours in its middle`)
+        }
+        await p.shot(`firefox-${tier.toLowerCase()}`)
+        p.health(what)
+      } finally { await p.b.close() }
+    }
+  },
+
+  /**
+   * Firefox as it ships where it has no WebGPU: on Linux (this Firefox, its preference left alone) and on Android (the
+   * same Firefox with that phone's user agent, screen and touch; its maker has not switched WebGPU on there). The card
+   * says how to get on, its buttons are on the screen, and its last one, pressed by the mouse or a finger, opens the
+   * console, which needs no graphics.
+   */
+  async nogpu(firefox, origin) {
+    const CONSOLE_BUTTON = `(() => { const b = [...document.querySelectorAll('[data-failure] button')].find((b) => b.textContent === 'Open the console'); if (!b) return null
+      b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, on: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight } })()`
+    for (const phone of [false, true]) {
+      const what = `firefox without WebGPU, ${phone ? 'an Android phone' : 'Linux'}`
+      const p = await open(firefox, { webgpu: false, ...(phone ? { width: ANDROID.width, height: ANDROID.height, touch: true } : {}) })
+      try {
+        if (phone) await p.b.send('Emulation.setUserAgentOverride', { userAgent: ANDROID.userAgent })
+        await p.goto(`${origin}/?debug&audio=0`)
+        check(await p.waitFor(`document.readyState === 'complete' && navigator.gpu === undefined`, 60_000).then(() => true, () => false), `${what}: this Firefox gives a page no WebGPU`)
+        const headline = phone ? 'Open this page in Chrome' : 'This Firefox has WebGPU off'
+        const buttons = [...(phone ? ['Open in Chrome'] : []), 'Restart', 'Open the console']
+        const card = await p.waitFor(`(() => { const c = ${CARD}; return c && c.kind === 'no-api' && c })()`, BOOT_MS).catch(() => null)
+        check(card?.headline === headline && JSON.stringify(card.buttons) === JSON.stringify(buttons) && card.focused === buttons[0], `${what}: the card says “${headline}”, with ${buttons.join(', ')}, the first one focused`, card ? `${card.headline}: ${card.buttons} / focus ${card.focused}` : 'no card')
+        if (!phone) check(/about:config, set dom\.webgpu\.enabled to true/.test(card?.text ?? ''), `${what}: and where Firefox's own switch is`)
+        await p.shot(`firefox-no-webgpu${phone ? '-android' : ''}`)
+        const b = await p.eval(CONSOLE_BUTTON)
+        if (b && phone) await tapAt(p, [b.x, b.y])
+        else if (b) { await p.mouse('mousePressed', b.x, b.y, 1); await p.mouse('mouseReleased', b.x, b.y) }
+        check(b?.on === true && await p.waitFor(`!document.querySelector('[data-failure]') && !!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 20_000).then(() => true, () => false), `${what}: Open the console is on the screen, and ${phone ? 'a finger' : 'a click'} on it opens the console`, JSON.stringify(b))
+        check(p.errors.length === 0, `${what}: no exception in the page`, p.errors.slice(0, 3).join(' | ').slice(0, 400))
+      } finally { await p.b.close() }
+    }
+  },
+
+  /**
+   * A model in the page, in Firefox (from 153, the first with the JSPI its runtime needs): a tiny one chosen in the
+   * browser's own picker, kept, loaded and answering whole. By the page's own choice it runs on the processor there:
+   * the GPU has what the runtime needs (shader-f16, which no Chrome here has), and Firefox hands its results back ten
+   * times a second. Asked for the GPU, the runtime loads the model on Firefox's own WebGPU.
+   */
+  async mind(firefox, origin) {
+    const p = await open(firefox)
+    try {
+      await p.pickWith([tinyModel()])
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      check(await p.openConsole(), 'firefox: the tilde key opens the console')
+      await p.command('operator unlock', /unlocked/)
+      const g = await p.eval('({ f16: window.__SIM__.engine.gpuF16, late: window.__SIM__.engine.gpuLate })')
+      check(g.f16 === true && g.late === true, 'firefox: the page finds that this browser hands the GPU\'s results back late, on a GPU a model could use', JSON.stringify(g))
+      const kept = await p.command('ask file', KEPT, 60_000)
+      check(p.choosers === 1 && /is kept in this page/.test(kept ?? ''), 'firefox: ask file opens the browser\'s picker from the Enter key and keeps the file in this page', `${p.choosers} picker(s); ${lastLine(kept)}`)
+      const loaded = await p.command('ask file load', LOADED, 180_000)
+      check(new RegExp(`is loaded in this page \\(CPU, \\d+ threads?, ${DESKTOP_CTX} tokens of context, `).test(loaded ?? ''), 'firefox: so the model loads on the processor, by the page\'s own choice', lastLine(loaded))
+      const t = await tether(p, 'Design')
+      const t0 = Date.now()
+      const answer = t.ok ? await p.command('ask design: hi', ASK_DONE, 180_000) : null
+      check(answerIn(answer).length === DESKTOP_PLAN.maxTokens, `firefox: and it answers in this page: ${DESKTOP_PLAN.maxTokens} a's, cut at its token limit`, `${answerIn(answer).length} a's in ${Date.now() - t0} ms; ${t.ok ? lastLine(answer) : t.notes.join('; ')}`)
+      await p.command('ask gpu on', /gpu\s+\S/)
+      const onGpu = await p.command('ask file load', LOADED, 180_000)
+      check(/is loaded in this page \(WebGPU, /.test(onGpu ?? ''), 'firefox: with ask gpu on it loads on Firefox\'s own WebGPU', lastLine(onGpu))
+      await p.shot('firefox-mind')
+      p.health('firefox, a model in the page')
+    } finally {
+      p.saveTranscript('firefox-mind')
+      await p.b.close()
+    }
+  },
+}
+
 async function main() {
   if (!existsSync(DIST)) {
     console.error('dist/index.html is missing: run `npm run build` first')
     process.exit(2)
   }
-  const chrome = findChrome(arg('chrome'))
+  const named = arg('firefox')
+  const chrome = FIREFOX ? findFirefox(named && !named.startsWith('--') ? named : undefined) : findChrome(arg('chrome'))
   if (!chrome) {
-    console.error('No Chrome or Chromium found: pass --chrome <path> or set CHROME')
+    console.error(FIREFOX ? 'No Firefox found: pass --firefox <path> or set FIREFOX' : 'No Chrome or Chromium found: pass --chrome <path> or set CHROME')
     process.exit(2)
   }
   mkdirSync(OUT, { recursive: true })
@@ -6302,11 +6555,12 @@ async function main() {
   console.log(`shots    ${OUT}`)
   const { server, origin, port } = await serve()
   try {
-    const names = Object.keys(SCENARIOS).filter((name) => !ONLY || ONLY.includes(name))
+    const table = FIREFOX ? { ...IN_FIREFOX, ...SCENARIOS } : SCENARIOS
+    const names = Object.keys(table).filter((name) => !ONLY || ONLY.includes(name))
     const chosen = SHARD ? shardOf(names, SHARD.i, SHARD.n) : names
     if (SHARD) console.log(`shard    ${SHARD.i}/${SHARD.n}: ${chosen.join(', ') || 'none'}`)
     for (const name of chosen) {
-      const run = SCENARIOS[name]
+      const run = table[name]
       const t0 = Date.now()
       waits = []
       opened = []

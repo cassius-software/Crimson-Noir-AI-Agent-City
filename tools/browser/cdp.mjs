@@ -158,6 +158,9 @@ export class Browser {
   #gpuPeak = null
   sessionId = ''
 
+  /** Whether the browser has gone (it exited or was closed): nothing can be asked of it any more. */
+  get closed() { return this.#closed }
+
   constructor(child, profile) {
     this.#child = child
     this.#profile = profile
