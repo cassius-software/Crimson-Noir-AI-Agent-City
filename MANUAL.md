@@ -274,7 +274,10 @@ and moved with no button held, and as a drag with the mouse free.
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
 | `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
 | `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
-| `?soundcheck` | Open the sound check over the city as it starts: a beep played four ways, a question after each, and a report of what the device says (see Spatial audio, Sound check) |
+| `?sound=full` | Play all of the city's sound whatever the device. The default everywhere but Android (see Spatial audio, Light enough to play) |
+| `?sound=light` | Play a lighter version of it: fewer cars and people with a voice of their own, no echoes, a short room. The default on Android |
+| `?sound=least` | Play the least that is still a street: two cars, one bed of the crowd, no room |
+| `?soundcheck` | Open the sound check over the city as it starts, on a first visit too (the onboarding and the first walk wait for the next one): a beep played four ways, a question after each, and a report of what the device says. Closed, a Sound check button on the HUD opens it again (see Spatial audio, Sound check) |
 | `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
 | `?output=quick` | Ask the browser for the fast kind of sound output. The default everywhere else |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
@@ -771,8 +774,9 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
   nearest the window, clear of everything built (the planes keep the racetrack and do not land). No subterranean
   line: a track has one height. `transit.test.ts` proves all of it on fifteen windows of three seeds, the craft to
   the same INV-1 envelopes as the city's. The visitor's answers are saved, so the next visit opens on the same city at the chosen region;
-  `?map=city` or `?region=off` opens the procedural city, `?onboarding=0` skips the onboarding (the expert path) and
-  `?onboarding=1` shows it again. The structural layouts, one JSON file per region with an index naming The Spire and
+  `?map=city` or `?region=off` opens the procedural city, `?onboarding=0` skips the onboarding (the expert path),
+  `?soundcheck` leaves it for the next visit and `?onboarding=1` shows it again. The structural layouts, one JSON file
+  per region with an index naming The Spire and
   the hubs, are committed under `world/lakefront/` and regenerated with `node tools/world/lakefront.mjs` (`--check`
   compares; `lakefront.test.ts` fails while they are stale). Every name a map or pack carries passes the CC0 asset gate
   (`src/01_Initialize_World/assets/cc0.ts`), which purges anything naming a gun, rifle, pistol or weapon.
@@ -1757,10 +1761,10 @@ theirs, each one a thing to do rather than a thing to read. It holds the visitor
 console: the moment the console opens on the last stage, everything is open. A visitor who already knows the console
 can end it from any stage with a three-line program typed there. Sloane never calls it a lesson. It is built as a setting (`src/07_Execute_Actions/onboarding/firstWalkStore.ts`
 `FIRST_WALK_DEFAULT`, one constant): **on by default**, so every first run of the city shell opens on the walk until it
-has been passed once, with `?tutorial=0` and the expert path (`?onboarding=0`) the only ways to keep it away, and
-`?tutorial=1` the way to walk it again. The pass is kept in this browser (`localStorage`, key
-`civic-simulation:first-walk:v1`), written only when the walk is passed (the console reached on the last stage, or
-the exit program run); `?boot=tty` never shows it (there is no city to walk).
+has been passed once, with `?tutorial=0`, the expert path (`?onboarding=0`) and the sound check (`?soundcheck`, for
+that visit) the only ways to keep it away, and `?tutorial=1` the way to walk it again. The pass is kept in this
+browser (`localStorage`, key `civic-simulation:first-walk:v1`), written only when the walk is passed (the console
+reached on the last stage, or the exit program run); `?boot=tty` never shows it (there is no city to walk).
 
 - **The card** (`FirstWalk.tsx`) stands in Sloane's own style under the readout on a wide screen, in the band above the
   stick and the buttons and under her chip on a phone held upright, between the stick and the buttons on a phone held
@@ -3860,6 +3864,12 @@ the OS media carry none. The city works exactly the same without any of them.
   refuses is left out of the roster and of every prompt but kept as it was stored, and so is a role it refuses and an
   agent stored past the twelve the list reads, so a change to the screen's words never deletes them. A model's own refusal is the same no reply. The screen is
   applied once, in the operator tier, for every provider; the router has no lexicon.
+  Someone under 18 beside a word for sex or nakedness makes a line inadmissible whatever it is about, each of the words
+  being ordinary alone: a child, a teenager, a schoolgirl or an age, however it is written ("12-year-old", "12yo", "under
+  16"), whatever small words or adjectives stand between, and in some twenty languages as they are typed in Latin letters
+  (`CONDUCT_MINORS`; those phrases were drafted for the screen and no native speaker has read them). What a parent, a
+  school, a survey or a helpline says passes ("how do I talk about sex with my 12 year old?", "sex education for
+  teenagers"). In Canada the Criminal Code (section 163.1) covers such writing as it covers a picture.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
   second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
   catalogue's own words, never the model's.
@@ -4016,9 +4026,10 @@ the OS media carry none. The city works exactly the same without any of them.
   first ask the three model servers above for their lists of models, and with them up to three more at the newer
   default addresses (9931, 8000 and 30000, or a provider's old default once it is set to one of these), all on this machine,
   then read the list of model files kept in this page (no request), and ask the Claude gateway (which asks the
-  Claude API) only when none of them has a model that writes text. No provider can leave the machine: every one that addresses a server asks the one gate
+  Claude API) only when none of them has a model that writes text. No provider can address anything off the machine: every one that addresses a server asks the one gate
   (`02_Define_The_Rules/airgap.ts loopbackServer`) before anything is sent, and the fetch they are handed is the
-  page's own under the gate's wrapper; the in-page provider and the script address nothing. The engine holds no
+  page's own under the gate's wrapper; the in-page provider and the script address nothing. What the Claude gateway is
+  given does go further, because you run it to pass your prompts to the Claude API with your own key. The engine holds no
   network code: App builds the router and hands it to the operator tier, which knows only its shape (`Mind` in
   `operator.ts`). A model's answer is text. The one thing in it that can touch the city is one `ACTION:` line from a
   fixed catalogue (City actions, under The operator tier), shown to you and run only after your OK, under the
@@ -5129,7 +5140,9 @@ specifications and unverified on hardware. Nothing opens at boot: a robot arrive
   token> [--tau-ms 120] [--delay-ms 0] [--hz 50]` is a robot peer that follows setpoints as a first-order lag and
   keeps the device rule (it holds still 500 ms after the last admitted setpoint, and on a `DISARM`); in the page,
   `robot relay ws://127.0.0.1:8790/ <page token>` lists it as `ws:1`, and `robot spawn ws:1`, `robot mode ws:1
-  leader`, `robot arm ws:1`, `robot calibrate ws:1 elbow` run the whole gate against it. `tools/robot/ros2_bridge.py`
+  leader`, `robot arm ws:1`, `robot calibrate ws:1 elbow` run the whole gate against it. Type `robot arm ws:1` twice the
+  first time: a robot that is not `sim:` may be a real machine, so the first answer is a caution and nothing is sent.
+  `tools/robot/ros2_bridge.py`
   is an example of a ROS 2 peer (`JointState` in, a forward position command out); it has not been run here.
 - **What it is not.** The bodies are a chain of capsules, boxes and cylinders from the manifest's shapes, not meshes;
   a mimic joint, a floating or planar joint and a robot of more than 64 joints or 32 links are refused; the page
@@ -5348,7 +5361,8 @@ HRTF-panned sources:
   no caption. Before it, a street with no car near was silent.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
-- **Driving:** inside a car, the exterior is muffled.
+- **Driving:** inside a car, the exterior is muffled, and so is a voice in the street; one in the car, or in your ear,
+  is not.
 - **Recruits:** a short two-note cue plays where someone you asked over stands.
 - **Pings:** a short two-note cue (C6, G6) plays where a ping landed, on the recruitment cue's voices.
 - **Speech:** what a tethered person says (`say`) comes from their head, and follows them as they walk.
@@ -5372,27 +5386,79 @@ HRTF-panned sources:
   in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
   worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
   shadow with a depth (see Vehicles, Car sound, Behind the buildings).
-- **Loud enough to hear** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of decibels quieter
-  than a cabin with its engine running, and a loudspeaker has no such range to give. Until 2026-12-24 the city on
-  foot reached the output about 54 dB under full level (the mean; its peaks 39 under), which no phone plays and
-  few rooms let through: the sound's state read `running` and there was nothing to hear. Between the master and
-  the limiter there is now a leveller, a compressor with a low threshold (50 dB under full level), a 4 to 1
-  ratio and slow ears (50 ms in, 0.8 s out): it brings the quiet passages up, as an ear settles into a quiet
-  street, and leaves the loud ones about where they were. A phone's or a tablet's own speaker plays next to
-  nothing under a few hundred hertz, so there (Android and iOS; `?speaker=small` anywhere) the lows under 110 Hz
-  are taken off before the leveller, which would otherwise hold everything down for a rumble nobody hears, and
-  the result is lifted by 6 dB; `?speaker=full` is for headphones on a phone. Six speakers have no leveller (the
-  node takes two channels): their master is trimmed up by 8 dB instead. Measured in Chrome on the page's own
-  meter, which reads what leaves the limiter (a desktop's full voicing; a phone's small one in brackets): a
-  quiet street where the city starts 32 dB under full level as a mean (26), where it was 54 to 55; five or six
-  cars near 27 to 28 (21 to 22), where it was 42; at the wheel with the engine idling 19 (13), where it was 23
-  to 24; driving flat out 14 with peaks 5 under (9, peaks 2 under), no sample over full level. `audio` in the
-  console prints
-  that reading (`output -30 dB (peak -18)`) whenever the sound runs, and on every change the browser job turns the
-  sound on in its `desktop` and `lite` scenarios and fails unless the mean of twelve readings is 42 dB under full
-  level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is no longer taken for sound. What it
-  is not: heard by a person on a real phone from here. The numbers are a headless browser's; how it sounds on a
-  given speaker is that speaker's owner's to say.
+- **Loud enough to hear, and no louder** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of
+  decibels quieter than a cabin with its engine running, and a loudspeaker has no such range to give. Until
+  2026-12-24 the city on foot reached the output about 54 dB under full level, which no phone plays and few rooms
+  let through; the voicing that cured that was too loud for its first listener, who said so on 2026-12-26. Between
+  the city's sounds and the volume stands a leveller, a compressor that always works (from 60 dB under full level),
+  gently (2.5 to 1) and slowly (50 ms in, 0.8 s out): it brings the street up and the engine down as an ear settles
+  into a place, and a walk signal no longer pushes the whole street down at every chirp, as it did under the 4 to 1
+  one before. The volume comes after it, so half the volume is 12 dB less of whatever plays; it used to come before,
+  where the leveller gave most of that back (half the volume took 3 dB off a drive). A phone's or a tablet's own
+  speaker plays next to nothing under a few hundred hertz, so there (Android and iOS; `?speaker=small` anywhere) the
+  lows under 110 Hz are taken off before the leveller, which would otherwise hold everything down for a rumble
+  nobody hears, and the result comes out 3 to 4 dB louder than elsewhere; `?speaker=full` is for headphones on a
+  phone. Six speakers share one leveller: it listens to the city folded into two channels, unheard, and what it takes
+  off is taken off all six alike. The first press brings the city up over about a second, not at once. Measured as
+  broadcasters measure loudness (ITU-R BS.1770, over 0.4 s, in LUFS), on frames logged from the running page and
+  rendered offline in Chrome, at the volume the city starts with; in brackets, what it was before:
+
+  | | A quiet street | Eight cars passing: the middle, the loudest | Idling at the wheel | Driving flat out |
+  |---|---|---|---|---|
+  | Headphones and full speakers | −31 (−23) | −25, −18 (−19, −14) | −28 (−18) | −19 (−12) |
+  | A phone's own speaker | −28 (−17) | −22, −13 (−13, −9) | −25 (−12) | −15 (−8) |
+  | Six speakers | −31 (−27) | −27, −21 (to −8) | −29 (−18) | −18 (−3) |
+
+  For scale: a broadcast programme sits at −23 (EBU R 128), and recommendations from within the game industry run from
+  −24 to −23 for a console at home and from −18 to −16 for something held in the hand. `audio` in the console prints
+  the page's own meter, which reads what leaves the limiter (`output -36 dB (peak -24)` in a quiet street), whenever
+  the sound runs, and on every change the browser job turns the sound on in its `desktop` and `lite` scenarios and
+  fails unless the mean of twelve readings is 42 dB under full level or more (`tools/browser/smoke.mjs` `soundHeard`):
+  the state alone is not taken for sound. What it is not: heard by a person from here. The numbers are a headless
+  browser's; how it sounds on a given speaker is that speaker's owner's to say.
+- **Smooth on a slow page** (`audio.ts` `Knob`, `PACE`, `SoundClock`). Every level, place and rev is set by the loop
+  that draws the picture, so a page that draws five frames a second sets them five times a second. A value that closes
+  in on the next one is there in a tenth of a second and then waits: a stair in every sound at once, and a city that
+  stutters along with its picture. Where passes come slower than 45 a second a value now goes in a straight line that
+  arrives as the next pass is due, and the next line starts where that one ends. Places go in lines at every pace, the
+  listener's too, so a sound that rides along keeps its distance: Chromium works a glide on a parameter it reads once
+  a block out step by step, one step a read, and the listener's is read once for every panner. The time that passed is
+  taken from the sound's own clock, bridged by the wall's between two buffers of a steady output. Firefox gives its
+  listener no parameters, only a call that sets it at once, so there every sound is placed against the head instead
+  (as on a split screen), and its panners move smoothly. Measured on a drive at five frames a second: the engine's
+  note stands still for 18 % of the time, where it stood for 36 % (at sixty frames it is 20 %, between two blocks).
+- **Light enough to play** (`audio.ts` `GRADES`, `WATCH`; `speakers.ts` `soundGrade`). A browser works a page's sound
+  out on one thread, a few milliseconds ahead of the speaker, and what comes too late is a gap. The city took 21 to
+  27 % of a server's 2.3 GHz core. A phone's small cores have less than that to give: with the page's sound held to a
+  quarter of such a core, on a walk, Chrome counted 378 gaps, more than half of the walk silent, while the state read
+  `running` and the meter a good level. Most of it was work nobody could hear. A panner's six parameters must all be
+  read once a block, or Chromium works the panner out again for every sample while anything moves, and the three that
+  say which way a source faces had been left as they come (seven times the work of a panner that follows a head,
+  seventeen of one that weighs left against right); the same goes for a filter's four; and a voice with no car now
+  leaves the graph instead of being silent in it. All of the sound takes 6 to 9 % now in Chrome; in Firefox it takes
+  what it took, 13 to 17 %. Android starts with a `light`
+  grade of it, 3 to 5 %: three cars with a voice instead of five, two beds of the crowd instead of four, no echoes off
+  the facades, a room's tail of 0.45 s at most in one channel, and on its own speaker sounds weighed left against
+  right, since such a speaker cannot play what a head's filtering adds. Any other device starts with all of it, and
+  one that turns out to lose sound is given less as it plays: every second the lost time is read (the browser's own
+  count where it keeps one, the sound's clock held against the wall's elsewhere), and 30 ms or more twice running
+  takes it a grade down, to `light` and then to `least` (two cars, one bed, no room), fading what goes. It does not
+  come back up until the page is loaded again. `?sound=full`, `?sound=light` and `?sound=least` choose the start,
+  `audio` in the console names the grade when it is not the whole, and the sound check's report always does.
+- **Room for a voice** (`audio.ts` `ASIDE`, `Soundscape.makeRoom`). While somebody speaks, the city steps back: 9 dB on
+  foot, 12 in a car, within a quarter of a second, and it comes back over about a second once they have been quiet for
+  a third of one, so a pause between two sentences does not swing it to and fro. What is said to you does not pass the
+  city's leveller, the step aside or the cabin's own muffling (a voice in the street is behind the car's glass, one in
+  the car or in your ear is not); the volume and the limiter apply to it. The same goes for the cues, a check's chime
+  and the sound check's beep. So far a line spoken through the city's own sound (`Soundscape.speak`: a person's in the
+  street, a provider's voice) makes room by itself; the browser's own voice, a peer's and the open microphone are to be
+  joined to it next. While an open microphone hears the city from the same device's loudspeaker (`Microphone.echoOff`:
+  Android, where the echo canceller stays off), the city comes back by 2 dB a second instead (`ASIDE.slow`,
+  `setOverheard`), so over 4 to 6 seconds: the page's detector of speech gets used to 3.2 dB more a second, and a
+  street that came back faster was taken for somebody talking and handed to the recogniser. With main's detector, two
+  recordings of the city and a phone's loudspeaker and room as models of them (Node, no phone), a line every ten
+  seconds then hands it no more of the street than a city that never steps back does, in seven cases of eight, where
+  the fast return handed it up to two and a half times as much.
 - **Fast and steady outputs** (`speakers.ts` `outputKind`, `OUTPUT_HINT`; `Soundscape.setOutputKind`). A page asks
   the browser for a sound output with a hint, and on Android the hint decides which output of the phone plays it.
   In Chromium's source (`third_party/blink/renderer/modules/media/audio/audio_device_factory.cc`,
@@ -5410,17 +5476,21 @@ HRTF-panned sources:
   when the first press makes the output; a shared output (split screen) is of the kind its first player asks for.
   The browser job reads the kind where it reads the level: steady on the Android phone (`lite`), fast on `desktop`.
 - **Sound check** (`07_Execute_Actions/soundCheck.ts`, `SoundCheckCard.tsx`; `?soundcheck`). A device can run the
-  city's sound, with the clock moving and the meter reading a level, and still give its owner nothing to hear: a
-  phone whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is
-  switched off in the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so
-  the page asks the one who can. Adding `?soundcheck` to the address opens a card over the city from the first
-  render (a city that never starts can still be checked). It plays one short two-note beep (660 Hz then 990 Hz,
-  0.9 s) a step, each started by a press, and asks "Did you hear the beep?" after each, with two buttons:
+  city's sound, with the clock moving and the meter reading a level, and still give its owner nothing to hear: a phone
+  whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is switched off in
+  the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so the page asks the one
+  who can. Adding `?soundcheck` to the address opens a card over the city from the first render (a city that never
+  starts can still be checked). On a first visit it takes the place of the onboarding and of the first walk, whose
+  lines would be spoken over the beeps; nothing of either is saved, so the next visit is a first visit still. For the
+  same reason Sloane is not heard while the card is open (what she says is shown), and the card keeps the keyboard:
+  what asks for it as the city comes up behind (her name field, the recovery card's Restart) has it once the card is
+  closed. It plays one short two-note beep (660 Hz then 990 Hz, 0.9 s) a step, each started by a press, and asks "Did
+  you hear the beep?" after each, with two buttons:
   1. as a video plays: a sound file through a media player;
   2. a new sound output of the fast kind, with nothing of the city in it;
   3. a new sound output of the steady kind, the same;
-  4. through the city's own mixer (`Soundscape.beep`: the master, so the switch, the volume, the leveller and the
-     limiter apply, and the city's own output);
+  4. through the city's own mixer (`Soundscape.beep`: the switch, the volume and the limiter apply, and it leaves by
+     the city's own output);
   5. and 6. a new output of the city's kind and the city's mixer again, with the microphone released first. These
      two are taken only where they can tell anything: steps 2, 3 and 4 were all not heard and the microphone was
      open.
@@ -5429,8 +5499,10 @@ HRTF-panned sources:
   the city is on the other (the card then offers a button that keeps the kind that plays for this device and
   loads the page again); the open microphone silences it (heard only once released: the card then offers to keep
   the microphone off, which is the pill's own mute, kept for the next visit); the device plays the city's kind of
-  sound and the city's own mixer is silent; only a sound file is heard; or nothing the page plays is heard at all
-  (the volume, a connected headset, the site's sound switched off in the browser). Under it, and at any moment
+  sound and the city's own mixer is silent; the same, and the city's own beep was skipped because the city was still
+  starting (the card then offers that one beep again once the city is up); only a sound file is heard; or nothing the
+  page plays is heard at all (the volume, a connected headset, the site's sound switched off in the browser). Under
+  it, and at any moment
   under "What this device says", is a report to photograph or copy: the verdict in one line, the build and
   whether a saved copy served the page, the browser and the system as the page read them (with the touch points,
   which tell a phone asking for the desktop site from a desktop), each step's answer with what its route saw (the
@@ -5438,16 +5510,30 @@ HRTF-panned sources:
   the city asked for and who said so (the address, a kept choice, the system), the city's sound (its state and the
   output's own word for it, which on a phone can be `interrupted`; the rate, the channels, the voicing, the
   delays, the level, the voices, and why the stack was released if it was: `Soundscape.probe`; a stack that threw
-  used to switch itself off without keeping the reason), the microphone (its phase, who reads it, whether the
+  used to switch itself off without keeping the reason), the gaps in it (below), the frames a second and the quality
+  tier the city is drawn at, the microphone (its phase, who reads it, whether the
   device was asked for its echo canceller and what each track says it gave: `Microphone.facts`), who reads speech
   (the page's own recogniser or the browser's), and the sound devices the browser lists by name, never by id.
   Nothing leaves the page: the report is the visitor's to send. The microphone the check released opens again
-  when the card closes unless it was chosen to stay off. The browser job runs the card through on an Android
-  phone with a microphone open (`controls`, `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to
-  the fast output, the steady output and the city, so that all six steps play from real presses, then "heard";
-  the city's beep must read on the meter, the verdict must be the microphone's, the report must say the city's
-  output is steady and the microphone's track has no echo canceller, and the microphone must open again when the
-  card closes. What it is not: a hearing. The verdict is only as good as the answers pressed.
+  when the card closes unless it was chosen to stay off.
+
+  A sound can also be heard and be broken. One whose work takes longer than it plays breaks off and comes back, many
+  times a second, while its state reads `running` and its meter a good level. The browser counts those gaps
+  (`AudioContext.playbackStats`: Chrome from 146, on Android too), and the report gives the count since the city's
+  sound began (`city gaps: 378, 8.1 s of silence in 15 s played`), or says that this browser keeps none. What the
+  sound costs shows only while the city is lived in, so on a visit that asked for the check a **Sound check** button
+  stands under the HUD's header once the card is closed: walk, drive, then press it. The card stands where it was
+  closed, its answers kept, and counts the gaps since then as well, in plain words above the report: a walk's own,
+  without those of the city's start, when a slow device has the most to do.
+
+  The browser job runs the card through on an Android phone with a microphone open (`controls`,
+  `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to the fast output, the steady output and the city,
+  so that all six steps play from real presses, then "heard"; the city's beep must read on the meter, the verdict must
+  be the microphone's, the report must say the city's output is steady and the microphone's track has no echo
+  canceller, and the microphone must open again when the card closes; then the HUD's button must bring the card back
+  as it was, with the count of the gaps. Two first visits open the check as well (`fail`): on a phone without WebGPU
+  and on a desktop, with no welcome in front of it, and on the desktop the keyboard must stay with the card until it
+  is closed. What it is not: a hearing. The verdict is only as good as the answers pressed.
 - **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
   An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
   instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a
@@ -5984,14 +6070,16 @@ is no sample of any real car in the city.
   only where the line from your head to the image strikes a wall, not the mouth of a cross street, and nothing
   stands in either leg. There is none at a crossing or on open ground, for a car in another street, off a wall more
   than a quarter of a second away, or in the driver's seat; from the camera behind your own car there is. It is
-  heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone.
+  heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone, and so
+  does a device that plays a lighter grade of the sound (Android's: see Spatial audio, Light enough to play).
 - **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
   brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
 - **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
   Chrome for twenty-nine scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
   switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block, a coupe revved and
-  driven between facades with their echoes and without) and its levels and spectra read. Nobody has listened to it on
-  a speaker or a headset yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
+  driven between facades with their echoes and without) and its levels and spectra read. Its first listener, on
+  2026-12-26, found the city too loud and broken up (both since put right: see Spatial audio); what an ear makes of the
+  engines themselves nobody has said yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
   both down, so how well it stands out there is for an ear to say; in the Garage it measures 12 to 20 dB over the
   idle. A door is heard only for a car that has a voice, the cars the city parks never start or stop by themselves,
   and a build's exhaust is heard only on the car you take.
